@@ -1,0 +1,291 @@
+//! Reads the commitments of a QuickSync snapshot and keeps only what a scan needs.
+//! Layout: `<root>/<chain>.json` (the head) and `<root>/<chain>/<file>` (gzipped chunks and an NDJSON tail).
+
+use std::{
+    borrow::Cow,
+    collections::HashMap,
+    fs,
+    io::Read,
+    path::Path,
+    sync::atomic::{AtomicUsize, Ordering},
+    thread,
+};
+
+use serde::{Deserialize, de::IgnoredAny};
+
+pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+pub const CHAINS: [&str; 6] = ["eth", "arb", "bsc", "polygon", "base", "fixture"];
+pub const FIXTURE: u8 = 5;
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Kind {
+    /// Sealed with the viewing key itself: no curve point.
+    Generated,
+    Legacy,
+    Transact,
+    Shield,
+}
+
+/// The sealed bytes are iv (16), tag (16) and the ciphertext, at `start..end` of `Notes::bytes`.
+pub struct Note {
+    pub chain: u8,
+    pub kind: Kind,
+    pub tree: u32,
+    pub position: u32,
+    pub time: u32,
+    start: u32,
+    end: u32,
+}
+
+#[derive(Default)]
+pub struct Notes {
+    pub notes: Vec<Note>,
+    bytes: Vec<u8>,
+    /// Each distinct point once: many notes share one (the same sender and receiver, or a wallet's shield key).
+    pub points: Vec<[u8; 32]>,
+    /// Sorted.
+    pub uses: Vec<Use>,
+}
+
+/// A point's role in a note. The receiver's key comes from the first point (`blindedSenderViewingKey`, or
+/// `ephemeralKeys[0]` in a legacy note, as RAILGUN's `AbstractWallet`), and the sender's from the second.
+/// (point, note, sides)
+pub type Use = (u32, u32, u8);
+pub const RECEIVE: u8 = 1;
+pub const SEND: u8 = 2;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Row<'a> {
+    tree_number: u32,
+    tree_position: u32,
+    block_timestamp: &'a str,
+    commitment_type: &'a str,
+    #[serde(borrow, default)]
+    encrypted_random: Option<[&'a str; 2]>,
+    #[serde(default)]
+    shield_key: Option<&'a str>,
+    #[serde(borrow, default)]
+    encrypted_bundle: Option<[&'a str; 3]>,
+    #[serde(borrow, default)]
+    ciphertext: Option<Transact<'a>>,
+    #[serde(borrow, default)]
+    legacy_ciphertext: Option<Legacy<'a>>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Transact<'a> {
+    #[serde(borrow)]
+    ciphertext: Sealed<'a>,
+    blinded_sender_viewing_key: &'a str,
+    blinded_receiver_viewing_key: &'a str,
+    memo: &'a str,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Legacy<'a> {
+    #[serde(borrow)]
+    ciphertext: Sealed<'a>,
+    ephemeral_keys: [&'a str; 2],
+    memo: Vec<&'a str>,
+}
+#[derive(Deserialize)]
+struct Sealed<'a> {
+    iv: &'a str,
+    tag: &'a str,
+    #[serde(borrow)]
+    data: Vec<&'a str>,
+}
+#[derive(Deserialize)]
+struct Chunk<'a> {
+    #[serde(borrow)]
+    commitments: Vec<Row<'a>>,
+}
+#[derive(Deserialize)]
+struct Head {
+    chunks: Vec<File>,
+    tail: File,
+}
+#[derive(Deserialize)]
+struct File {
+    file: String,
+}
+
+/// Appends hex. With a width, zeros fill the left: the copy drops them in old rows, and RAILGUN's
+/// QuickSync formatters put them back.
+fn hex(out: &mut Vec<u8>, text: &str, width: Option<usize>) -> Result<()> {
+    let text = text.strip_prefix("0x").unwrap_or(text);
+    let digits = width.map_or(text.len(), |w| w * 2);
+    if text.len() > digits || digits % 2 != 0 {
+        return Err(format!("{} hex digits for {width:?} bytes", text.len()).into());
+    }
+    let mut high = None;
+    for c in std::iter::repeat_n('0', digits - text.len()).chain(text.chars()) {
+        let digit = c.to_digit(16).ok_or("not hex")? as u8;
+        match high.take() {
+            None => high = Some(digit),
+            Some(high) => out.push(high << 4 | digit),
+        }
+    }
+    Ok(())
+}
+fn point(text: &str) -> Result<[u8; 32]> {
+    let mut out = Vec::with_capacity(32);
+    hex(&mut out, text, Some(32))?;
+    Ok(out.try_into().unwrap())
+}
+
+/// One file's notes, before the points of all files are made distinct.
+#[derive(Default)]
+struct Part {
+    notes: Vec<(Note, [Option<([u8; 32], u8)>; 2])>,
+    bytes: Vec<u8>,
+}
+impl Part {
+    fn push(&mut self, chain: u8, row: &Row) -> Result<()> {
+        let start = self.bytes.len() as u32;
+        let out = &mut self.bytes;
+        let seal = |out: &mut Vec<u8>, sealed: &Sealed| -> Result<()> {
+            hex(out, sealed.iv, Some(16))?;
+            hex(out, sealed.tag, Some(16))?;
+            sealed.data.iter().try_for_each(|word| hex(out, word, Some(32)))
+        };
+        let missing = || format!("a {} without its ciphertext", row.commitment_type);
+        let (kind, points) = match row.commitment_type {
+            "LegacyGeneratedCommitment" => {
+                let [iv_tag, random] = row.encrypted_random.ok_or_else(missing)?;
+                hex(out, iv_tag, Some(32))?;
+                hex(out, random, Some(16))?;
+                (Kind::Generated, [None, None])
+            }
+            "LegacyEncryptedCommitment" => {
+                let c = row.legacy_ciphertext.as_ref().ok_or_else(missing)?;
+                seal(out, &c.ciphertext)?;
+                // The first two words of the memo are not sealed.
+                c.memo.iter().skip(2).try_for_each(|word| hex(out, word, None))?;
+                (Kind::Legacy, [Some(point(c.ephemeral_keys[0])?), Some(point(c.ephemeral_keys[1])?)])
+            }
+            "TransactCommitment" => {
+                let c = row.ciphertext.as_ref().ok_or_else(missing)?;
+                seal(out, &c.ciphertext)?;
+                hex(out, c.memo, None)?;
+                (
+                    Kind::Transact,
+                    [Some(point(c.blinded_sender_viewing_key)?), Some(point(c.blinded_receiver_viewing_key)?)],
+                )
+            }
+            "ShieldCommitment" => {
+                let bundle = row.encrypted_bundle.ok_or_else(missing)?;
+                hex(out, bundle[0], Some(32))?;
+                hex(out, bundle[1], Some(32))?;
+                out.truncate(start as usize + 48);
+                (Kind::Shield, [Some(point(row.shield_key.ok_or_else(missing)?)?), None])
+            }
+            other => return Err(format!("unknown commitment type {other}").into()),
+        };
+        // A note to oneself has one point for both.
+        let points = match points {
+            [a, b] if a == b => [a.map(|p| (p, RECEIVE | SEND)), None],
+            [a, b] => [a.map(|p| (p, RECEIVE)), b.map(|p| (p, SEND))],
+        };
+        let end = self.bytes.len() as u32;
+        let time = row.block_timestamp.parse()?;
+        self.notes
+            .push((Note { chain, kind, tree: row.tree_number, position: row.tree_position, time, start, end }, points));
+        Ok(())
+    }
+}
+
+fn read(root: &Path, chain: u8, file: &str, tail: bool) -> Result<Part> {
+    let mut part = Part::default();
+    let bytes = fs::read(root.join(CHAINS[chain as usize]).join(file))?;
+    if tail {
+        for line in str::from_utf8(&bytes)?.lines().filter(|l| !l.is_empty()) {
+            if serde_json::from_str::<(Cow<str>, IgnoredAny)>(line)?.0 == "commitments" {
+                part.push(chain, &serde_json::from_str::<(IgnoredAny, Row)>(line)?.1)?;
+            }
+        }
+    } else {
+        let mut json = Vec::new();
+        flate2::read::GzDecoder::new(&bytes[..]).read_to_end(&mut json)?;
+        for row in serde_json::from_slice::<Chunk>(&json)?.commitments {
+            part.push(chain, &row)?;
+        }
+    }
+    Ok(part)
+}
+
+impl Notes {
+    pub fn load(root: Option<&Path>, fixtures: Option<&Path>, threads: usize) -> Result<Self> {
+        let mut files = Vec::new();
+        for (chain, name) in CHAINS.iter().enumerate().take(FIXTURE as usize) {
+            let Some(root) = root else { break };
+            let head: Head = serde_json::from_slice(&fs::read(root.join(format!("{name}.json")))?)?;
+            files.extend(head.chunks.into_iter().map(|c| (root, chain as u8, c.file, false)));
+            files.push((root, chain as u8, head.tail.file, true));
+        }
+        let mut parts = in_parallel(threads, files.len(), |i| -> Result<Part> {
+            let (root, chain, file, tail) = &files[i];
+            read(root, *chain, file, *tail).map_err(|e| format!("{file}: {e}").into())
+        });
+        if let Some(path) = fixtures {
+            let mut part = Part::default();
+            for row in serde_json::from_slice::<Vec<Row>>(&fs::read(path)?)? {
+                part.push(FIXTURE, &row)?;
+            }
+            parts.push(Ok(part));
+        }
+
+        let mut all = Notes::default();
+        let mut known = HashMap::new();
+        for part in parts {
+            let part = part?;
+            let offset = u32::try_from(all.bytes.len())?;
+            u32::try_from(all.bytes.len() + part.bytes.len())?;
+            all.bytes.extend(part.bytes);
+            for (mut note, points) in part.notes {
+                note.start += offset;
+                note.end += offset;
+                for (point, sides) in points.into_iter().flatten() {
+                    let id = *known.entry(point).or_insert_with(|| {
+                        all.points.push(point);
+                        all.points.len() as u32 - 1
+                    });
+                    all.uses.push((id, all.notes.len() as u32, sides));
+                }
+                all.notes.push(note);
+            }
+        }
+        all.uses.sort_unstable();
+        all.uses.shrink_to_fit();
+        all.notes.shrink_to_fit();
+        all.bytes.shrink_to_fit();
+        all.points.shrink_to_fit();
+        Ok(all)
+    }
+
+    pub fn sealed(&self, note: &Note) -> &[u8] {
+        &self.bytes[note.start as usize..note.end as usize]
+    }
+}
+
+/// `work(0..count)` on this many threads, in order.
+pub fn in_parallel<T: Send>(threads: usize, count: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let next = AtomicUsize::new(0);
+    let one = || {
+        let mut done = Vec::new();
+        loop {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            if i >= count {
+                return done;
+            }
+            done.push((i, work(i)));
+        }
+    };
+    let mut done: Vec<(usize, T)> = thread::scope(|scope| {
+        let workers: Vec<_> = (0..threads).map(|_| scope.spawn(one)).collect();
+        workers.into_iter().flat_map(|w| w.join().unwrap()).collect()
+    });
+    done.sort_unstable_by_key(|(i, _)| *i);
+    done.into_iter().map(|(_, value)| value).collect()
+}
