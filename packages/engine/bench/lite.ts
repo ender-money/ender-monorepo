@@ -57,10 +57,10 @@ async function javascript(rows: object[]): Promise<Service> {
   };
 }
 
-async function native(binary: string, rows: object[]): Promise<Service> {
+async function native(binary: string, chunk: object): Promise<Service> {
   const start = performance.now();
   const dir = mkdtempSync(join(tmpdir(), 'lite-sync-'));
-  await Bun.write(join(dir, 'fixtures.json'), JSON.stringify(rows));
+  await Bun.write(join(dir, 'fixtures.json'), JSON.stringify(chunk));
   const args = ['--fixtures', join(dir, 'fixtures.json'), '--teeth', options.teeth, ...(root ? ['--root', root] : [])];
   const child = Bun.spawn([binary, ...args], { stdout: 'pipe', stderr: 'inherit' });
   let line = '';
@@ -126,6 +126,53 @@ async function test(name: string, query: Query, key = random(), check: Check = {
   return { count: first!.count, ms };
 }
 
+type Lite = Result & { received: string[]; spent: Record<string, string>; rows: Record<'commitments' | 'nullifiers' | 'unshields', object[]> };
+/** A scan with the wallet's earlier notes after the key: [chain index, tree, position]. */
+async function lite(query: Query, key: Uint8Array, earlier: [number, number, number][] = []) {
+  const body = new Uint8Array(32 + 9 * earlier.length);
+  body.set(key);
+  const view = new DataView(body.buffer);
+  earlier.forEach(([chain, tree, position], i) => {
+    view.setUint8(32 + 9 * i, chain);
+    view.setUint32(33 + 9 * i, tree);
+    view.setUint32(37 + 9 * i, position);
+  });
+  const res = await post(services.find(s => s.name === 'rust')!, query, body);
+  assert.equal(res.status, 200);
+  return await res.json() as Lite;
+}
+const FIXTURE = 5; // its index in the service's CHAINS
+const byId = (rows: object[]) => [...rows].sort((a, b) => String((a as { id: string }).id).localeCompare((b as { id: string }).id));
+async function spentChecks() {
+  const { rows: commitments, nullifiers, unshields, spentTx, keys, bob, alice } = fixtureData!;
+  const at = (...positions: number[]) => positions.map(p => 'fixture/0/' + p);
+  // Bob: his notes 0 and 1 are spent; the spend of note 2 is in another tree, so it is not his.
+  const b = await lite({ chain: 'fixture' }, bob);
+  for (const id of at(0, 1, 2, 3, 4)) assert(b.received.includes(id), id);
+  assert.deepEqual(b.spent, { [at(0)[0]!]: spentTx, [at(1)[0]!]: spentTx });
+  assert.deepEqual(byId(b.rows.nullifiers), byId(nullifiers.slice(0, 2)));
+  assert.deepEqual(b.rows.unshields, unshields.slice(0, 1));
+  // The rows are the copy's, as they were.
+  assert.deepEqual(byId(b.rows.commitments), byId(b.matches.map(id => commitments[Number(id.split('/')[2])]!)));
+  // Alice sent note 1: its nullifier is not one of hers.
+  const a = await lite({ chain: 'fixture' }, alice);
+  for (const id of at(1, 2)) assert(!a.received.includes(id), id);
+  assert.deepEqual(a.spent, {});
+  // A later scan with no new notes: Bob's earlier note 1 is spent, and note 3 is not.
+  const later = await lite({ chain: 'fixture', from: 2 }, bob, [[FIXTURE, 0, 1], [FIXTURE, 0, 3]]);
+  assert.deepEqual([later.count, later.matches, later.rows.commitments], [0, [], []]);
+  assert.deepEqual(later.spent, { [at(1)[0]!]: spentTx });
+  // RAILGUN's Poseidon and the service's give the same nullifiers, with keys above and below the modulus.
+  for (const { key, position, tx } of keys) {
+    const r = await lite({ chain: 'fixture', from: 2 }, key, [[FIXTURE, 3, position]]);
+    assert.deepEqual(r.spent, { ['fixture/3/' + position]: tx });
+  }
+  // A body that is no key and whole records.
+  for (const length of [31, 33, 40, 42]) assert.equal((await post(services.find(s => s.name === 'rust')!, { chain: 'fixture' }, new Uint8Array(length))).status, 400);
+  console.log(JSON.stringify({ spent: 'ok', keys: keys.length }));
+}
+let fixtureData: Awaited<ReturnType<typeof fixtures>> | undefined;
+
 /** Points that the chain has, from the newest rows. */
 async function chainPoints() {
   if (!root) return [];
@@ -134,9 +181,10 @@ async function chainPoints() {
   return [...found].slice(0, 2000);
 }
 try {
-  const { alice, bob, rows } = await fixtures(await chainPoints());
+  fixtureData = await fixtures(await chainPoints());
+  const { alice, bob, rows, nullifiers, unshields } = fixtureData;
   if (!options['no-js']) services.push(await javascript(rows));
-  if (rust) services.push(await native(rust, rows));
+  if (rust) services.push(await native(rust, { commitments: rows, nullifiers, unshields }));
   assert(services.length, 'nothing to test');
   for (const s of services) {
     console.log(JSON.stringify({ loaded: s.name, ms: Math.round(s.loadMs), ...s.memory() }));
@@ -163,6 +211,7 @@ try {
   // Alice sent those two notes: only the second pass finds them.
   await test('alice', { chain: 'fixture' }, alice, { all: but(at(1, 2)), received: lacks(at(1, 2)), sent: has(at(1, 2)) });
   await test('nobody', { chain: 'fixture' }, random(), { all: but([]) });
+  if (rust) await spentChecks();
   if (root) {
     for (let day = 0; day < 30; day++) await test('day/' + day, { from: until - (day + 1) * 86400, until: until - day * 86400 });
     for (const chain of options.chains.split(',').filter(Boolean)) await test(chain, { chain });

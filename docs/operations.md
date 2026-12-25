@@ -156,7 +156,7 @@ A RAILGUN wallet SDK update can change RAILGUN's queries. The Worker prints them
 
 ## Lite Sync prototype (`apps/lite-sync`)
 
-A Rust service that finds a viewing key's notes in a QuickSync snapshot. For local tests only: it listens on the loopback with plain HTTP, and it has no attestation. Never send it a real wallet's key.
+A Rust service that finds a viewing key's notes and their spends in a QuickSync snapshot, and gives the copy's rows of them (the request and the answer: the top of `src/main.rs`). For local tests only: it listens on the loopback with plain HTTP, and it has no attestation. Never send it a real wallet's key. With all the networks it needs about 1.3 GiB and 30 s to start ([research/lite-sync.md](research/lite-sync.md)).
 
 It needs Cargo and a C linker. With Docker only, run this in `apps/lite-sync` (use `cargo test --release` for the tests):
 
@@ -164,7 +164,7 @@ It needs Cargo and a C linker. With Docker only, run this in `apps/lite-sync` (u
 docker run --rm -u $(id -u):$(id -g) -e CARGO_HOME=/w/target/cargo -v "$PWD":/w -w /w rust:1-slim cargo build --release
 ```
 
-`bench/lite.ts` in `packages/engine` sends the same keys and queries to it and to the present JavaScript scanner, and fails when an answer differs. The snapshot folder has each network's `head.json` as `<network>.json` and its files in `<network>/`. Without `--root`, it checks generated notes only.
+`bench/lite.ts` in `packages/engine` sends the same keys and queries to it and to the present JavaScript scanner, and fails when an answer differs. Its fixtures also check the spends against RAILGUN's own nullifiers, and that the rows come back as they were. The snapshot folder has each network's `head.json` as `<network>.json` and its files in `<network>/`. Without `--root`, it checks generated notes only.
 
 ```bash
 taskset -c 0,1 bun bench/lite.ts --root <snapshot> --rust ../../apps/lite-sync/target/release/lite-sync

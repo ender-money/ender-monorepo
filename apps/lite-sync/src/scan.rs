@@ -1,7 +1,7 @@
 //! Which notes a viewing key can open. The same test as RAILGUN's code (`packages/engine/src/cpu-tasks.ts`):
 //! AES-256-GCM accepts the note under the key that the viewing key and one of the note's points give.
 
-use std::{collections::HashSet, ops::Range};
+use std::{collections::HashMap, ops::Range};
 
 use aes_gcm::{
     AesGcm, KeyInit,
@@ -48,8 +48,8 @@ pub struct Found {
     pub count: usize,
     /// How many points it multiplied.
     pub points: usize,
-    /// Indexes into `notes.notes`, sorted.
-    pub notes: Vec<u32>,
+    /// Indexes into `notes.notes`, sorted, and whether the wallet received the note (else it sent it).
+    pub notes: Vec<(u32, bool)>,
 }
 
 impl Scanner {
@@ -93,12 +93,12 @@ impl Scanner {
         side: Side,
     ) -> Found {
         let wanted = |note: &Note| chains(note.chain) && times.contains(&note.time);
-        let mut found: Vec<u32> = Vec::new();
+        let mut found: Vec<(u32, bool)> = Vec::new();
         let mut count = 0;
         for (i, note) in self.notes.notes.iter().enumerate().filter(|(_, note)| wanted(note)) {
             count += 1;
             if note.kind == Kind::Generated && side != Side::Sent && opens(viewing_key, self.notes.sealed(note)) {
-                found.push(i as u32);
+                found.push((i as u32, true));
             }
         }
 
@@ -119,11 +119,11 @@ impl Scanner {
             // Each note of the point, in either role: the key is there already.
             let mut open = |uses: &[Use], shared: &[u8; 32]| {
                 let hashed = Zeroizing::new(<[u8; 32]>::from(Sha256::digest(shared)));
-                for &(_, index, _) in uses.iter().filter(|u| is_wanted(u)) {
+                for &(_, index, sides) in uses.iter().filter(|u| is_wanted(u)) {
                     let note = &self.notes.notes[index as usize];
                     let key = if note.kind == Kind::Legacy { shared } else { &hashed };
                     if opens(key, self.notes.sealed(note)) {
-                        hits.push(index);
+                        hits.push((index, sides & RECEIVE != 0));
                     }
                 }
             };
@@ -151,8 +151,12 @@ impl Scanner {
             }
             hits
         });
-        // A note with two points of the wallet can be there two times.
-        found.extend(hits.into_iter().flatten().collect::<HashSet<_>>());
+        // A note with two points of the wallet can be there two times: received wins.
+        let mut notes: HashMap<u32, bool> = HashMap::new();
+        for (index, received) in hits.into_iter().flatten() {
+            *notes.entry(index).or_default() |= received;
+        }
+        found.extend(notes);
         found.sort_unstable();
         Found { count, points: groups.len(), notes: found }
     }

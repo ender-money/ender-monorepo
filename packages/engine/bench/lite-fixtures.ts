@@ -6,6 +6,9 @@ import { AES } from '@railgun-engine/utils/encryption/aes';
 import { ShieldNoteERC20 } from '@railgun-engine/note/erc20/shield-note-erc20';
 import { initPoseidonPromise } from '@railgun-engine/utils/poseidon';
 import { initCurve25519Promise } from '@railgun-engine/utils/scalar-multiply';
+import { poseidonHex } from '@railgun-engine/utils/poseidon';
+import { ByteLength, ByteUtils } from '@railgun-engine/utils/bytes';
+import { TransactNote } from '@railgun-engine/note/transact-note';
 
 const bytes = (n = 32) => crypto.getRandomValues(new Uint8Array(n));
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
@@ -41,6 +44,41 @@ async function atPoints(points: string[], bob: Uint8Array) {
   }
   return rows;
 }
+/** As RAILGUN's `AbstractWallet`: the nullifier of the note at this position, for this viewing key. */
+export const nullifierOf = (viewingKey: Uint8Array, position: number) => {
+  const nullifyingKey = ByteUtils.hexToBigInt(poseidonHex([ByteUtils.fastBytesToHex(viewingKey)]));
+  return prefixed(ByteUtils.nToHex(TransactNote.getNullifier(nullifyingKey, position), ByteLength.UINT_256));
+};
+const nullifierRow = (nullifier: string, treeNumber: number, transactionHash: string) => ({
+  id: prefixed(hex(bytes(32)) + hex(bytes(32))), blockNumber: '1', nullifier, transactionHash, blockTimestamp: '1', treeNumber,
+});
+const unshieldRow = (transactionHash: string) => ({
+  id: prefixed(hex(bytes(36))), blockNumber: '1', to: prefixed(hex(bytes(20))), transactionHash, fee: '25', blockTimestamp: '1',
+  amount: '9975', eventLogIndex: '7', token: { id: prefixed(hex(bytes(32))), tokenType: 'ERC20', tokenSubID: '0x00', tokenAddress: prefixed(hex(bytes(20))) },
+});
+
+/**
+ * Spends in tree 0 and their unshields, with RAILGUN's nullifiers: Bob's notes 0 and 1 in `spentTx`; Bob's note
+ * 2 but in tree 1, and Alice's note 1, which she sent: neither is a spend of a note that the key received.
+ * And `keys`: each spent a note at (tree 3, 1000 + i). Half of them are above the field's modulus.
+ */
+function spends(alice: Uint8Array, bob: Uint8Array) {
+  const [spentTx, otherTx] = [prefixed(hex(bytes())), prefixed(hex(bytes()))];
+  const nullifiers = [
+    nullifierRow(nullifierOf(bob, 0), 0, spentTx), nullifierRow(nullifierOf(bob, 1), 0, spentTx),
+    nullifierRow(nullifierOf(bob, 2), 1, otherTx), nullifierRow(nullifierOf(alice, 1), 0, otherTx),
+  ];
+  const unshields = [unshieldRow(spentTx), unshieldRow(otherTx)];
+  const keys = Array.from({ length: 16 }, (_, i) => {
+    const key = bytes();
+    key[0] = i % 2 ? 0xff : 0x00;
+    const position = 1000 + i, tx = prefixed(hex(bytes()));
+    nullifiers.push(nullifierRow(nullifierOf(key, position), 3, tx));
+    return { key, position, tx };
+  });
+  return { spentTx, nullifiers, unshields, keys };
+}
+
 export async function fixtures(chainPoints: string[] = []) {
   await Promise.all([initPoseidonPromise, initCurve25519Promise]);
   const alice = bytes(), bob = bytes();
@@ -76,5 +114,5 @@ export async function fixtures(chainPoints: string[] = []) {
   do zero = ciphertextToEncryptedRandomData(AES.encryptGCM([hex(bytes(16))], bob)) as [string, string]; while (!zero[1].startsWith('0x00'));
   rows.push({ commitmentType: 'LegacyGeneratedCommitment', encryptedRandom: [zero[0], '0x' + zero[1].slice(4)] });
   rows.push(...await atPoints([...ODD_POINTS, ...chainPoints], bob));
-  return { alice, bob, rows: rows.map((row, treePosition) => ({ ...row, treePosition, treeNumber: 0, blockTimestamp: '1' })) };
+  return { alice, bob, ...spends(alice, bob), rows: rows.map((row, treePosition) => ({ ...row, treePosition, treeNumber: 0, blockTimestamp: '1' })) };
 }

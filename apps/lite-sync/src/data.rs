@@ -1,17 +1,20 @@
-//! Reads the commitments of a QuickSync snapshot and keeps only what a scan needs.
+//! Reads a QuickSync snapshot. Of each commitment it keeps what a scan needs, and the row as the copy has it.
+//! Of each nullifier and unshield, the row and the keys to find it.
 //! Layout: `<root>/<chain>.json` (the head) and `<root>/<chain>/<file>` (gzipped chunks and an NDJSON tail).
 
 use std::{
     borrow::Cow,
     collections::HashMap,
     fs,
-    io::Read,
+    io::{Read, Write},
     path::Path,
     sync::atomic::{AtomicUsize, Ordering},
     thread,
 };
 
-use serde::{Deserialize, de::IgnoredAny};
+use flate2::{Compression, read::DeflateDecoder, write::DeflateEncoder};
+use serde::Deserialize;
+use serde_json::value::RawValue;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 pub const CHAINS: [&str; 6] = ["eth", "arb", "bsc", "polygon", "base", "fixture"];
@@ -37,9 +40,87 @@ pub struct Note {
     end: u32,
 }
 
+/// Rows as text, deflated in groups: they are for the answer only.
+#[derive(Default)]
+pub struct Rows {
+    blocks: Vec<Box<[u8]>>,
+    /// The block of each row, and where the row ends in the block's text. It starts where the row before it ends,
+    /// or at 0.
+    rows: Vec<(u32, u32)>,
+    open: String,
+}
+const ROWS_PER_BLOCK: u32 = 64;
+impl Rows {
+    fn push(&mut self, row: &str) {
+        self.open.push_str(row);
+        self.rows.push((self.blocks.len() as u32, self.open.len() as u32));
+        if self.rows.len() as u32 % ROWS_PER_BLOCK == 0 {
+            self.close();
+        }
+    }
+    fn close(&mut self) {
+        if self.open.is_empty() {
+            return;
+        }
+        let mut deflate = DeflateEncoder::new(Vec::new(), Compression::fast());
+        deflate.write_all(self.open.as_bytes()).unwrap();
+        self.blocks.push(deflate.finish().unwrap().into_boxed_slice());
+        self.open.clear();
+    }
+    /// Both must be closed.
+    fn append(&mut self, other: Rows) {
+        let offset = self.blocks.len() as u32;
+        self.rows.extend(other.rows.into_iter().map(|(block, end)| (block + offset, end)));
+        self.blocks.extend(other.blocks);
+    }
+    pub fn len(&self) -> u32 {
+        self.rows.len() as u32
+    }
+    pub fn bytes(&self) -> usize {
+        self.blocks.iter().map(|b| b.len()).sum::<usize>() + size_of_val(&self.rows[..])
+    }
+    /// The rows at these indexes, in this order.
+    pub fn get(&self, indexes: &[u32]) -> Vec<Box<RawValue>> {
+        let mut texts: HashMap<u32, String> = HashMap::new();
+        indexes
+            .iter()
+            .map(|&i| {
+                let (block, end) = self.rows[i as usize];
+                let start = match i.checked_sub(1).map(|j| self.rows[j as usize]) {
+                    Some((before, end)) if before == block => end,
+                    _ => 0,
+                };
+                let text = texts.entry(block).or_insert_with(|| {
+                    let mut text = String::new();
+                    DeflateDecoder::new(&self.blocks[block as usize][..]).read_to_string(&mut text).unwrap();
+                    text
+                });
+                RawValue::from_string(text[start as usize..end as usize].to_owned()).unwrap()
+            })
+            .collect()
+    }
+}
+
+/// A nullifier: a note of `tree` was spent in `tx`. Sorted by chain, tree and nullifier, as a lookup needs.
+pub struct Spend {
+    pub chain: u8,
+    pub tree: u32,
+    pub nullifier: [u8; 32],
+    pub tx: [u8; 32],
+    /// In `Notes::spend_rows`.
+    pub row: u32,
+}
+
 #[derive(Default)]
 pub struct Notes {
     pub notes: Vec<Note>,
+    /// The row of each note, at the note's index.
+    pub rows: Rows,
+    pub spends: Vec<Spend>,
+    pub spend_rows: Rows,
+    /// (chain, transaction hash, row in `unshield_rows`), sorted.
+    pub unshields: Vec<(u8, [u8; 32], u32)>,
+    pub unshield_rows: Rows,
     bytes: Vec<u8>,
     /// Each distinct point once: many notes share one (the same sender and receiver, or a wallet's shield key).
     pub points: Vec<[u8; 32]>,
@@ -97,9 +178,26 @@ struct Sealed<'a> {
     data: Vec<&'a str>,
 }
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NullifierRow<'a> {
+    tree_number: u32,
+    nullifier: &'a str,
+    transaction_hash: &'a str,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UnshieldRow<'a> {
+    transaction_hash: &'a str,
+}
+/// A chunk, and the fixtures' file.
+#[derive(Deserialize)]
 struct Chunk<'a> {
     #[serde(borrow)]
-    commitments: Vec<Row<'a>>,
+    commitments: Vec<&'a RawValue>,
+    #[serde(borrow, default)]
+    nullifiers: Vec<&'a RawValue>,
+    #[serde(borrow, default)]
+    unshields: Vec<&'a RawValue>,
 }
 #[derive(Deserialize)]
 struct Head {
@@ -129,7 +227,7 @@ fn hex(out: &mut Vec<u8>, text: &str, width: Option<usize>) -> Result<()> {
     }
     Ok(())
 }
-fn point(text: &str) -> Result<[u8; 32]> {
+pub fn point(text: &str) -> Result<[u8; 32]> {
     let mut out = Vec::with_capacity(32);
     hex(&mut out, text, Some(32))?;
     Ok(out.try_into().unwrap())
@@ -140,9 +238,51 @@ fn point(text: &str) -> Result<[u8; 32]> {
 struct Part {
     notes: Vec<(Note, [Option<([u8; 32], u8)>; 2])>,
     bytes: Vec<u8>,
+    rows: Rows,
+    spends: Vec<Spend>,
+    spend_rows: Rows,
+    unshields: Vec<(u8, [u8; 32], u32)>,
+    unshield_rows: Rows,
 }
 impl Part {
-    fn push(&mut self, chain: u8, row: &Row) -> Result<()> {
+    fn push(&mut self, chain: u8, kind: &str, raw: &RawValue) -> Result<()> {
+        match kind {
+            "commitments" => {
+                self.commitment(chain, &serde_json::from_str(raw.get())?)?;
+                self.rows.push(raw.get());
+            }
+            "nullifiers" => {
+                let row: NullifierRow = serde_json::from_str(raw.get())?;
+                let (nullifier, tx) = (point(row.nullifier)?, point(row.transaction_hash)?);
+                self.spends.push(Spend { chain, tree: row.tree_number, nullifier, tx, row: self.spend_rows.len() });
+                self.spend_rows.push(raw.get());
+            }
+            "unshields" => {
+                let row: UnshieldRow = serde_json::from_str(raw.get())?;
+                self.unshields.push((chain, point(row.transaction_hash)?, self.unshield_rows.len()));
+                self.unshield_rows.push(raw.get());
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn chunk(&mut self, chain: u8, json: &[u8]) -> Result<()> {
+        let chunk: Chunk = serde_json::from_slice(json)?;
+        for (kind, rows) in
+            [("commitments", chunk.commitments), ("nullifiers", chunk.nullifiers), ("unshields", chunk.unshields)]
+        {
+            rows.into_iter().try_for_each(|raw| self.push(chain, kind, raw))?;
+        }
+        Ok(())
+    }
+
+    fn close(mut self) -> Self {
+        [&mut self.rows, &mut self.spend_rows, &mut self.unshield_rows].into_iter().for_each(Rows::close);
+        self
+    }
+
+    fn commitment(&mut self, chain: u8, row: &Row) -> Result<()> {
         let start = self.bytes.len() as u32;
         let out = &mut self.bytes;
         let seal = |out: &mut Vec<u8>, sealed: &Sealed| -> Result<()> {
@@ -201,18 +341,15 @@ fn read(root: &Path, chain: u8, file: &str, tail: bool) -> Result<Part> {
     let bytes = fs::read(root.join(CHAINS[chain as usize]).join(file))?;
     if tail {
         for line in str::from_utf8(&bytes)?.lines().filter(|l| !l.is_empty()) {
-            if serde_json::from_str::<(Cow<str>, IgnoredAny)>(line)?.0 == "commitments" {
-                part.push(chain, &serde_json::from_str::<(IgnoredAny, Row)>(line)?.1)?;
-            }
+            let (kind, raw): (Cow<str>, &RawValue) = serde_json::from_str(line)?;
+            part.push(chain, &kind, raw)?;
         }
     } else {
         let mut json = Vec::new();
         flate2::read::GzDecoder::new(&bytes[..]).read_to_end(&mut json)?;
-        for row in serde_json::from_slice::<Chunk>(&json)?.commitments {
-            part.push(chain, &row)?;
-        }
+        part.chunk(chain, &json)?;
     }
-    Ok(part)
+    Ok(part.close())
 }
 
 impl Notes {
@@ -230,16 +367,20 @@ impl Notes {
         });
         if let Some(path) = fixtures {
             let mut part = Part::default();
-            for row in serde_json::from_slice::<Vec<Row>>(&fs::read(path)?)? {
-                part.push(FIXTURE, &row)?;
-            }
-            parts.push(Ok(part));
+            part.chunk(FIXTURE, &fs::read(path)?)?;
+            parts.push(Ok(part.close()));
         }
 
         let mut all = Notes::default();
         let mut known = HashMap::new();
         for part in parts {
             let part = part?;
+            let (spends, unshields) = (all.spend_rows.len(), all.unshield_rows.len());
+            all.spends.extend(part.spends.into_iter().map(|s| Spend { row: s.row + spends, ..s }));
+            all.unshields.extend(part.unshields.into_iter().map(|(chain, tx, row)| (chain, tx, row + unshields)));
+            all.rows.append(part.rows);
+            all.spend_rows.append(part.spend_rows);
+            all.unshield_rows.append(part.unshield_rows);
             let offset = u32::try_from(all.bytes.len())?;
             u32::try_from(all.bytes.len() + part.bytes.len())?;
             all.bytes.extend(part.bytes);
@@ -256,12 +397,29 @@ impl Notes {
                 all.notes.push(note);
             }
         }
+        all.spends.sort_unstable_by_key(|s| (s.chain, s.tree, s.nullifier));
+        all.unshields.sort_unstable();
         all.uses.sort_unstable();
         all.uses.shrink_to_fit();
         all.notes.shrink_to_fit();
         all.bytes.shrink_to_fit();
         all.points.shrink_to_fit();
         Ok(all)
+    }
+
+    /// The spend of a note, if the copy has it.
+    pub fn spend(&self, chain: u8, tree: u32, nullifier: &[u8; 32]) -> Option<&Spend> {
+        let at =
+            self.spends.binary_search_by_key(&(chain, tree, nullifier), |s| (s.chain, s.tree, &s.nullifier)).ok()?;
+        Some(&self.spends[at])
+    }
+
+    /// The unshields of a transaction.
+    pub fn unshields_of(&self, chain: u8, tx: [u8; 32]) -> impl Iterator<Item = u32> + '_ {
+        let tx = &tx;
+        let from = self.unshields.partition_point(|u| (u.0, &u.1) < (chain, tx));
+        let tx = *tx;
+        self.unshields[from..].iter().take_while(move |u| (u.0, u.1) == (chain, tx)).map(|u| u.2)
     }
 
     pub fn sealed(&self, note: &Note) -> &[u8] {
