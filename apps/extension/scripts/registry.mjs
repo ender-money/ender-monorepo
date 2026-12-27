@@ -1,7 +1,7 @@
 // Copies one version of Ender's registry (https://github.com/ender-money/registry) into the wallet:
 //   bun scripts/registry.mjs <commit>
-// The tokens, the groups and the names of the dapps go to src/registry/registry.json, and the icons of
-// the tokens and the groups to src/ui/art/registry/.
+// The tokens, the groups and the names of the dapps go to src/registry/registry.json, the icons of the
+// tokens and the groups to src/registry/icons.json, and the icons' licences to src/ui/art/registry/.
 // It reads the files of that commit and runs none of its code. Look at the diff before you commit it.
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -22,18 +22,23 @@ try {
   git('fetch', '--quiet', '--depth', '1', REPO, commit);
   git('checkout', '--quiet', 'FETCH_HEAD');
 
+  // Plain files only: a link in the repository could point to any file of this computer.
+  const odd = git('ls-tree', '-r', 'FETCH_HEAD').toString().split('\n').filter((line) => line && !line.startsWith('100'));
+  if (odd.length) throw new Error(`The registry has something other than plain files:\n${odd.join('\n')}`);
+
   const data = join(source, 'data');
   const json = (...path) => JSON.parse(readFileSync(join(data, ...path), 'utf8'));
   const idsIn = (...path) => readdirSync(join(data, ...path)).filter((f) => f.endsWith('.json')).map((f) => basename(f, '.json')).sort();
   const must = (ok, problem) => { if (!ok) throw new Error(problem); };
   const art = join(app, 'src', 'ui', 'art', 'registry');
-  const icons = [];
-  /** The icon beside a file, by the path that the pages load it from. The pages show it in an `<img>`, which runs no script and loads nothing. */
+  const icons = {};
+  /** The key of the icon beside a file. The pages show it in an `<img>`, which runs no script and loads nothing. */
   const iconOf = (...path) => {
-    const file = `${join(...path)}.svg`;
-    if (!existsSync(join(data, file))) return undefined;
-    icons.push(file);
-    return `art/registry/${file}`;
+    const key = path.join('/');
+    const file = join(data, `${key}.svg`);
+    if (!existsSync(file)) return undefined;
+    icons[key] = readFileSync(file, 'utf8').trim();
+    return key;
   };
 
   const groups = Object.fromEntries(idsIn('groups').map((id) => {
@@ -77,13 +82,11 @@ try {
   const chains = Object.entries(tokens).map(([chainId, list]) => `    ${JSON.stringify(chainId)}: {\n${lines(list, '      ')}\n    }`).join(',\n');
   mkdirSync(join(app, 'src', 'registry'), { recursive: true });
   writeFileSync(join(app, 'src', 'registry', 'registry.json'), `{\n  "commit": ${JSON.stringify(commit)},\n  "groups": {\n${lines(groups, '    ')}\n  },\n  "dapps": {\n${lines(dapps, '    ')}\n  },\n  "tokens": {\n${chains}\n  }\n}\n`);
+  writeFileSync(join(app, 'src', 'registry', 'icons.json'), `{\n${lines(icons, '  ')}\n}\n`);
   rmSync(art, { recursive: true, force: true });
-  for (const file of icons) {
-    mkdirSync(join(art, dirname(file)), { recursive: true });
-    cpSync(join(data, file), join(art, file));
-  }
+  mkdirSync(art, { recursive: true });
   cpSync(join(source, 'THIRD-PARTY.md'), join(art, 'THIRD-PARTY.md'));
-  console.log(`${Object.values(tokens).reduce((sum, list) => sum + Object.keys(list).length, 0)} tokens, ${Object.keys(groups).length} groups, ${Object.keys(dapps).length} dapps, ${icons.length} icons, from ${commit}`);
+  console.log(`${Object.values(tokens).reduce((sum, list) => sum + Object.keys(list).length, 0)} tokens, ${Object.keys(groups).length} groups, ${Object.keys(dapps).length} dapps, ${Object.keys(icons).length} icons, from ${commit}`);
 } finally {
   rmSync(source, { recursive: true, force: true });
 }

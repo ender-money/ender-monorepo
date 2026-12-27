@@ -153,6 +153,9 @@ try {
     const automaticColour = await primaryColour('.acts');
     const canvas = () => page.$eval('.layer:not([hidden])', (el) => getComputedStyle(el).backgroundColor);
     const homeCanvas = await canvas();
+    // The tokens' icons draw under the page's policy, and none is a request: the web host must not see which tokens the user has.
+    const marks = await page.$$eval('[data-list="tokens"] .token-mark img', (images) => images.map((el) => ({ inline: el.src.startsWith('data:'), drawn: el.complete && el.naturalWidth > 0 })));
+    check(marks.length > 1 && marks.every((m) => m.inline && m.drawn), `${theme}: the tokens' icons are ${JSON.stringify(marks)}`);
     const sky = (selector) => page.$eval(selector, (el) => getComputedStyle(el).getPropertyValue('--sky'));
     const closeSheet = async () => {
       await page.keyboard.press('Escape');

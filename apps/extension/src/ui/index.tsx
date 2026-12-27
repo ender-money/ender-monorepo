@@ -10,6 +10,7 @@ import { BLINK, EYE_16, EYE_32, avatarSvg, blinkClosure, exactParts, eyeRuns, ic
 import type { ChainFacts, IconName, IconShape, Round, WalletPalette } from '@ender/design';
 import { useSheetStep } from '../back';
 import { paletteStyle } from '../theme';
+import { iconUrl } from '../registry/icons';
 
 const cx = (...names: (string | false | null | undefined)[]): string => names.filter(Boolean).join(' ');
 
@@ -283,12 +284,12 @@ type Marked = { symbol: string; listed?: { icon: string; kind?: string } };
 /**
  * A token's mark: its icon in Ender's registry, or its first letter for a token that is not there. A
  * token that is not listed can call itself "USDC": with the icon of the real one, the user could not
- * tell the two apart. The icons are in the build: a wallet must not tell an image host which tokens
+ * tell the two apart. The icons are in the page's code: a wallet must not tell any host which tokens
  * it shows. A wrapped currency has the icon of the currency, in a ring.
  */
 export const TokenMark = ({ token: { symbol, listed }, size = 40 }: { token: Marked; size?: number }) => (
   <span className="disc token-mark" data-kind={listed?.kind} style={{ width: size, height: size, fontSize: Math.round(size * 0.43) }} aria-hidden="true">
-    {listed ? <img src={listed.icon} alt="" /> : symbol.slice(0, 1)}
+    {listed ? <img src={iconUrl(listed.icon)} alt="" /> : symbol.slice(0, 1)}
   </span>
 );
 

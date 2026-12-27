@@ -590,6 +590,21 @@ try {
   const places = await page.$$eval(`${sheet} [data-part="places"] .arow`, (rows) => rows.map((row) => row.textContent));
   if (places.length !== 3 || !places[0].startsWith('Ethereum Railgun') || places[1] !== 'Ethereum316.29 USDC' || !places[2].startsWith('Arbitrum Railgun')) errors.push('the places of USDC are ' + places.join(' | '));
   await shoot('token-sheet');
+  // The balance goes while the sheet is open: a payment from here would start with another token.
+  const holdings = (none) => page.evaluate((none) => {
+    const key = Object.keys(localStorage).find((k) => k.startsWith('ender.mock'));
+    const saved = JSON.parse(localStorage.getItem(key));
+    window.allHoldings ??= saved.holdings;
+    localStorage.setItem(key, JSON.stringify({ ...saved, holdings: none ? [] : window.allHoldings }));
+    dispatchEvent(new StorageEvent('storage', { key }));
+  }, none);
+  const canAct = () => page.$$eval(`${sheet} .sheet-acts button`, (buttons) => buttons.filter((b) => !b.disabled).map((b) => b.textContent).join());
+  if ((await canAct()) !== 'Send,Swap,Make private') errors.push('the sheet of USDC offers ' + (await canAct()));
+  await holdings(true);
+  await page.waitForFunction(() => !document.querySelector('dialog[open] [data-part="places"]'));
+  if ((await canAct()) !== '') errors.push('the sheet of a token with no balance offers ' + (await canAct()));
+  await holdings(false);
+  await page.waitForFunction(() => document.querySelector('dialog[open] [data-part="places"]'));
   await page.keyboard.press('Escape');
   await sheetGone();
   // A token with no public part has no way to make it private. Its Send goes to the Send screen with the token.

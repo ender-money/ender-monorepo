@@ -14,7 +14,7 @@ export type Group = {
   description: string;
   /** How its versions differ, and who each one depends on. */
   about: string;
-  /** A file of the build. */
+  /** Its key in `icons.json`. */
   icon: string;
 };
 

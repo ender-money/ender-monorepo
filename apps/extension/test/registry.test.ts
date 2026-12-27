@@ -1,12 +1,11 @@
 // `bun test` in apps/extension: the registry's groups in the lists. A group changes what the user
 // sees, and never which token a form sends.
 import { expect, test } from 'bun:test';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
 import { BUILT_IN_NETWORKS, BUILT_IN_TOKENS } from '@ender/sdk';
 import type { NetworkInfo } from '@ender/sdk';
 
 import { dappName, groupOf, listingOf } from '../src/registry';
+import { iconUrl } from '../src/registry/icons';
 import data from '../src/registry/registry.json';
 import { assetOf, assetsOf } from '../src/send';
 import { PRIVATE } from '../src/wallet';
@@ -39,7 +38,8 @@ test('the registry has each built-in token, with the same symbol and decimals', 
 test('each entry has its icon in the build, and its group', () => {
   const entries = [...Object.values(data.groups), ...Object.values(data.tokens).flatMap((list) => Object.values(list))];
   expect(entries.length).toBeGreaterThan(150);
-  for (const { icon } of entries) expect(existsSync(join(import.meta.dir, '../src/ui', icon)), icon).toBe(true);
+  // In the code, never a file: a request for one icon would tell the web host which token the user has.
+  for (const { icon } of entries) expect(iconUrl(icon), icon).toStartWith('data:image/svg+xml,%3Csvg');
   for (const t of Object.values(data.tokens).flatMap((list) => Object.values(list) as { group?: string; description?: string }[])) expect(t.group ? t.group in data.groups : !!t.description).toBe(true);
 });
 

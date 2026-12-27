@@ -39,6 +39,8 @@ export const TokenSheet = ({ asset, onClose }: { asset: string | null; onClose: 
   const count = (where: Where = {}): string => amountOf(holdings, tokens, { ...where, asset });
   const worth = (where: Where = {}): number => worthOf(holdings, tokens, { ...where, asset });
   const priced = token.price !== null;
+  // The balance can go while the sheet is open. A form would then start with another token.
+  const empty = count() === '0';
   const privately = count({ side: 'private' });
   const recent = activity.filter((entry) => {
     if (entry.kind === 'nft') return false;
@@ -247,11 +249,11 @@ export const TokenSheet = ({ asset, onClose }: { asset: string | null; onClose: 
       ) : (
         <>
           <div className="sheet-acts">
-            <Button variant="secondary" icon="send" onClick={() => go({ name: 'send', token: asset })}>
+            <Button variant="secondary" icon="send" disabled={empty} onClick={() => go({ name: 'send', token: asset })}>
               Send
             </Button>
             {swappable && (
-              <Button variant="secondary" icon="swap" onClick={() => go({ name: 'swap', from: asset })}>
+              <Button variant="secondary" icon="swap" disabled={empty} onClick={() => go({ name: 'swap', from: asset })}>
                 Swap
               </Button>
             )}
