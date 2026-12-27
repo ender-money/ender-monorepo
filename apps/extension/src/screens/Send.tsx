@@ -14,7 +14,7 @@ import { Button, Caution, Notice, Num, OnChain, Row, Sheet, Sigil, useFail } fro
 import { NotYet, PRIVATE, useWallet } from '../wallet';
 import type { Review, SendDraft } from '../wallet';
 import { assetKey, tokenAt } from '../wallet/holdings';
-import { AmountInput, AssetList, AssetPick, KindMark, NewTag, ReceiverField, ReviewAmount, ReviewLine, SourceList, SourcePick, UNFINISHED, arrivesOf, feeText, useAmount, useSources } from './form';
+import { AmountInput, AssetList, AssetPick, KindMark, NewTag, ReceiverField, ReviewAmount, ReviewLine, SourceList, SourcePick, SourcePicture, UNFINISHED, arrivesOf, feeText, useAmount, useSources } from './form';
 import { RecipientReview } from './RecipientReview';
 import { Screen } from './parts';
 
@@ -28,6 +28,7 @@ export const Send = ({ token: wantToken, to: wantTo, from: wantOwner, again }: {
   const wallet = useWallet();
   const nav = useNav();
   const activity = useStore(wallet.activity);
+  const { privateAddress } = useStore(wallet.accounts);
   const { sources, addresses, addressOf, tokens, networkName, busy } = useSources();
 
   // The choices at the start. After that, the user's.
@@ -56,10 +57,12 @@ export const Send = ({ token: wantToken, to: wantTo, from: wantOwner, again }: {
   const receiver = to.trim();
   const kind = addressKind(receiver);
   const own = addresses.find((a) => sameReceiver(a.address, receiver));
+  /** The wallet's own private address: a payment to it is a make private, which has its own form, fee and steps. */
+  const home = kind === 'private' && receiver.toLowerCase() === privateAddress.toLowerCase();
   const paid = paidTo(activity, receiver);
   // A public address cannot pay itself.
   const self = !!kind && !secret && !!source && sameReceiver(source.owner, receiver);
-  const ready = !!kind && !self && !!asset && value.count !== null && !value.over && !value.wrong;
+  const ready = !!kind && !self && !home && !!asset && value.count !== null && !value.over && !value.wrong;
   const draft: SendDraft | null =
     ready && asset && source && value.count !== null
       ? { from: side, to: receiver, token: asset.token.address, amount: value.count, network: asset.token.network, ...(!secret && { address: source.owner }), ...(value.max && { max: true }) }
@@ -79,6 +82,7 @@ export const Send = ({ token: wantToken, to: wantTo, from: wantOwner, again }: {
     if (known) amountInput.current?.focus({ preventScroll: true });
   }, [known]);
 
+  const makePrivate = (): void => nav.go({ name: 'move', to: 'private', ...(source && !secret && { address: source.owner }), ...(wantToken && { token: wantToken }) });
   const pickSource = (next: Source): void => {
     // The new source keeps the token if it has it. If not, the amount was for another token.
     const has = assetOf(next.assets, wantOf(asset));
@@ -144,7 +148,11 @@ export const Send = ({ token: wantToken, to: wantTo, from: wantOwner, again }: {
         name="send"
         title="Send"
         footer={
-          kind && asset ? (
+          home ? (
+            <Button size="lg" block onClick={makePrivate}>
+              Make private
+            </Button>
+          ) : kind && asset ? (
             <Button type="submit" size="lg" block disabled={!ready || checking === key}>
               {checking === key ? 'Checking…' : 'Review'}
             </Button>
@@ -161,12 +169,12 @@ export const Send = ({ token: wantToken, to: wantTo, from: wantOwner, again }: {
                   // Only the exception shows: a receiver that the wallet never paid.
                   title: (
                     <>
-                      {own ? own.label : <span className="addr">{short(receiver)}</span>}
+                      {home ? 'Private balance' : own ? own.label : <span className="addr">{short(receiver)}</span>}
                       <KindMark kind={kind} />
-                      {!own && paid.times === 0 && <NewTag />}
+                      {!own && !home && paid.times === 0 && <NewTag />}
                     </>
                   ),
-                  meta: own ? <span className="mono">{short(receiver)}</span> : undefined,
+                  meta: own || home ? <span className="mono">{short(receiver)}</span> : undefined,
                 }
               : null
           }
@@ -194,9 +202,10 @@ export const Send = ({ token: wantToken, to: wantTo, from: wantOwner, again }: {
                 ))}
               </section>
             )}
-            {addresses.length > 0 && (
+            {(privateAddress || addresses.length > 0) && (
               <section aria-label="Your addresses">
                 <h2 className="send-label">Your addresses</h2>
+                {privateAddress && <Row leading={<SourcePicture owner={PRIVATE} size={40} />} title="Private balance" meta="Make public funds private" onClick={makePrivate} />}
                 {addresses.map((a) => (
                   <Row key={a.address} leading={<Sigil seed={a.address} />} title={a.label} meta={<span className="mono">{short(a.address)}</span>} onClick={() => setTo(a.address)} />
                 ))}
@@ -205,8 +214,9 @@ export const Send = ({ token: wantToken, to: wantTo, from: wantOwner, again }: {
           </>
         )}
 
-        {kind && !asset && <p className="send-hint">The wallet has nothing to send. Receive a token first.</p>}
-        {kind && asset && source && (
+        {home && <p className="send-hint">This is your own private balance. Funds from a public address become private there.</p>}
+        {kind && !home && !asset && <p className="send-hint">The wallet has nothing to send. Receive a token first.</p>}
+        {kind && !home && asset && source && (
           <div className="send-rest">
             <h2 className="send-label">From</h2>
             <div className="send-card">

@@ -48,7 +48,7 @@ export const FADE = 150;
 
 /**
  * A number that goes to `to` in `ms` milliseconds, from where it is: fast at the start, and slow to
- * its end. With less motion it is at `to` at once.
+ * its end. With no time, or with less motion, it is at `to` at once.
  */
 export const useCount = (to: number, ms: number): number => {
   const [at, setAt] = useState(to);
@@ -60,7 +60,7 @@ export const useCount = (to: number, ms: number): number => {
       now.current = value;
       setAt(value);
     };
-    if (lessMotion()) return set(to);
+    if (!ms || lessMotion()) return set(to);
     let frame = 0;
     const start = performance.now();
     const tick = (time: number): void => {
@@ -799,9 +799,140 @@ export const Checkbox = ({ checked, onChange, children }: { checked: boolean; on
   </label>
 );
 
+/** The time of a sheet's way down, in milliseconds. `ui.css` has the same time (`--out`). */
+const SHEET_OUT = 240;
+
+/**
+ * A sheet that a finger or a mouse can pull down. It follows the pointer from its head, and a finger
+ * can also pull its content while that is at its top. A pull of a third of the sheet, or a short fast
+ * one, asks to close it; a shorter one lets it go back. It never decides by itself: `onClose` does.
+ */
+const useSheetPull = (ref: RefObject<HTMLDialogElement | null>, open: boolean, onClose: () => void): void => {
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog || !open) return;
+    // On a wide screen the sheet is a dialog in the middle of the window.
+    const held = (): boolean => !wide();
+    dialog.classList.toggle('fixed', !held());
+    let start: { x: number; y: number } | null = null;
+    let height = 1;
+    let pulls = false;
+    /** The last places of the pointer, for its speed when it lets go. */
+    let trail: { y: number; time: number }[] = [];
+    const begin = (x: number, y: number): void => {
+      start = { x, y };
+      pulls = false;
+      trail = [];
+    };
+    /** True while the sheet is at the pointer. */
+    const move = (x: number, y: number, time: number): boolean => {
+      if (!start) return false;
+      if (!pulls) {
+        const [dx, dy] = [Math.abs(x - start.x), y - start.y];
+        // A way to the side or up is for what is in the sheet.
+        if (dx > 8 && dx > dy) start = null;
+        if (dy < -4) start = null;
+        if (!start || dy < 6) return false;
+        pulls = true;
+        height = dialog.offsetHeight;
+        // From here, so that the sheet does not jump by the first pixels.
+        start = { x, y };
+        dialog.classList.add('held');
+      }
+      trail = [...trail.filter((p) => time - p.time < 100), { y, time }];
+      const by = y - start.y;
+      // Above its place it gives way a little.
+      dialog.style.transform = `translateY(${by > 0 ? by : -8 * (1 - Math.exp(by / 60))}px)`;
+      dialog.style.setProperty('--pulled', String(Math.min(1, Math.max(0, by / height))));
+      return true;
+    };
+    const end = (y: number | null, time: number): void => {
+      const from = start;
+      start = null;
+      if (!pulls || !from) return;
+      pulls = false;
+      const first = trail[0];
+      const speed = first && y !== null && time > first.time ? (y - first.y) / (time - first.time) : 0;
+      const by = y === null ? 0 : y - from.y;
+      dialog.classList.remove('held');
+      if (by > 0 && speed > -0.1 && (by > height / 3 || speed > 0.5)) close.current();
+      // The styles go in the same frame as the answer of the owner: the sheet goes on from where it is, down or back up.
+      dialog.style.transform = '';
+      dialog.style.removeProperty('--pulled');
+    };
+
+    /** A sheet can lie in the page of another one, below its element. */
+    const mine = (at: Element | null): boolean => at?.closest('dialog') === dialog;
+    const HEAD = '.sheet-head, .sheet-top';
+    const CONTROL = 'button, a, input, textarea, select, label';
+    let pointer = -1;
+    const onDown = (e: PointerEvent): void => {
+      const at = e.target as Element;
+      // The line at the top is no element of its own: it is the start of the body.
+      const line = at.classList.contains('sheet-body') && e.clientY < at.getBoundingClientRect().top + 24;
+      if (e.pointerType !== 'mouse' || e.button !== 0 || !held() || !mine(at) || !(line || at.closest(HEAD)) || at.closest(CONTROL)) return;
+      pointer = e.pointerId;
+      dialog.setPointerCapture(pointer);
+      begin(e.clientX, e.clientY);
+    };
+    const onMove = (e: PointerEvent): void => {
+      if (e.pointerId === pointer) move(e.clientX, e.clientY, e.timeStamp);
+    };
+    /** The click of a press on the head goes to the dialog, which has the pointer: it is not a click on the page behind. */
+    const eat = (e: MouseEvent): void => {
+      e.stopPropagation();
+      e.preventDefault();
+    };
+    const onUp = (e: PointerEvent): void => {
+      if (e.pointerId !== pointer) return;
+      pointer = -1;
+      dialog.addEventListener('click', eat, { capture: true, once: true });
+      setTimeout(() => dialog.removeEventListener('click', eat, { capture: true }), 50);
+      end(e.type === 'pointerup' ? e.clientY : null, e.timeStamp);
+    };
+    // A finger: touch events, because only they can stop the scroll of the content that has started.
+    const onTouch = (e: TouchEvent): void => {
+      const touch = e.touches[0]!;
+      let at = e.target as Element | null;
+      if (e.touches.length > 1 || !held() || !mine(at) || at?.closest('textarea, select') || !at?.closest('.sheet-body')) return end(null, e.timeStamp);
+      // What scrolls under the finger must be at its top, up to the sheet.
+      for (; at && at !== dialog; at = at.parentElement) if (at.scrollTop > 0) return;
+      begin(touch.clientX, touch.clientY);
+    };
+    const onTouchMove = (e: TouchEvent): void => {
+      const touch = e.touches[0]!;
+      if (move(touch.clientX, touch.clientY, e.timeStamp) && e.cancelable) e.preventDefault();
+    };
+    const onTouchEnd = (e: TouchEvent): void => end(e.type === 'touchend' ? e.changedTouches[0]!.clientY : null, e.timeStamp);
+    dialog.addEventListener('pointerdown', onDown);
+    dialog.addEventListener('pointermove', onMove);
+    dialog.addEventListener('pointerup', onUp);
+    dialog.addEventListener('pointercancel', onUp);
+    dialog.addEventListener('touchstart', onTouch, { passive: true });
+    dialog.addEventListener('touchmove', onTouchMove, { passive: false });
+    dialog.addEventListener('touchend', onTouchEnd);
+    dialog.addEventListener('touchcancel', onTouchEnd);
+    return () => {
+      dialog.classList.remove('held');
+      dialog.style.transform = '';
+      dialog.style.removeProperty('--pulled');
+      dialog.removeEventListener('pointerdown', onDown);
+      dialog.removeEventListener('pointermove', onMove);
+      dialog.removeEventListener('pointerup', onUp);
+      dialog.removeEventListener('pointercancel', onUp);
+      dialog.removeEventListener('touchstart', onTouch);
+      dialog.removeEventListener('touchmove', onTouchMove);
+      dialog.removeEventListener('touchend', onTouchEnd);
+      dialog.removeEventListener('touchcancel', onTouchEnd);
+    };
+  }, [open]);
+};
+
 /**
  * A panel that comes up from the bottom, over the page: a list to choose from, or a short task. A
- * native dialog: it keeps the focus inside.
+ * native dialog: it keeps the focus inside. A pull down closes it too.
  *
  * `open` alone opens and closes it. Escape and a click outside only ask, through `onClose`: the
  * owner can then show something else in the same sheet. The content is on the page only while the
@@ -839,10 +970,11 @@ export const Sheet = ({ title, head, open, onClose, secret, children, palette }:
     dialog.close();
     if (lessMotion()) return setKept(false);
     // `ui.css` moves the closed dialog down in this time.
-    const timer = setTimeout(() => setKept(false), motion.time.move);
+    const timer = setTimeout(() => setKept(false), SHEET_OUT);
     return () => clearTimeout(timer);
   }, [open]);
   useSheetStep(open);
+  useSheetPull(ref, open, onClose);
   return (
     // A click on the dialog itself is a click on its backdrop: the content is in the element below.
     <dialog

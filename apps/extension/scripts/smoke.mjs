@@ -275,7 +275,7 @@ try {
   const totalBefore = await total();
   await click('Send');
   await screen('send');
-  if ((await page.$$('[aria-label="Recent"] .row')).length !== 2 || (await page.$$('[aria-label="Your addresses"] .row')).length !== 4) errors.push('the form of a payment does not offer the two last receivers and the four addresses of the wallet');
+  if ((await page.$$('[aria-label="Recent"] .row')).length !== 2 || (await page.$$('[aria-label="Your addresses"] .row')).length !== 5) errors.push('the form of a payment does not offer the two last receivers, the private balance and the four addresses of the wallet');
   await shoot('send-to');
   await page.type(receiverField, '0x1111111111111111111111111111');
   if (await page.$('.send-rest')) errors.push('the form of a payment shows the amount before it has a receiver');
