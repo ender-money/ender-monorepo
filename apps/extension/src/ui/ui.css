@@ -482,8 +482,8 @@ button { cursor: pointer; }
    place, and the cut opens: no size changes, so the page does no new layout while it moves.
    Open, the cut is 1px outside the field. Chrome puts the field on whole pixels of the display and
    does not do that for the cut: at a display scale of 125 %, a cut on the border took a part of it away. */
-.search-bar { position: absolute; z-index: 9; left: 16px; right: 16px; bottom: 16px; height: 60px; animation: none; display: flex; align-items: center; padding-left: 20px; border-radius: 30px; border: 1px solid var(--line-2); background: var(--surface); backdrop-filter: blur(22px); clip-path: inset(0 0 0 calc(100% - 60px) round 30px); opacity: 0; visibility: hidden; transition: clip-path 200ms var(--ease), opacity 120ms 80ms, visibility 0s 200ms, border-color var(--time-move); }
-.search-open .search-bar { clip-path: inset(-1px -1px -1px -1px round 31px); opacity: 1; visibility: visible; transition: clip-path 280ms var(--ease), opacity 80ms, border-color var(--time-move); }
+.search-bar { position: absolute; z-index: 9; left: 16px; right: 16px; bottom: 16px; height: 60px; animation: none; display: flex; align-items: center; padding-left: 20px; border-radius: 30px; border: 1px solid var(--line-2); background: var(--surface); backdrop-filter: blur(22px); clip-path: inset(0 0 0 calc(100% - 60px) round 30px); opacity: 0; visibility: hidden; pointer-events: none; transition: clip-path 200ms var(--ease), opacity 120ms 80ms, visibility 0s 200ms, border-color var(--time-move); }
+.search-open .search-bar { clip-path: inset(-1px -1px -1px -1px round 31px); opacity: 1; visibility: visible; pointer-events: auto; transition: clip-path 280ms var(--ease), opacity 80ms, border-color var(--time-move); }
 .search-open .search-bar:focus-within { border-color: color-mix(in srgb, var(--highlight, var(--fg-2)) 70%, var(--surface)); }
 :is(.side, .search-bar, .search-panel) button:focus-visible, .search-btn:focus-visible { outline-color: var(--highlight, var(--fg-2)); }
 .search-bar > .icon { flex: none; margin-right: 12px; color: var(--fg-2); }
