@@ -17,9 +17,6 @@ import type { Where } from '../wallet/holdings';
 import { ActivityRow, tokensIn } from './rows';
 import { AddressMark, BlockedHelp, Part, Sides, TokenNote } from './parts';
 
-/** No amount in a cell of the table. */
-const none = <span className="zero">–</span>;
-
 /**
  * `asset`: the `assetKey` of the token to show, on every network. Null closes the sheet. A token with
  * no price shows its amounts only.
@@ -56,6 +53,10 @@ export const TokenSheet = ({ asset, onClose }: { asset: string | null; onClose: 
   const holders = publicAddresses(accounts, sites)
     .map((a) => ({ ...a, has: count({ owner: a.address }) }))
     .filter((a) => a.has !== '0');
+  // Each network's private balance is a place of its own: what is in one cannot pay from another.
+  const places = networks.flatMap((network) =>
+    (['private', 'public'] as const).map((side) => ({ network, side, has: count({ network: network.key, side }) })).filter((p) => p.has !== '0'),
+  );
   // Who each token that the wallet holds depends on: USDC is Circle's on Ethereum, and Binance's on BNB Chain.
   const versions = tokens.filter((t) => t.listed && assetKey(t) === asset && count({ network: t.network }) !== '0');
   // The group's first words are of the asset itself: WETH is not "the currency of Ethereum".
@@ -171,53 +172,30 @@ export const TokenSheet = ({ asset, onClose }: { asset: string | null; onClose: 
           ))}
         </section>
       )}
-      {/* On one network only, the table repeats the two lines above. */}
-      {networks.filter((n) => count({ network: n.key }) !== '0').length > 1 && (
-        <div className="part">
-          <table className="nets">
-            <thead>
-              <tr>
-                <th scope="col">Network</th>
-                <th scope="col">Private</th>
-                <th scope="col">Public</th>
-              </tr>
-            </thead>
-            <tbody>
-              {networks
-                .filter((n) => count({ network: n.key }) !== '0')
-                .map((n) => {
-                  const [here, there] = [count({ network: n.key, side: 'private' }), count({ network: n.key, side: 'public' })];
-                  return (
-                    <tr key={n.key}>
-                      <th scope="row">
-                        <span>
-                          <NetworkIcon network={n} size={16} />
-                          {n.shortName}
-                        </span>
-                      </th>
-                      <td>
-                        {here !== '0' ? (
-                          <Veiled>
-                            <Part count={here} />
-                          </Veiled>
-                        ) : (
-                          none
-                        )}
-                      </td>
-                      <td>
-                        {there !== '0' ? (
-                          <Veiled>
-                            <Part count={there} />
-                          </Veiled>
-                        ) : (
-                          none
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-            </tbody>
-          </table>
+      {/* On one network only, the rows repeat the two lines above. */}
+      {new Set(places.map((p) => p.network.key)).size > 1 && (
+        <div className="part" data-part="places">
+          <div className="part-title">Where it is</div>
+          {places.map(({ network, side, has }) => (
+            <div key={`${network.key}:${side}`} className="arow">
+              <span className="place-mark">
+                <NetworkIcon network={network} size={32} />
+                {side === 'private' && (
+                  <span className="place-shield">
+                    <Icon name="shield" size={11} />
+                  </span>
+                )}
+              </span>
+              <span className="row-main">
+                <span className="row-title">{side === 'private' ? `${network.shortName} Railgun` : network.shortName}</span>
+              </span>
+              <span className="q">
+                <Veiled unit={token.symbol}>
+                  <Part count={has} />
+                </Veiled>
+              </span>
+            </div>
+          ))}
         </div>
       )}
       {holders.length > 0 && (

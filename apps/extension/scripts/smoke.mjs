@@ -582,11 +582,13 @@ try {
   await page.keyboard.press('Escape');
   await sheetGone();
 
-  // A token opens in a sheet: its two parts, each network, and the public addresses that have it.
+  // A token opens in a sheet: its two parts, each place that has it, and the public addresses that have it.
   await click('USD Coin');
   await sheetIs('token');
   const usdc = await text('dialog[open]');
   for (const part of ['Private', 'Public', 'Ethereum', 'Arbitrum', 'Uniswap', '316.29 USDC', 'Make private']) if (!usdc.includes(part)) errors.push(`the sheet of USDC does not show "${part}"`);
+  const places = await page.$$eval(`${sheet} [data-part="places"] .arow`, (rows) => rows.map((row) => row.textContent));
+  if (places.length !== 3 || !places[0].startsWith('Ethereum Railgun') || places[1] !== 'Ethereum316.29 USDC' || !places[2].startsWith('Arbitrum Railgun')) errors.push('the places of USDC are ' + places.join(' | '));
   await shoot('token-sheet');
   await page.keyboard.press('Escape');
   await sheetGone();

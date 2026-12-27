@@ -733,14 +733,10 @@ button { cursor: pointer; }
 .kvrow .usd { width: 84px; text-align: right; color: var(--fg-2); font: 400 var(--size-label)/18px var(--font-ui); }
 .zero { color: var(--fg-3); font-weight: 400; }
 /* What a token is on each network: the network, then the two amounts. */
-.nets { width: 100%; border-collapse: collapse; font: 500 var(--size-detail)/18px var(--font-ui); }
-.nets th, .nets td { padding: 6px 0 6px 22px; text-align: right; white-space: nowrap; }
-.nets thead th { padding-top: 0; color: var(--fg-3); font: 500 var(--size-small)/16px var(--font-ui); }
-.nets th:first-child { width: 100%; padding-left: 0; text-align: left; font-weight: 500; }
-.nets th span { display: inline-flex; align-items: center; gap: 9px; }
-.nets td { min-width: 62px; }
 /* A short row in a part: an address, a holding, a setting. */
 .arow { display: flex; align-items: center; gap: 10px; min-height: 46px; }
+.place-mark { position: relative; display: grid; flex: none; }
+.place-shield { position: absolute; right: -5px; bottom: -4px; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: var(--accent); color: var(--bg); box-shadow: 0 0 0 2px var(--sheet); }
 .decimal-default { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .unit-option { width: 100%; padding: 8px 0; border: 0; background: none; text-align: left; font-size: var(--size-label); }
 .unit-option:hover { color: var(--accent); }
@@ -938,7 +934,6 @@ button.pick:hover { background: color-mix(in srgb, var(--fg) 4%, transparent); }
   .amt-line[data-len='m'] { font-size: 38px; line-height: 46px; }
   .amt-line[data-len='l'] { font-size: 28px; line-height: 36px; }
   .amt-line[data-len='x'] { font-size: 20px; line-height: 28px; }
-  .nets th, .nets td { padding-left: 14px; }
 }
 
 /* Less motion: nothing moves and nothing loops, and a change still fades for a short time (`FADE` in `index.tsx`). */
