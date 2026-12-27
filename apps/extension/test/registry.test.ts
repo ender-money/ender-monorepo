@@ -5,7 +5,7 @@ import { BUILT_IN_NETWORKS, BUILT_IN_TOKENS } from '@ender/sdk';
 import type { NetworkInfo } from '@ender/sdk';
 
 import { dappName, groupOf, listingOf } from '../src/registry';
-import { iconUrl } from '../src/registry/icons';
+import { iconUrl, networkIconUrl } from '../src/registry/icons';
 import data from '../src/registry/registry.json';
 import { assetOf, assetsOf } from '../src/send';
 import { PRIVATE } from '../src/wallet';
@@ -41,6 +41,11 @@ test('each entry has its icon in the build, and its group', () => {
   // In the code, never a file: a request for one icon would tell the web host which token the user has.
   for (const { icon } of entries) expect(iconUrl(icon), icon).toStartWith('data:image/svg+xml,%3Csvg');
   for (const t of Object.values(data.tokens).flatMap((list) => Object.values(list) as { group?: string; description?: string }[])) expect(t.group ? t.group in data.groups : !!t.description).toBe(true);
+});
+
+test('each built-in network has its icon, by its chain ID', () => {
+  for (const n of BUILT_IN_NETWORKS) expect(networkIconUrl(n.chainId), n.key).toStartWith('data:image/svg+xml,%3Csvg');
+  expect(networkIconUrl(31337)).toBeUndefined();
 });
 
 test('the versions of one asset are one row: ether on Ethereum and Arbitrum, wrapped, and from Binance', () => {

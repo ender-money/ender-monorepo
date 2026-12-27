@@ -1661,9 +1661,8 @@ try {
   if (nftRows.some((r) => dollarValue.test(r.text))) errors.push('a row of an NFT has a dollar value');
   const unexpectedImages = await page.$$eval('[data-screen="home"] img', (imgs) => imgs.flatMap((img) => {
     const src = img.getAttribute('src') ?? '';
+    // Each picture is inline: the request for a file would say what the user has.
     if (src.startsWith('data:image/')) return [];
-    // Only bundled network marks can use a file URL. NFT media must stay inline.
-    if (img.matches('.network-icon > img') && !img.closest('[data-list="nfts"]') && /^art\/networks\/[a-z0-9-]+\.svg$/.test(src)) return [];
     return [src.slice(0, 40)];
   }));
   if (unexpectedImages.length) errors.push(`unexpected home image sources: ${unexpectedImages.join(' | ')}`);
