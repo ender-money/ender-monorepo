@@ -36,16 +36,17 @@ const follow = (el: HTMLElement): void => {
   step();
 };
 
-/** The amount of some holdings of one token, with the mark of an old one. Too long, it loses the end of the symbol, never a digit. */
+/** The amount of some holdings of one token, with the mark of an old one. In a short line the name beside it gives room, then the symbol, and the number last. */
 const Count = ({ holdings, token }: { holdings: Holding[]; token: TokenInfo }) => {
   const old = holdings.find((h) => h.old)?.old;
   return (
     <span className="wallet-count">
       <span className="q">
-        <Veiled unit={token.symbol}>
+        <Veiled>
           <Part count={sumAmounts(holdings.map((h) => h.amount))} />
         </Veiled>
       </span>
+      <span className="q wallet-unit"> {token.symbol}</span>
       {old && <OldMark reason={old} />}
     </span>
   );
