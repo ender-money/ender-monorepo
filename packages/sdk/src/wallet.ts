@@ -8,7 +8,7 @@ import { createNetworks } from './networks';
 import { createNftDiscovery, createNfts } from './nfts';
 import { createPrices, type PriceSource } from './prices';
 import { createPay } from './pay';
-import type { DeleteSql, Engine, OpenSql, PasswordGate, SecretStore } from './ports';
+import type { DeleteSql, Engine, OpenSql, PasswordGate, SecretStore, WalletPasskey } from './ports';
 import { createPrivateHistory } from './private-history';
 import { createPublicBalances } from './public-balances';
 import { createPublicSwap } from './public-swap';
@@ -45,6 +45,8 @@ export type WalletOptions = {
   secrets: SecretStore;
   /** Quick unlock (biometrics, a passkey); none: the password only. */
   gate?: PasswordGate;
+  /** Wallets that a passkey alone makes and opens; none: a phrase and a password only. */
+  passkey?: WalletPasskey;
   openSql: OpenSql;
   deleteSql: DeleteSql;
   /** The app database's key from the phrase (`appDbKeyFromPhrase`): the session opens it at each unlock. None: the host opens it (`openApp`). */
@@ -69,7 +71,7 @@ export type WalletOptions = {
 
 export const createWallet = (o: WalletOptions) => {
   const { engine } = o;
-  const vault = createVault({ secrets: o.secrets, gate: o.gate });
+  const vault = createVault({ secrets: o.secrets, gate: o.gate, passkey: o.passkey });
   // Before any service reads: every ethers request of this realm goes through it.
   const transport = createTransport({ engine });
   const accounts = createAccounts();
@@ -78,7 +80,7 @@ export const createWallet = (o: WalletOptions) => {
   const tokens = createTokens({ networks });
   const balances = createBalances({ engine, networks, tokens, log: o.engineLog, unlockPhrase: () => vault.phrase(), beforeRestart: o.beforeScanRestart });
   const privateHistory = createPrivateHistory({ engine, balances, tokens, networks });
-  const publicBalances = createPublicBalances({ networks, accounts, tokens });
+  const publicBalances = createPublicBalances({ networks, accounts, tokens, rpc: transport });
   const tokenDiscovery = createTokenDiscovery({ networks, accounts, tokens });
   const send = createSend({ networks, accounts, tokens });
   const batch = createBatch({ networks, accounts });

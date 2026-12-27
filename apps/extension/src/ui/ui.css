@@ -84,7 +84,10 @@ button { cursor: pointer; }
 .site-icon { overflow: hidden; }
 .site-icon img { display: block; width: 62%; height: 62%; object-fit: contain; border-radius: 3px; }
 .token-mark { overflow: hidden; border: 0; box-shadow: 0 0 0 1px var(--line); font-weight: 600; line-height: 1; color: var(--fg); }
-.token-mark svg { display: block; width: 100%; height: 100%; }
+.token-mark img { display: block; width: 100%; height: 100%; border-radius: 50%; }
+/* A wrapped currency: the icon of the currency in a ring. */
+.token-mark[data-kind=wrapped] { background: light-dark(#cfd5d9, #4a5259); }
+.token-mark[data-kind=wrapped] img { width: 78%; height: 78%; }
 .amount { font-family: var(--font-ui); font-weight: 600; letter-spacing: -.05em; white-space: nowrap; }
 .amount-cents { color: var(--fg-3); }
 /* An amount that the eye hides: dots in its place. */
@@ -148,8 +151,8 @@ button { cursor: pointer; }
 .row .mark { color: var(--accent); flex: none; }
 .row-value { font: 400 var(--size-label)/18px var(--font-ui); max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .net-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-.network-icon { display: inline-grid; flex: none; place-items: center; border-radius: 50%; background: #f6f7fa; color: white; font-weight: 650; line-height: 1; overflow: hidden; box-shadow: 0 0 0 1px var(--line); }
-.network-icon img { display: block; width: 94%; height: 94%; }
+.network-icon { display: inline-grid; flex: none; place-items: center; border-radius: 50%; color: white; font-weight: 650; line-height: 1; overflow: hidden; box-shadow: 0 0 0 1px var(--line); }
+.network-icon img { display: block; width: 100%; height: 100%; }
 .network-icon[data-initial]::before { content: attr(data-initial); }
 
 /* One choice from a few: a track, and a thumb that goes to the choice. `--n` choices, `--i` is the chosen one.
@@ -549,9 +552,6 @@ button { cursor: pointer; }
 /* Price coverage stays beside the total. */
 .total-wrap { position: relative; display: inline-block; }
 .total-note { position: absolute; left: 100%; top: 50%; translate: 2px -50%; }
-.total-none { position: relative; padding: 10px 32px 0; text-align: center; }
-.total-none h2 { font: 600 var(--size-title)/22px var(--font-ui); }
-.total-none p { margin: 4px auto 0; max-width: 30ch; color: var(--fg-2); font: 400 var(--size-detail)/20px var(--font-ui); }
 .acts { position: relative; display: flex; gap: 8px; margin-top: -21px; padding: 0 16px; }
 .acts .btn { flex: 1; min-width: 0; height: 46px; padding: 0 6px; font-size: var(--size-body); }
 /* The tabs and the network selector: they stay in view when the list moves. */
@@ -566,13 +566,10 @@ button { cursor: pointer; }
 .acts .btn-secondary, .unlock .btn-secondary { background: light-dark(#dce1df,var(--dark-raised)); border-color: var(--line); }
 
 .list-note { padding: 14px 24px 0; color: var(--fg-3); font: 400 var(--size-label)/18px var(--font-ui); }
+/* The empty lists of home. */
+[data-list] > .list-note { padding-block: 20px 10px; text-align: center; }
 .ghost { display: flex; align-items: center; gap: 12px; height: 54px; margin: 6px 24px 0; padding: 0 12px; border: 1px dashed var(--line-2); border-radius: 16px; color: var(--fg-3); font: 400 var(--size-label)/18px var(--font-ui); }
-.ghost i { width: 30px; height: 30px; border-radius: 50%; border: 1px dashed var(--line-2); }
 .qr-wait { flex-direction: column; justify-content: center; width: 208px; height: 208px; margin: 0; padding: 20px; border-radius: 18px; text-align: center; }
-/* A list with nothing in it: the small eye, at rest. */
-.void { display: grid; justify-items: center; text-align: center; padding: 48px 32px 0; }
-.void h2 { margin-top: 16px; font: 600 var(--size-button)/20px var(--font-ui); }
-.void p { margin-top: 4px; max-width: 30ch; color: var(--fg-2); font: 400 var(--size-label)/19px var(--font-ui); }
 /* A transaction that runs, at the top of the activity. */
 .prog { margin: 4px 16px 0; padding: 6px 6px 16px; border-radius: 22px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-edge), var(--shadow-lift); }
 .prog.bad { border-color: color-mix(in srgb, var(--negative) 45%, transparent); }
@@ -605,10 +602,46 @@ button { cursor: pointer; }
 .unlock-card { display: contents; }
 .tinted .unlock .btn-secondary { background: var(--surface-2); }
 .tinted .unlock .btn-secondary:hover { background: var(--surface); }
-.welcome { padding-top: 0; }
-.welcome .valley { margin: 0 -20px 24px; }
-.welcome h1 { max-width: 18ch; margin-inline: auto; }
-.welcome .page-actions { position: static; }
+/* Draw the valley at its 180 × 166 pixel ratio. On short screens crop the
+   bottom first so the moon stays clear of the wordmark. */
+.welcome { padding: 0; container-type: inline-size; }
+.welcome .valley {
+  --art-height: calc(100cqw * 166 / 180);
+  height: var(--art-height);
+  flex-shrink: 1; min-height: 210px;
+  background-size: 100% var(--art-height);
+  background-position: center 15%;
+  margin-bottom: clamp(18px, 5dvh, 36px);
+}
+.welcome .valley-endy { top: 46%; width: min(43%, 24dvh, 184px); }
+.page.welcome h1 {
+  max-width: 18ch; margin-inline: auto; text-wrap: balance;
+  /* Split extra room on tall phones between the title and the buttons. */
+  margin-top: clamp(0px, (var(--screen) - 190cqw) / 2, 80px);
+  font-size: clamp(24px, 7.25cqw, 29px); line-height: 1.17; letter-spacing: -.036em;
+}
+.welcome .page-actions { position: static; padding: 18px 20px 22px; }
+/* The ways to make or to open a wallet. */
+.ways { display: grid; gap: 10px; margin-top: 20px; }
+.way { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px; text-align: left; border-radius: 18px; background: var(--surface); border: 1px solid var(--line-2); transition: background-color var(--time-quick); }
+.way:not(:disabled):hover { background: var(--surface-2); }
+.way:disabled { cursor: default; }
+.way:disabled:not([aria-busy]) { opacity: .5; }
+.way[data-main] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.way-meta { display: block; margin-top: 2px; font: 400 var(--size-caption)/17px var(--font-ui); color: var(--fg-2); }
+.way-tag { margin-left: 8px; padding: 1px 7px; border-radius: 7px; background: color-mix(in srgb, var(--accent) 16%, transparent); font: 600 11px/17px var(--font-ui); }
+.next-card { margin: 14px 16px 4px; padding: 14px 16px 16px; border-radius: 20px; background: color-mix(in srgb, var(--warning) 14%, var(--bg)); border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent); }
+.next-card h2 { font: 600 var(--size-title)/22px var(--font-ui); }
+.next-card p { margin: 4px 0 12px; font: 400 var(--size-detail)/19px var(--font-ui); color: var(--fg-2); }
+.next-card div { display: flex; gap: 8px; }
+.next-card[data-next-card="private"] { background: color-mix(in srgb, var(--accent) 9%, var(--bg)); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+.get-started { margin: 18px 16px 4px; }
+.get-started h2, .ask { font: 600 var(--size-title)/22px var(--font-ui); }
+.get-started .ways { margin-top: 10px; gap: 8px; }
+.get-started .way { padding: 11px 14px; }
+.ready { padding-top: 0; }
+.ready-landscape { position: relative; flex: none; height: clamp(220px, 48vh, 360px); margin: 0 -20px 26px; background-size: cover; background-position: center; }
+.ready-landscape .valley-endy { left: 72%; top: 52%; width: min(34%, 18vh, 130px); }
 @media (prefers-reduced-motion: no-preference) {
   .run:is([data-phase=proving],[data-phase=sending]) .run-eye img { animation: hover-endy 1.8s ease-in-out infinite; }
   .run[data-phase=done] .run-eye img { animation: endy-done 520ms var(--ease); }
@@ -700,14 +733,10 @@ button { cursor: pointer; }
 .kvrow .usd { width: 84px; text-align: right; color: var(--fg-2); font: 400 var(--size-label)/18px var(--font-ui); }
 .zero { color: var(--fg-3); font-weight: 400; }
 /* What a token is on each network: the network, then the two amounts. */
-.nets { width: 100%; border-collapse: collapse; font: 500 var(--size-detail)/18px var(--font-ui); }
-.nets th, .nets td { padding: 6px 0 6px 22px; text-align: right; white-space: nowrap; }
-.nets thead th { padding-top: 0; color: var(--fg-3); font: 500 var(--size-small)/16px var(--font-ui); }
-.nets th:first-child { width: 100%; padding-left: 0; text-align: left; font-weight: 500; }
-.nets th span { display: inline-flex; align-items: center; gap: 9px; }
-.nets td { min-width: 62px; }
 /* A short row in a part: an address, a holding, a setting. */
 .arow { display: flex; align-items: center; gap: 10px; min-height: 46px; }
+.place-mark { position: relative; display: grid; flex: none; }
+.place-shield { position: absolute; right: -5px; bottom: -4px; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: var(--accent); color: var(--bg); box-shadow: 0 0 0 2px var(--sheet); }
 .decimal-default { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .unit-option { width: 100%; padding: 8px 0; border: 0; background: none; text-align: left; font-size: var(--size-label); }
 .unit-option:hover { color: var(--accent); }
@@ -765,6 +794,14 @@ button { cursor: pointer; }
 .split-balance i:first-child { background: var(--accent); }
 .split-balance i:last-child { background: color-mix(in srgb, var(--fg-2) 55%, var(--sheet)); }
 .sheet-body:has([data-sheet=token]) { scroll-padding-bottom: 80px; }
+.versions { padding: 0 0 8px; }
+.versions .part-title { margin: 0 20px; padding-top: 12px; border-top: 1px solid var(--line); }
+.versions .row { width: calc(100% - 16px); min-height: 70px; margin-inline: 8px; }
+.about { font: 400 var(--size-label)/19px var(--font-ui); color: var(--fg-2); }
+.about p + p { margin-top: 8px; }
+.about .kvrow { min-height: 30px; font: 400 var(--size-label)/18px var(--font-ui); }
+.about .kvrow:first-of-type { margin-top: 6px; }
+.about .kvrow .k { flex: none; min-width: 84px; }
 .asset-activity { padding-bottom: 8px; }
 .asset-activity h2 { padding: 8px 20px; }
 .asset-activity .row { padding-inline: 8px; }
@@ -779,6 +816,7 @@ button { cursor: pointer; }
 .send-hint { padding: 8px 24px 0; color: var(--fg-2); font: 400 var(--size-caption)/18px var(--font-ui); }
 .send-hint:empty { display: none; }
 .send-hint.bad { color: var(--negative); }
+[data-gone] { margin: 10px 16px 0; }
 /* The source, then what it has: two rows of one card. */
 .pick { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 0 14px; border: 0; background: none; text-align: left; transition: background-color var(--time-quick); }
 .pick:first-child { border-radius: 21px 21px 0 0; }
@@ -896,7 +934,6 @@ button.pick:hover { background: color-mix(in srgb, var(--fg) 4%, transparent); }
   .amt-line[data-len='m'] { font-size: 38px; line-height: 46px; }
   .amt-line[data-len='l'] { font-size: 28px; line-height: 36px; }
   .amt-line[data-len='x'] { font-size: 20px; line-height: 28px; }
-  .nets th, .nets td { padding-left: 14px; }
 }
 
 /* Less motion: nothing moves and nothing loops, and a change still fades for a short time (`FADE` in `index.tsx`). */
@@ -955,7 +992,6 @@ button.pick:hover { background: color-mix(in srgb, var(--fg) 4%, transparent); }
 .side, .side-grip { display: none; }
 html.web .app { --screen: 100dvh; }
 html.web .app:has(.side), html.web .layer { background: var(--bg); }
-html.web .welcome :is(h1, .lead) { text-wrap: balance; }
 /* Give the standalone wallet a frame on tablets and during setup. Short
    windows keep the form scrollable, including when the keyboard is open. */
 @media (min-width: 560px) {
@@ -1060,6 +1096,7 @@ html.web .unlock-card .btn-primary:disabled { opacity: .65; }
   html.web .home .acts { margin: 14px 0 0; gap: 12px; padding: 0; }
   html.web .home .acts .btn { height: 48px; font-size: var(--size-button); }
   html.web .home .tabrow { padding-inline: 0; margin-top: 18px; }
+  html.web .home :is(.next-card, .get-started) { margin-inline: 0; }
   html.web .home .tabrow .seg { max-width: 240px; }
   html.web .home .row { min-height: 68px; width: 100%; margin: 0; padding-inline: 12px; gap: 13px; }
   html.web .home .row-title { font-size: var(--size-button); }

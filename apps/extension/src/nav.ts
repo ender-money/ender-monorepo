@@ -14,6 +14,8 @@ export type View = 'home' | 'public' | 'settings';
 export type Route =
   /** `address`: the address that the screen shows first, the private one or a public one. */
   | { name: 'receive'; address?: string }
+  /** Where the funds are now, then the address that can take them. */
+  | { name: 'add-funds' }
   /**
    * `token`: an asset, by its `assetKey`. `from`: the owner that pays, the private balance or a public
    * address. `again`: a whole payment, to check and send again.
@@ -21,8 +23,11 @@ export type Route =
   | { name: 'send'; token?: string; to?: string; from?: string; again?: SendDraft }
   /** The transaction that runs, or its result. */
   | { name: 'transfer' }
-  /** `token`: an `assetKey`. `address`: the public address of the move, the one that pays or the one that receives. */
-  | { name: 'move'; to: Side; token?: string; address?: string; again?: MoveDraft }
+  /**
+   * `token`: an `assetKey`. `address`: the public address of the move, the one that pays or the one that receives.
+   * `only`: this token (`assetKey`) on this network, with this public address, and no other in its place.
+   */
+  | { name: 'move'; to: Side; token?: string; address?: string; only?: { token: string; network: string; address: string }; again?: MoveDraft }
   /** `from`: the asset to pay, by its `assetKey`. */
   | { name: 'swap'; from?: string; again?: SwapDraft }
   | { name: 'networks' }
@@ -36,7 +41,8 @@ export type Route =
   /** `nft`: the NFT on the address that holds it (`entryKey`). `again`: a whole send, to check and send again. */
   | { name: 'send-nft'; nft?: string; again?: NftSendDraft }
   | { name: 'sites' }
-  | { name: 'security' };
+  /** `phrase`: with the sheet that shows the recovery phrase open. */
+  | { name: 'security'; phrase?: true };
 
 /** What a row, a button or a result of the search opens. */
 export type Target =
@@ -44,6 +50,8 @@ export type Target =
   | { view: View }
   /** The sheet of a token, by its `assetKey`: the token on every network. */
   | { token: string }
+  /** The sheet of a group of the registry, by its ID: the assets in it that the wallet holds. */
+  | { group: string }
   /** The sheet of an NFT on the address that holds it, by its `entryKey`. */
   | { nft: string }
   /** The sheet of an activity: its details. */

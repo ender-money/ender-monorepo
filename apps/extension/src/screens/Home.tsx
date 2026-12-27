@@ -5,17 +5,19 @@ import { motion, usd, type WalletPalette } from '@ender/design';
 import { useStore } from '@ender/react';
 import { etaText } from '@ender/sdk';
 
+import { keepPublic, useKeepPublic } from '../keep-public';
 import { useNav } from '../nav';
 import { WebEndy } from './WebEndy';
 import { Amount, Button, Disc, FADE, Help, Icon, Menu, Notice, Num, Row, Segmented, Stages, TokenMark, Trace, Usd, Veiled, lessMotion, useCount, useFail, useLandscape, useWide } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
-import { useWallet } from '../wallet';
+import { PRIVATE, useWallet } from '../wallet';
 import type { Activity, Holding, TokenInfo, TransferState } from '../wallet';
 import { publicAddresses } from '../wallet/addresses';
-import { amountOf, assetKey, holdingsOf, networksUsed, notCounted, tokenAt, unpriced, worthOf, worthText } from '../wallet/holdings';
+import { amountOf, assetKey, firstPublic, holdingsOf, networksUsed, notCounted, rowsOf, tokenAt, unpriced, worthOf, worthText } from '../wallet/holdings';
 import { entryKey } from '../wallet/nfts';
 import { NftRow } from './Nfts';
-import { BlockedHelp, OldMark, TokenNote, labelIn, stagesOf, transferParts } from './parts';
+import { BlockedHelp, HoldingKind, OldMark, TokenNote, labelIn, stagesOf, transferParts } from './parts';
+import { Way } from './Receive';
 import { ActivityRow, claimed, dayOf } from './rows';
 
 const TABS = [
@@ -24,6 +26,9 @@ const TABS = [
   { value: 'activity', label: 'Activity' },
 ] as const;
 export type HomeTab = (typeof TABS)[number]['value'];
+
+/** "BSC", "BSC and Polygon", "Ethereum, BSC, and Polygon". */
+const AND = new Intl.ListFormat('en');
 
 /** The network selector's value for every network. */
 const ALL = '';
@@ -84,6 +89,64 @@ const Running = ({ state, labelOf, tokens, onOpen }: { state: Live; labelOf: (ad
   );
 };
 
+/**
+ * A wallet that a passkey opens, with something to lose and no written phrase. It blocks nothing:
+ * "Later" hides it until the next unlock (home is new then).
+ */
+const SavePhrase = ({ synced, onLater }: { synced: boolean; onLater: () => void }) => {
+  const nav = useNav();
+  return (
+    <section className="next-card" data-next-card="phrase" aria-label="Save your recovery phrase">
+      <h2>Save your recovery phrase</h2>
+      <p>{synced ? 'If your passkey is deleted' : 'If you lose this device'}, these 12 words are the only way back to your funds.</p>
+      <div>
+        <Button onClick={() => nav.go({ name: 'security', phrase: true })}>Show the words</Button>
+        <Button variant="secondary" onClick={onLater}>
+          Later
+        </Button>
+      </div>
+    </section>
+  );
+};
+
+/** The first deposit is public. This wallet's reason is to change that, and the user decides: both ways are here, with the cost and the wait. */
+const FirstDeposit = ({ deposit: { holding, token } }: { deposit: NonNullable<ReturnType<typeof firstPublic>> }) => {
+  const nav = useNav();
+  return (
+    <section className="next-card" data-next-card="private" aria-label="Your deposit is public">
+      <h2>
+        Your{' '}
+        <Veiled unit={token.symbol}>
+          <Num value={holding.amount} round="down" mark={false} />
+        </Veiled>{' '}
+        is public
+      </h2>
+      <p>Anyone can see it. To make it private, RAILGUN takes a fee of about 0.25%, and its check can take an hour before you can spend it. You see the exact fee before you confirm.</p>
+      <div>
+        <Button onClick={() => nav.go({ name: 'move', to: 'private', only: { token: assetKey(token), network: token.network, address: holding.owner } })}>Make it private</Button>
+        <Button variant="secondary" onClick={keepPublic}>
+          Keep it public
+        </Button>
+      </div>
+    </section>
+  );
+};
+
+/** What to do with a new, empty wallet. */
+const GetStarted = ({ phrase }: { phrase: boolean }) => {
+  const nav = useNav();
+  return (
+    <section className="get-started" aria-label="Get started">
+      <h2>Get started</h2>
+      <div className="ways">
+        <Way icon="receive" title="Add funds" meta="From an exchange or another wallet." onClick={() => nav.go({ name: 'add-funds' })} />
+        <Way icon="shield" title="Make them private" meta="After your first deposit." disabled onClick={() => {}} />
+        {phrase && <Way icon="words" title="Save your recovery phrase" meta="Your backup if you lose your passkey." onClick={() => nav.go({ name: 'security', phrase: true })} />}
+      </div>
+    </section>
+  );
+};
+
 /** The first reason of an old amount among some holdings. */
 const oldOf = (holdings: Holding[]): string | undefined => holdings.find((h) => h.old)?.old;
 
@@ -110,7 +173,9 @@ export const Home = ({
 }) => {
   const wallet = useWallet();
   const nav = useNav();
-  const { tokens, allTokens, holdings, pending, blocked, loading, scans } = useStore(wallet.portfolio);
+  const { tokens, allTokens, holdings, pending, blocked, loading, scans, unread: notRead } = useStore(wallet.portfolio);
+  const { mode } = useStore(wallet.rpc);
+  const { passkey } = useStore(wallet.vault);
   const activity = useStore(wallet.activity);
   const { networks } = useStore(wallet.networks);
   const { accounts, privateAddress } = useStore(wallet.accounts);
@@ -162,22 +227,36 @@ export const Home = ({
   }, [pending.length]);
 
   const empty = holdings.length === 0 && pending.length === 0 && blocked.length === 0;
-  // Before the first read ends, an empty wallet is not yet known to be empty.
-  const reading = empty && loading;
+  // Test funds are nothing to lose.
+  const hasFunds = [...holdings, ...pending, ...blocked, ...nftState.nfts].some((x) => !networks.find((n) => n.key === x.network)?.isTestnet);
+  const unsaved = !!passkey && !passkey.saved;
+  const [later, setLater] = useState(false);
+  // Only until the wallet has had something private: the user knows it then.
+  const wasPrivate = pending.length > 0 || blocked.length > 0 || holdings.some((h) => h.owner === PRIVATE) || activity.some((a) => a.kind === 'shield');
+  const kept = useKeepPublic();
+  const deposit = wasPrivate || kept ? null : firstPublic(holdings, tokens, networks, accounts.map((a) => a.address));
+  const nameOf = (key: string): string => networks.find((n) => n.key === key)?.shortName ?? key;
+  // The networks whose public balances did not load. The mixnet can be the cause: then it is one problem, not one for each network.
+  const failed = notRead.filter((u) => !network || u.network === network);
+  const silent = failed.filter((u) => !u.mixnet).map((u) => nameOf(u.network));
+  const offline = failed.some((u) => u.mixnet);
+  const mixnet = mode === 'nym' ? 'Nym' : 'Nox';
   const waiting = pending.filter((p) => !network || p.network === network);
   const refused = blocked.filter((b) => !network || b.network === network);
-  // One row for each asset: a built-in token on several networks is one row, and a token that is not built in has its own.
-  const held = [...new Map(tokens.map((t) => [assetKey(t), t])).entries()]
-    .map(([key, t]) => ({
-      key,
-      token: t,
-      held: amountOf(holdings, tokens, { asset: key, ...where }),
-      worth: worthOf(holdings, tokens, { asset: key, ...where }),
-      privatePart: amountOf(holdings, tokens, { asset: key, ...where, side: 'private' }) !== '0',
-      publicPart: amountOf(holdings, tokens, { asset: key, ...where, side: 'public' }) !== '0',
-      old: oldOf(holdingsOf(holdings, tokens, { asset: key, ...where })),
-    }))
-    .filter((t) => t.held !== '0')
+  // One row for each asset, and one for a group of the registry that the wallet holds two or more assets of.
+  const held = rowsOf(holdings, tokens, where)
+    .map((row) => {
+      const own = 'group' in row ? { group: row.group.id } : { asset: row.key };
+      const what = { ...own, ...where };
+      return {
+        row,
+        what,
+        id: 'group' in row ? `group ${row.group.id}` : row.key,
+        amount: amountOf(holdings, tokens, what),
+        worth: worthOf(holdings, tokens, what),
+        old: oldOf(holdingsOf(holdings, tokens, what)),
+      };
+    })
     .sort((a, b) => b.worth - a.worth);
   const days = new Map<string, Activity[]>();
   // The rows of an unknown time are last: their group is last too.
@@ -197,59 +276,45 @@ export const Home = ({
 
   // An NFT is one row for each address that holds it: each address sends its own.
   const nfts = nftState.nfts.filter((x) => !network || x.network === network);
-  const nftsReading = nftState.nfts.length === 0 && nftState.loading;
   const holderOf = (owner: string): string => addresses.find((a) => a.address.toLowerCase() === owner)?.label ?? owner;
 
   const lists: Record<HomeTab, ReactNode> = {
-    tokens: empty ? (
-      <>
-        <div className="ghost">
-          <i />
-          {reading ? 'Reading your balances…' : 'Your tokens show here.'}
-        </div>
-        <div className="ghost">
-          <i />
-        </div>
-        <div className="ghost">
-          <i />
-        </div>
-      </>
-    ) : held.length === 0 && waiting.length === 0 ? (
-      <p className="list-note">No token on this network.</p>
+    // A list with nothing in it is one line, the same on each tab. It does not wait for the networks: what a read finds then shows.
+    tokens: held.length === 0 && waiting.length === 0 && refused.length === 0 ? (
+      !loading && <p className="list-note">{empty ? 'No tokens yet.' : 'No tokens on this network.'}</p>
     ) : (
       <>
-        {held.map(({ key, token, held, worth, old, privatePart, publicPart }, i) => (
-          <Trace key={key} of={held} style={nth(i + 4)}>
-            <Row
-              leading={<TokenMark symbol={token.symbol} builtIn={token.builtIn} />}
-              title={token.isTestnet ? `${token.name} · Testnet` : token.name}
-              meta={
-                <>
-                  {/* A list: rounded down with no mark. The sheet has the exact amount. */}
-                  <Veiled unit={token.symbol}>
-                    <Num value={held} round="down" mark={false} />
-                  </Veiled>
-                  {old && <OldMark reason={old} />}
-                  {!token.builtIn && (
-                    <>
-                      <br />
-                      <TokenNote token={token} />
-                    </>
-                  )}
-                </>
-              }
-              // A token with no price has no dollar value.
-              trailing={token.price !== null && <Veiled><Usd value={worth} round="down" /></Veiled>}
-              trailingMeta={
-                <span className="holding-kind">
-                  <Icon name={privatePart ? 'shield' : 'globe'} size={12} />
-                  {privatePart ? (publicPart ? 'Mixed' : 'Private') : 'Public'}
-                </span>
-              }
-              onClick={() => nav.open({ token: key })}
-            />
-          </Trace>
-        ))}
+        {held.map(({ row, what, id, amount, worth, old }, i) => {
+          const token = 'group' in row ? null : row.token;
+          const { name, symbol } = 'group' in row ? row.group : row.token;
+          return (
+            <Trace key={id} of={amount} style={nth(i + 4)}>
+              <Row
+                leading={<TokenMark token={'group' in row ? { symbol, listed: row.group } : row.token} />}
+                title={token?.isTestnet ? `${name} · Testnet` : name}
+                meta={
+                  <>
+                    {/* A list: rounded down with no mark. The sheet has the exact amount. */}
+                    <Veiled unit={symbol}>
+                      <Num value={amount} round="down" mark={false} />
+                    </Veiled>
+                    {old && <OldMark reason={old} />}
+                    {token && !token.builtIn && !token.listed && (
+                      <>
+                        <br />
+                        <TokenNote token={token} />
+                      </>
+                    )}
+                  </>
+                }
+                // With no price at all, a row has no dollar value.
+                trailing={worthText(holdings, tokens, what) !== null && <Veiled><Usd value={worth} round="down" /></Veiled>}
+                trailingMeta={<HoldingKind holdings={holdings} tokens={tokens} where={what} />}
+                onClick={() => nav.open('group' in row ? { group: row.group.id } : { token: row.key })}
+              />
+            </Trace>
+          );
+        })}
         {waiting.length > 0 && (
           <section aria-label="Not spendable yet" data-pending>
             <div className="sec">
@@ -260,7 +325,7 @@ export const Home = ({
               return (
                 <Row
                   key={`${p.network} ${p.token}`}
-                  leading={<TokenMark symbol={token.symbol} builtIn={token.builtIn} />}
+                  leading={<TokenMark token={token} />}
                   title={token.name}
                   meta={etaText(p.readyAt, now) ?? 'Waits for proof of innocence'}
                   trailing={
@@ -285,7 +350,7 @@ export const Home = ({
               return (
                 <Row
                   key={`${b.network} ${b.token}`}
-                  leading={<TokenMark symbol={token.symbol} builtIn={token.builtIn} />}
+                  leading={<TokenMark token={token} />}
                   title={token.name}
                   meta="Proof of innocence refused it"
                   trailing={
@@ -307,24 +372,8 @@ export const Home = ({
             <Notice tone="negative">{nftState.error}</Notice>
           </div>
         )}
-        {nftsReading ? (
-          <>
-            <div className="ghost">
-              <i />
-              Reading your NFTs…
-            </div>
-            <div className="ghost">
-              <i />
-            </div>
-          </>
-        ) : nftState.nfts.length === 0 ? (
-          <div className="void">
-            <img src="art/endy.svg" width="64" height="64" alt="" />
-            <h2>No NFTs yet</h2>
-            <p>An NFT that comes to your accounts shows here.</p>
-          </div>
-        ) : nfts.length === 0 ? (
-          <p className="list-note">No NFT on this network.</p>
+        {nfts.length === 0 ? (
+          !nftState.loading && !nftState.error && <p className="list-note">{nftState.nfts.length === 0 ? 'No NFTs yet.' : 'No NFTs on this network.'}</p>
         ) : (
           nfts.map((x, i) => (
             <div key={entryKey(x)} style={nth(i + 4)}>
@@ -336,7 +385,7 @@ export const Home = ({
     ),
     activity:
       days.size === 0 && !running && !unread.length ? (
-        <p className="list-note">{activity.length === 0 ? 'No activity yet.' : 'Nothing on this network yet.'}</p>
+        <p className="list-note">{activity.length === 0 ? 'No activity yet.' : 'No activity on this network.'}</p>
       ) : (
         <>
           {unread.length > 0 && (
@@ -382,7 +431,7 @@ export const Home = ({
         {/* `data-counts`: the total in view is not yet the total, because it counts. */}
         <p className="total-line" data-counts={counted !== total || undefined}>
           <span className="total-wrap" title={!hidden && total >= 1_000_000 ? usd(total, 'down', true) : undefined}>
-            <Amount className="total">{reading ? '…' : worthText(holdings, tokens) === null ? '—' : usd(counted, 'down')}</Amount>
+            <Amount className="total">{worthText(holdings, tokens) === null ? '—' : usd(counted, 'down')}</Amount>
             {/* What the total does not count: information, behind the "?" at its end. */}
             {notCounted(unpriced(holdings, tokens)) && (
               <span className="total-note">
@@ -400,24 +449,40 @@ export const Home = ({
           Send
         </Button>
         {/* An empty wallet has one thing to do. */}
-        <Button variant={empty ? 'primary' : 'secondary'} icon="receive" className="stag" style={nth(1)} onClick={() => nav.go({ name: 'receive' })}>
-          Receive
+        <Button variant={empty ? 'primary' : 'secondary'} icon="receive" className="stag" style={nth(1)} onClick={() => nav.go({ name: empty ? 'add-funds' : 'receive' })}>
+          {empty ? 'Add funds' : 'Receive'}
         </Button>
         <Button variant="secondary" icon="swap" className="stag" style={nth(2)} onClick={() => nav.go({ name: 'swap' })}>
           Swap
         </Button>
       </div>
-      {empty && !reading && <div className="total-none"><h2>Nothing here yet</h2><p>Receive a token to start.</p></div>}
+      {/* One thing at a time: the phrase first, as it is what a user can lose. With a network that did not answer, the wallet cannot say that it is empty. */}
+      {unsaved && hasFunds && !later ? <SavePhrase synced={passkey.synced} onLater={() => setLater(true)} /> : deposit ? <FirstDeposit deposit={deposit} /> : empty && !loading && notRead.length === 0 && activity.length === 0 ? <GetStarted phrase={unsaved} /> : null}
       {/* The reads of the private balance, and the ones that failed, are in the notifications (the top bar). */}
       <div className="tabrow stag" style={nth(3)}>
         <Segmented label="Lists" options={tabs} value={tab} onChange={onTab} />
         <Menu label="Network" options={networkOptions} value={network} onChange={onNetwork} />
       </div>
+      {tab === 'tokens' && failed.length > 0 && (
+        <div className="scans" data-balances="failed">
+          {[
+            offline && `${mixnet} is not connected, so your public balances did not load.`,
+            silent.length > 0 && `${AND.format(silent)} ${silent.length > 1 ? 'are' : 'is'} not answering${mode === 'direct' ? '' : ` through ${mixnet}`}. Your public balances there can be missing or old.`,
+          ].map((text) => text && (
+            <Notice key={text} tone="negative">
+              {text}{' '}
+              <button type="button" className="link" onClick={() => void wallet.portfolio.refresh().catch(fail)}>
+                Try again
+              </button>
+            </Notice>
+          ))}
+        </div>
+      )}
       <div ref={list} data-list={tab}>
         {lists[tab]}
       </div>
-      {tab === 'tokens' && !reading && <Row leading={<Disc icon="plus" />} title="Add a token" meta="By its contract" onClick={() => nav.go({ name: 'add-token', ...(network && { network }) })} />}
-      {tab === 'nfts' && !nftsReading && <Row leading={<Disc icon="plus" />} title="Add an NFT" meta="By its contract and token ID" onClick={() => nav.go({ name: 'add-nft', ...(network && { network }) })} />}
+      {tab === 'tokens' && <Row leading={<Disc icon="plus" />} title="Add a token" meta="By its contract" onClick={() => nav.go({ name: 'add-token', ...(network && { network }) })} />}
+      {tab === 'nfts' && <Row leading={<Disc icon="plus" />} title="Add an NFT" meta="By its contract and token ID" onClick={() => nav.go({ name: 'add-nft', ...(network && { network }) })} />}
       <div className="tail" />
     </div>
   );

@@ -7,8 +7,11 @@
  */
 import { short, sumAmounts, usd } from '@ender/design';
 import type { Side } from '@ender/design';
+import type { NetworkInfo } from '@ender/sdk';
 
-import { PRIVATE } from './index';
+import { groupOf } from '../registry';
+import type { Group } from '../registry';
+import { PRIVATE, hasPrivate } from './index';
 import type { Holding, TokenInfo } from './index';
 
 /**
@@ -30,7 +33,8 @@ export const tokenAt = (tokens: TokenInfo[], network: string, address: string | 
  * What makes tokens on several networks one asset in the lists: the symbol of a built-in token (ETH
  * on two mainnets is one row). Test funds always stay on their own network. A token that is not built in is an asset of its own, also with a
  * built-in token's symbol: it can call itself "USDC", and it must never be in the real USDC's row.
- * The routes, the search and the token sheet name an asset with this key.
+ * The routes, the search and the token sheet name an asset with this key. A group of the registry has
+ * no part in it: a form must never take WETH for ETH.
  */
 export const assetKey = (token: TokenInfo): string => (token.builtIn && !token.isTestnet && !token.separateUnits ? token.symbol : `${token.network}:${token.address}`);
 
@@ -38,6 +42,8 @@ export const assetKey = (token: TokenInfo): string => (token.builtIn && !token.i
 export type Where = {
   /** An `assetKey`. */
   asset?: string;
+  /** The ID of a group of the registry: each of its assets. */
+  group?: string;
   network?: string;
   /** The private balance, or all the public addresses together. */
   side?: Side;
@@ -45,18 +51,61 @@ export type Where = {
   owner?: string;
 };
 
-export const holdingsOf = (holdings: Holding[], tokens: TokenInfo[], { asset, network, side, owner }: Where): Holding[] =>
+export const holdingsOf = (holdings: Holding[], tokens: TokenInfo[], { asset, group, network, side, owner }: Where): Holding[] =>
   holdings.filter(
     (h) =>
       (asset === undefined || assetKey(tokenAt(tokens, h.network, h.token)) === asset) &&
+      (group === undefined || groupOf(tokenAt(tokens, h.network, h.token))?.id === group) &&
       (network === undefined || h.network === network) &&
       (side === undefined || (h.owner === PRIVATE) === (side === 'private')) &&
       (owner === undefined || h.owner === owner),
   );
 
-/** The amount of one asset, as exact decimal text in whole tokens. "0" for none. */
-export const amountOf = (holdings: Holding[], tokens: TokenInfo[], where: Where & { asset: string }): string =>
+/** The amount of one asset or of one group, as exact decimal text in whole tokens. "0" for none. */
+export const amountOf = (holdings: Holding[], tokens: TokenInfo[], where: Where & ({ asset: string } | { group: string })): string =>
   sumAmounts(holdingsOf(holdings, tokens, where).map((h) => h.amount));
+
+/** An asset that the wallet holds, under its `assetKey`. `token`: its first token in the list, which gives the name. */
+export type Held = { key: string; token: TokenInfo };
+
+/** The assets among some holdings, in the order of the token list. */
+export const assetsIn = (holdings: Holding[], tokens: TokenInfo[], where: Where = {}): Held[] => {
+  const keys = new Set(holdingsOf(holdings, tokens, where).map((h) => assetKey(tokenAt(tokens, h.network, h.token))));
+  const found = new Map<string, Held>();
+  for (const token of tokens) {
+    const key = assetKey(token);
+    if (keys.has(key) && !found.has(key)) found.set(key, { key, token });
+  }
+  return [...found.values()];
+};
+
+/**
+ * The rows of a list of tokens: the assets of one group of the registry are one row, where the wallet
+ * holds two or more of them. One alone keeps its own name: a row that says "Bitcoin" must not hide
+ * that all of it is BTCB.
+ */
+export const rowsOf = (holdings: Holding[], tokens: TokenInfo[], where: Where = {}): (Held | { group: Group })[] => {
+  const assets = assetsIn(holdings, tokens, where).map((held) => ({ held, group: groupOf(held.token) }));
+  const done = new Set<string>();
+  return assets.flatMap(({ held, group }): (Held | { group: Group })[] => {
+    if (!group || assets.filter((x) => x.group?.id === group.id).length < 2) return [held];
+    if (done.has(group.id)) return [];
+    done.add(group.id);
+    return [{ group }];
+  });
+};
+
+/**
+ * The deposit to offer to make private: the most valuable public holding of the user's own addresses,
+ * worth a dollar or more. A built-in token only: anyone can send a token of their own to an address,
+ * and the wallet must not ask the user to act on it. Not an old amount, which can be gone. `null`: none.
+ */
+export const firstPublic = (holdings: Holding[], tokens: TokenInfo[], networks: NetworkInfo[], owners: string[]): { holding: Holding; token: TokenInfo; worth: number } | null =>
+  holdings
+    .filter((h) => !h.old && owners.includes(h.owner) && hasPrivate(networks, h.network))
+    .map((holding) => ({ holding, token: tokenAt(tokens, holding.network, holding.token), worth: worthOf([holding], tokens) }))
+    .filter((x) => x.token.builtIn && !x.token.isTestnet && x.worth >= 1)
+    .sort((a, b) => b.worth - a.worth)[0] ?? null;
 
 /** The keys of the networks that the wallet has something on: a holding, or an activity. */
 export const networksUsed = (holdings: Holding[], activity: { network: string }[]): Set<string> => new Set([...holdings, ...activity].map((x) => x.network));

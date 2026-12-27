@@ -3,6 +3,8 @@ import type { CSSProperties } from 'react';
 import type { IconName, WalletPalette } from '@ender/design';
 import { useStore } from '@ender/react';
 
+import { useBrowserBack } from './back';
+import { useForgetKeepPublic } from './keep-public';
 import { NavContext } from './nav';
 import type { Nav, Route, Target, View } from './nav';
 import { ActivitySheet } from './screens/ActivitySheet';
@@ -20,11 +22,12 @@ import { AddToken, Tokens } from './screens/Tokens';
 import { AddNft, NftSheet, SendNft } from './screens/Nfts';
 import { NotificationsButton, NotificationsSheet } from './screens/Notifications';
 import { SiteRequestBody, requestTitle, useQuestion } from './screens/SiteRequest';
-import { Receive } from './screens/Receive';
+import { AddFunds, Receive } from './screens/Receive';
 import { Search } from './screens/Search';
 import { Send } from './screens/Send';
 import { Sidebar } from './screens/Sidebar';
 import { Swap } from './screens/Swap';
+import { GroupSheet } from './screens/GroupSheet';
 import { TokenSheet } from './screens/TokenSheet';
 import { Transfer } from './screens/Transfer';
 import { Unlock } from './screens/Unlock';
@@ -36,12 +39,14 @@ const screenOf = (route: Route) => {
   switch (route.name) {
     case 'receive':
       return <Receive address={route.address} />;
+    case 'add-funds':
+      return <AddFunds />;
     case 'send':
       return <Send token={route.token} to={route.to} from={route.from} again={route.again} />;
     case 'transfer':
       return <Transfer />;
     case 'move':
-      return <Move to={route.to} token={route.token} address={route.address} again={route.again} />;
+      return <Move to={route.to} only={route.only} token={route.token} address={route.address} again={route.again} />;
     case 'swap':
       return <Swap from={route.from} again={route.again} />;
     case 'networks':
@@ -59,7 +64,7 @@ const screenOf = (route: Route) => {
     case 'sites':
       return <Sites />;
     case 'security':
-      return <Security />;
+      return <Security phrase={route.phrase} />;
   }
 };
 
@@ -87,9 +92,9 @@ const HIDDEN_KEY = 'ender.hidden';
  * the user left it: its filter, its typed text, its scroll position. A screen that a button opens
  * is new.
  */
-const Wallet = ({ privateAddress, palette }: { privateAddress: string; palette?: WalletPalette }) => {
+const Wallet = ({ privateAddress, palette, first }: { privateAddress: string; palette?: WalletPalette; first?: Route }) => {
   const wallet = useWallet();
-  const [stack, setStack] = useState<Layer[]>([]);
+  const [stack, setStack] = useState<Layer[]>(() => (first ? [layer(first)] : []));
   const [view, setView] = useState<View>('home');
   // Each transition belongs to the destination. The old screen becomes inert immediately.
   const [motion, setMotion] = useState<'unlock' | 'push' | 'back' | 'left' | 'right'>('unlock');
@@ -99,10 +104,11 @@ const Wallet = ({ privateAddress, palette }: { privateAddress: string; palette?:
   const [scrolled, setScrolled] = useState(false);
   const scroller = useRef<HTMLElement>(null);
   // What the views show, and the search can change: home's list and its network (none: all of them),
-  // the token whose sheet is open, and the sheet of the public addresses.
+  // the token whose sheet is open and the group below it, and the sheet of the public addresses.
   const [tab, setTab] = useState<HomeTab>('tokens');
   const [network, setNetwork] = useState('');
   const [token, setToken] = useState<string | null>(null);
+  const [group, setGroup] = useState<string | null>(null);
   const [sheet, setSheet] = useState<PublicSheet>(null);
   // The activity whose details are open, and the NFT whose sheet is open.
   const [activity, setActivity] = useState<string | null>(null);
@@ -126,6 +132,8 @@ const Wallet = ({ privateAddress, palette }: { privateAddress: string; palette?:
     () => ({
       go: (route) => {
         setMotion('push');
+        // The sheet of a token closes itself. The group that it came from can still be open below it.
+        setGroup(null);
         setStack((s) => [...s, layer(route)]);
       },
       back: () => {
@@ -134,6 +142,7 @@ const Wallet = ({ privateAddress, palette }: { privateAddress: string; palette?:
       },
       home: (then) => {
         setMotion(then ? 'push' : 'back');
+        setGroup(null);
         setView('home');
         setStack(then ? [layer(then)] : []);
       },
@@ -153,6 +162,7 @@ const Wallet = ({ privateAddress, palette }: { privateAddress: string; palette?:
     if ('screen' in to) nav.go(to.screen);
     else if ('view' in to) show(to.view);
     else if ('token' in to) setToken(to.token);
+    else if ('group' in to) setGroup(to.group);
     else if ('activity' in to) setActivity(to.activity);
     else if ('nft' in to) setNft(to.nft);
     else if ('address' in to) {
@@ -184,6 +194,8 @@ const Wallet = ({ privateAddress, palette }: { privateAddress: string; palette?:
     if (open && wide()) setStack([]);
     setSearch(open);
   };
+  // The search is over the view, a screen is over both, and home is the first view.
+  useBrowserBack(stack.length + (search ? 1 : 0) + (view === 'home' ? 0 : 1), () => (search ? setSearch(false) : stack.length ? nav.back() : show('home')));
   const question = useQuestion();
   const { request } = question;
   return (
@@ -248,6 +260,7 @@ const Wallet = ({ privateAddress, palette }: { privateAddress: string; palette?:
           {/* On a wide screen the search opens from a screen too, as the sidebar's search does: home under it. */}
           <Search open={search} ready={based || wide()} onOpen={openSearch} />
         </div>
+        <GroupSheet id={group} onClose={() => setGroup(null)} />
         <TokenSheet asset={token} onClose={() => setToken(null)} />
         <ActivitySheet id={activity} onClose={() => setActivity(null)} />
         <NftSheet entry={nft} onClose={() => setNft(null)} />
@@ -270,15 +283,21 @@ export const App = () => {
   const { privateAddress } = useStore(wallet.accounts);
   const palette = usePagePalette(status === 'unlocked' ? privateAddress : '', status === 'none');
   const data = useStore(wallet.session);
+  useForgetKeepPublic(status === 'none');
   // The setup flow goes on after this page made the vault: it still offers the passkey.
   const [offer, setOffer] = useState(false);
+  // The screen that the setup ends with, for the first show of the wallet only.
+  const [first, setFirst] = useState<Route>();
   const [session, setSession] = useState(0);
   const [seen, setSeen] = useState(status);
   if (seen !== status) {
     setSeen(status);
     // Another page can lock or delete the wallet. The offer belongs to an open wallet, and a wallet
     // that is gone starts the setup again from its first page.
-    if (status !== 'unlocked') setOffer(false);
+    if (status !== 'unlocked') {
+      setOffer(false);
+      setFirst(undefined);
+    }
     if (status === 'none') setSession(session + 1);
   }
   const setup = status === 'none' || (offer && status === 'unlocked');
@@ -290,7 +309,13 @@ export const App = () => {
     <ToastProvider>
       <div className="app">
         {setup ? (
-          <Onboarding key={session} onOffer={setOffer} />
+          <Onboarding
+            key={session}
+            onOffer={(active, then) => {
+              setFirst(then);
+              setOffer(active);
+            }}
+          />
         ) : opening ? (
           <main className="page" style={{ justifyContent: 'center', alignItems: 'center', textAlign: 'center' }} data-screen="opening">
             <img src="art/endy.svg" alt="Ender" width="92" height="92" />
@@ -306,7 +331,7 @@ export const App = () => {
         ) : status === 'locked' ? (
           <Unlock palette={palette} />
         ) : (
-          <Wallet privateAddress={privateAddress} palette={palette} />
+          <Wallet privateAddress={privateAddress} palette={palette} first={first} />
         )}
       </div>
     </ToastProvider>

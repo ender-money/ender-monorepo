@@ -13,6 +13,7 @@ import { BUILT_IN_NETWORKS, colorForChainId } from '@ender/sdk';
 import { nativeTokenOf, networksOf, onNetwork } from './adapt';
 import type { NetworkForm } from './index';
 import { fetchDirectory } from '../network-directory';
+import { withListing } from '../registry';
 import type { Account, SessionState, VaultState } from '@ender/sdk';
 
 import { createLocker } from '../core/lock';
@@ -77,6 +78,8 @@ const PRIVATE_ADDRESS = '0zk1qy8f3mpl0x7vd2c9h4ks6t5wajr8eun3zgq0y2x7lc5v9d4hm6t
 type Saved = {
   status: 'none' | 'locked' | 'unlocked';
   quickUnlock: boolean;
+  /** A wallet that a passkey opens. Not in a wallet that an older build stored: then a password opens it. */
+  passkey?: { synced: boolean; saved: boolean } | null;
   /** Not in a wallet that an older build stored: then the wallet has no name. */
   name?: string | null;
   accounts: Account[];
@@ -101,6 +104,8 @@ type Saved = {
   hiddenNfts: string[];
   /** The reads of the private balance, for the walk: the mock reads no network, and the sample has none. */
   scans?: PortfolioState['scans'];
+  /** Networks whose public balances did not load, for the walk: the sample has none. */
+  unread?: PortfolioState['unread'];
   /** Private funds that proof of innocence refused, for the walk: the sample has none. */
   blocked?: PortfolioState['blocked'];
   /** The icons of sites, by origin, as `data:image/…` URLs, for the walk: the mock reads no site, and the sample has none. */
@@ -312,7 +317,7 @@ export const createMockWallet = (pace = 1): Wallet => {
 
   // As the real vault: a locked vault gives no address.
   const address = (): string | null => (saved.status === 'unlocked' ? (saved.accounts[0]?.address ?? null) : null);
-  const vault = cell<VaultState>({ status: saved.status, address: address(), quickUnlock: saved.quickUnlock, busy: null, progress: null, error: null });
+  const vault = cell<VaultState>({ status: saved.status, address: address(), quickUnlock: saved.quickUnlock, passkey: saved.passkey ?? null, busy: null, progress: null, error: null });
   // The mock's data opens with the vault, at once.
   const sessionOf = (): SessionState => ({ status: saved.status === 'unlocked' ? 'open' : 'locked', error: null });
   const session = cell<SessionState>(sessionOf());
@@ -342,7 +347,7 @@ export const createMockWallet = (pace = 1): Wallet => {
   const activeAddress = (): string => (saved.accounts.find((a) => a.index === saved.active) ?? saved.accounts[0])?.address ?? '';
   // The mock reads no network: all is read, and nothing waits, but for the reads that the walk stores. What is on a network that is not in the list does not show.
   const shown = <T extends { network: string }>(list: T[]): T[] => list.filter((x) => allNetworks().some((n) => n.key === x.network));
-  const portfolioOf = (): PortfolioState => ({ tokens: allTokens(), allTokens: allTokens(true), holdings: shown(saved.holdings), pending: [], blocked: shown(saved.blocked ?? []), loading: false, scans: shown(saved.scans ?? []) });
+  const portfolioOf = (): PortfolioState => ({ tokens: allTokens(), allTokens: allTokens(true), holdings: shown(saved.holdings), pending: [], blocked: shown(saved.blocked ?? []), loading: false, unread: shown(saved.unread ?? []), scans: shown(saved.scans ?? []) });
   const networks = cell<NetworksState>(networkState());
   const sites = cell<SitesState>({ sites: saved.sites, requests: saved.requests, held: [], failed: [] });
   const portfolio = cell<PortfolioState>(portfolioOf());
@@ -362,7 +367,7 @@ export const createMockWallet = (pace = 1): Wallet => {
   const setVault = (patch: Partial<VaultState>): void => vault.set({ ...vault.getState(), ...patch });
   /** Shows `saved` in every store. */
   const publish = (): void => {
-    setVault({ status: saved.status, address: address(), quickUnlock: saved.quickUnlock });
+    setVault({ status: saved.status, address: address(), quickUnlock: saved.quickUnlock, passkey: saved.passkey ?? null });
     if (session.getState().status !== sessionOf().status) session.set(sessionOf());
     walletName.set({ name: saved.name ?? null });
     if (rpc.getState().autoEns !== !!saved.autoEns) rpc.set({ ...rpc.getState(), autoEns: !!saved.autoEns });
@@ -416,6 +421,12 @@ export const createMockWallet = (pace = 1): Wallet => {
       throw e;
     }
   };
+  const withPasskey = (): Promise<boolean> =>
+    run('create', 900, () => {
+      if (saved.status !== 'none') throw new Error('A wallet already exists.');
+      save({ ...sample(), status: 'unlocked', passkey: { synced: true, saved: false } });
+      return true;
+    });
   const check = (password: string): void => {
     if (password === WRONG_PASSWORD) throw new Error('Incorrect password.');
   };
@@ -580,6 +591,25 @@ export const createMockWallet = (pace = 1): Wallet => {
           mustExist();
           check(password);
           save({ status: 'unlocked' });
+        }),
+      // No prompt: the mock's passkey always answers, and it is in the user's account.
+      createWithPasskey: () => withPasskey(),
+      restoreWithPasskey: () => withPasskey(),
+      unlockWithPasskey: () =>
+        run('unlock', 400, () => {
+          mustExist();
+          save({ status: 'unlocked' });
+          return true;
+        }),
+      phraseSaved: () =>
+        run('phrase-saved', 100, () => {
+          mustExist();
+          if (saved.passkey) save({ passkey: { ...saved.passkey, saved: true } });
+        }),
+      revealPhraseWithPasskey: () =>
+        run('reveal', 400, () => {
+          mustExist();
+          return SAMPLE_PHRASE;
         }),
       quickUnlock: () =>
         run('unlock', 400, () => {
@@ -784,9 +814,10 @@ export const createMockWallet = (pace = 1): Wallet => {
         const token: TokenInfo = { network: key, address, ...MOCK_READ, builtIn: false, price: null };
         const owner = saved.accounts[0]!.address;
         save({ tokens: [...saved.tokens, token], holdings: [...saved.holdings.filter((h) => !(h.network === key && h.token === address)), { network: key, token: address, owner, amount: MOCK_ADDED_AMOUNT }] });
-        return token;
+        return withListing(n.chainId, token);
       },
       setDecimals: async (key, address, decimals) => {
+        await sleep(300);
         reread();
         const current = tokenOf(key, address);
         const holdings = saved.holdings.map((h) => h.network === key && h.token === address

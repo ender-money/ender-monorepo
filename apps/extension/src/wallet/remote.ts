@@ -17,13 +17,14 @@ import type { CoreServices, PasskeyAsk } from '../core/offscreen';
 import type { LockState } from '../core/lock';
 import { IDLE, recordOf } from '../core/payment';
 import { connect } from '../link';
+import { withListing } from '../registry';
 import { accountsOf, activityOf, historyOf, joinActivity, networkDraftOf, networksOf, nftDraftOf, nftsOf, payRequestOf, portfolioOf, siteOrigin, sitesOf, tokenInfoOf } from './adapt';
 import { NotYet } from './index';
 import type { Accounts, Networks, Nfts, Portfolio, RpcState, Sites, Transfer, TransferState, Transfers, Wallet, WalletName } from './index';
 import { PRIVATE_NFT, nftImageSrc, nftKey } from './nfts';
 import { answerPasskey } from './passkey';
 
-const LOADING: VaultState = { status: 'loading', address: null, quickUnlock: false, busy: null, progress: null, error: null };
+const LOADING: VaultState = { status: 'loading', address: null, quickUnlock: false, passkey: null, busy: null, progress: null, error: null };
 const NOT_LOCKING: LockState = { running: null, waits: false };
 const LOCKED: SessionState = { status: 'locked', error: null };
 const NO_NAME = { name: null };
@@ -198,7 +199,10 @@ export const createRemoteWallet = (): Wallet => {
     ),
     // A new read of the private balance reads its activity again too.
     refresh: () => Promise.all([publicBalances.call('refresh'), balances.call('refresh'), prices.call('refresh')]).then(() => {}),
-    addToken: async (network, address) => tokenInfoOf(await tokens.call('add', chainOf(network), address), network),
+    addToken: async (network, address) => {
+      const chainId = chainOf(network);
+      return withListing(chainId, tokenInfoOf(await tokens.call('add', chainId, address), network));
+    },
     setDecimals: (network, address, decimals) => tokens.call('setDecimals', chainOf(network), address, decimals),
     removeToken: async (network, address) => tokens.call('remove', chainOf(network), address),
   };
@@ -242,7 +246,12 @@ export const createRemoteWallet = (): Wallet => {
       getState: () => vault.getState() ?? LOADING,
       subscribe: vault.subscribe,
       create: (phrase, password, isNew) => vault.call('create', phrase, password, isNew),
+      createWithPasskey: () => vault.call('createWithPasskey'),
+      restoreWithPasskey: () => vault.call('restoreWithPasskey'),
       unlock: (password) => vault.call('unlock', password),
+      unlockWithPasskey: (any) => vault.call('unlockWithPasskey', any),
+      phraseSaved: () => vault.call('phraseSaved'),
+      revealPhraseWithPasskey: () => vault.call('revealPhraseWithPasskey'),
       quickUnlock: () => vault.call('quickUnlock'),
       enableQuickUnlock: (password) => vault.call('enableQuickUnlock', password),
       disableQuickUnlock: () => vault.call('disableQuickUnlock'),

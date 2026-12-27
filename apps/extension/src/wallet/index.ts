@@ -9,10 +9,11 @@ import type { Account, NetworkInfo, SessionState, Store, TransportState, VaultSe
 
 import type { Locker } from '../core/lock';
 import type { DirectoryNetwork } from '../network-directory';
+import type { Listing } from '../registry';
 
 /** The SDK's vault, without the parts that only the core calls. `destroy` deletes the whole wallet from this browser (the SDK's `session.reset`). */
 export type Vault = Store<VaultState> &
-  Pick<VaultService, 'create' | 'unlock' | 'quickUnlock' | 'enableQuickUnlock' | 'disableQuickUnlock' | 'lock' | 'changePassword' | 'revealPhrase' | 'destroy'>;
+  Pick<VaultService, 'create' | 'createWithPasskey' | 'restoreWithPasskey' | 'unlock' | 'unlockWithPasskey' | 'revealPhraseWithPasskey' | 'phraseSaved' | 'quickUnlock' | 'enableQuickUnlock' | 'disableQuickUnlock' | 'lock' | 'changePassword' | 'revealPhrase' | 'destroy'>;
 
 export type AccountsState = {
   /** The public addresses, as the SDK's address book lists them. */
@@ -205,6 +206,8 @@ export type TokenInfo = {
    * contract gives its symbol and name, and they can copy another token's ("USDC").
    */
   builtIn: boolean;
+  /** What Ender's registry says of this contract (`withListing`). None: the registry does not have it. */
+  listed?: Listing;
   /** Inherited from the network when building the portfolio. */
   isTestnet?: boolean;
   /** Units differ across chains, so amounts cannot be summed by symbol. */
@@ -289,8 +292,14 @@ export type PortfolioState = {
   holdings: Holding[];
   pending: Pending[];
   blocked: Blocked[];
-  /** A read runs before the wallet has any amount: an empty list is not yet "nothing". */
+  /** Just after an unlock: the saved amounts are not here yet, so an empty list says nothing. It does not wait for a network. */
   loading: boolean;
+  /**
+   * The networks whose public balances did not load: what the wallet shows of them can be missing or
+   * old, and the total does not count what was never read. The wallet reads them again by itself, and `refresh` does it now.
+   * `mixnet`: the mixnet was not connected, so the network is not the cause.
+   */
+  unread: Array<{ network: string; error: string; mixnet: boolean }>;
   /** One for each network that has a private balance, in the order of the network list. */
   scans: Scan[];
 };
@@ -345,7 +354,7 @@ export type Nft = {
 export type NftsState = {
   /** In the order that they came. */
   nfts: Nft[];
-  /** The first read runs: an empty list is not yet "none". */
+  /** Just after an unlock: the saved list is not here yet, so an empty list says nothing. It does not wait for a network. */
   loading: boolean;
   /** The list did not open: why, in words for the user. */
   error: string | null;
