@@ -738,8 +738,8 @@ button { cursor: pointer; }
 .sheet:has(.asset) { height: min(calc(var(--screen) * 0.86), 680px); }
 .sheet-body:has(.asset) { display: flex; flex-direction: column; overflow-anchor: none; }
 .sheet-body:has(.asset)::before, .sheet-body:has(.asset) > * { flex-shrink: 0; }
-/* In a narrow panel the price goes below the amount: it is never cut. */
-.sheet-body:has(.asset) .sheet-top .row-meta { white-space: normal; }
+/* The headline has all its digits: a long amount takes a second line, and the price goes below it. */
+.sheet-body:has(.asset) .sheet-top .row-meta { white-space: normal; overflow-wrap: anywhere; }
 .each { white-space: nowrap; }
 .sheet-body:has(.asset) > :has(> .asset) { flex-grow: 1; }
 .asset-about { margin: 0 20px; padding: 12px 0 2px; border-top: 1px solid var(--line); color: var(--fg-2); font: 400 var(--size-label)/19px var(--font-ui); }
@@ -781,9 +781,21 @@ button { cursor: pointer; }
 /* The words are cut at the end of the wallet: they never show through the next one while it moves. */
 .wallet-lines { position: absolute; inset: var(--head) 20px 0 108px; margin: 0; padding: 0; overflow: hidden; list-style: none; visibility: hidden; transition: visibility 0s 50ms; }
 [data-open] > .wallet-tree .wallet-lines { visibility: visible; transition-delay: 0s; }
-.wallet-lines li { display: flex; align-items: center; gap: 12px; height: var(--line-h); opacity: 0; transition: opacity 50ms; }
+.wallet-lines li { display: flex; flex-direction: column; justify-content: center; height: var(--line-h); opacity: 0; transition: opacity 50ms; }
 [data-open] > .wallet-tree .wallet-lines li { opacity: 1; transition: opacity 110ms calc(var(--land) - 110ms); }
 .wallet-lines .row-title { font-weight: 500; }
+/* The two lines of a branch share no column: a long amount takes no room from the issuer below it. */
+.wallet-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.wallet-line > :first-child { flex: 1; min-width: 0; }
+.wallet-line > .wallet-count { flex: none; max-width: 64%; }
+.wallet-tree > .row > .row-end { max-width: 58%; }
+/* With no price the amount is in the middle of the line, beside the address and the arrow. */
+.wallet-tree > .row > .row-end:not(:has(.wallet-worth)) { max-width: 40%; }
+.wallet-count { display: flex; align-items: center; justify-content: flex-end; min-width: 0; max-width: 100%; }
+.wallet-count .q { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wallet-count .old, .wallet-worth { flex: none; }
+.wallet-tree .wallet-still .wallet-addr { opacity: 1; }
+.wallet-still, .wallet-still:hover, .wallet-still:active { background: none; cursor: default; }
 .wallet > .kvrow { margin: 0 20px; }
 /* Opened with the keyboard: at once. */
 [data-instant] > .wallet-tree, [data-instant] > .wallet-tree * { transition: none !important; animation: none !important; }
@@ -839,7 +851,7 @@ button { cursor: pointer; }
 .swap-info .icon { flex: none; color: var(--accent); }
 .sheet-body:has([data-sheet=token]) { scroll-padding-bottom: 80px; }
 .versions .row { width: calc(100% - 16px); min-height: 70px; margin-inline: 8px; }
-.sheet-body:has([data-sheet=token]) .sheet-acts { position: sticky; bottom: -14px; padding-block: 12px; border-top: 1px solid var(--line); background: var(--sheet); }
+.sheet-body:has([data-sheet=token]) .sheet-acts { position: sticky; z-index: 2; bottom: -14px; padding-block: 12px; border-top: 1px solid var(--line); background: var(--sheet); }
 .send-card { margin: 0 16px; border-radius: 22px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-edge), var(--shadow-lift); transition: border-color var(--time-state); }
 .send-card:has(.to-input:focus-visible) { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
 .to-row { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 0 10px 0 14px; }

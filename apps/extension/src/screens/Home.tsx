@@ -16,7 +16,7 @@ import { publicAddresses } from '../wallet/addresses';
 import { amountOf, assetKey, firstPublic, holdingsOf, networksUsed, notCounted, rowsOf, tokenAt, unpriced, worthOf, worthText } from '../wallet/holdings';
 import { entryKey } from '../wallet/nfts';
 import { NftRow } from './Nfts';
-import { BlockedHelp, HoldingKind, OldMark, TokenNote, labelIn, stagesOf, transferParts } from './parts';
+import { BlockedHelp, HoldingKind, OldMark, TokenNote, UnreadHistory, labelIn, stagesOf, transferParts } from './parts';
 import { Way } from './Receive';
 import { ActivityRow, claimed, dayOf } from './rows';
 
@@ -388,18 +388,7 @@ export const Home = ({
         <p className="list-note">{activity.length === 0 ? 'No activity yet.' : 'No activity on this network.'}</p>
       ) : (
         <>
-          {unread.length > 0 && (
-            <div className="scans" data-history="failed">
-              {unread.map((s) => (
-                <Notice key={s.network} tone="negative">
-                  The private activity on {networks.find((n) => n.key === s.network)?.shortName ?? s.network} did not load. {s.history}{' '}
-                  <button type="button" className="link" onClick={() => void wallet.portfolio.refresh().catch(fail)}>
-                    Try again
-                  </button>
-                </Notice>
-              ))}
-            </div>
-          )}
+          {unread.length > 0 && <UnreadHistory scans={unread} />}
           {running}
           {[...days].map(([name, rows]) => (
             <section key={name} aria-label={name}>

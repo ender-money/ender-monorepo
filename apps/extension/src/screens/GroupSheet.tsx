@@ -45,7 +45,7 @@ export const GroupSheet = ({ id, onClose }: { id: string | null; onClose: () => 
       }
     >
       <div data-sheet="group">
-        <AssetBody key={group.id} about={group.description} of={(t) => groupOf(t)?.id === group.id} onClose={onClose}>
+        <AssetBody key={group.id} about={group.description} note={worth !== null ? missing : null} of={(t) => groupOf(t)?.id === group.id} onClose={onClose}>
           <section className="versions" aria-label="Its versions">
             {assetsIn(holdings, tokens, where).map(({ key, token }) => {
               const on = new Set(holdingsOf(holdings, tokens, { asset: key }).map((h) => h.network));
@@ -71,7 +71,6 @@ export const GroupSheet = ({ id, onClose }: { id: string | null; onClose: () => 
               );
             })}
           </section>
-          {worth !== null && missing && <p className="caption asset-note">{missing}</p>}
           <p className="caption asset-note">{group.about}</p>
         </AssetBody>
       </div>

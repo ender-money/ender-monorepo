@@ -4,7 +4,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { short, sumAmounts } from '@ender/design';
 import { useStore } from '@ender/react';
 
-import { Icon, Num, Veiled } from '../ui';
+import { Icon, Veiled } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
 import { standing } from '../registry';
 import { PRIVATE, useWallet } from '../wallet';
@@ -12,7 +12,7 @@ import type { Holding, TokenInfo } from '../wallet';
 import type { PublicAddress } from '../wallet/addresses';
 import { tokenAt, worthText } from '../wallet/holdings';
 import { SourcePicture } from './form';
-import { AddressMark, OldMark } from './parts';
+import { AddressMark, OldMark, Part } from './parts';
 
 /** How many icons a closed wallet shows. The rest is a number. */
 const ICONS = 4;
@@ -36,25 +36,31 @@ const follow = (el: HTMLElement): void => {
   step();
 };
 
-/** An amount and its value in dollars, at the end of a line. As in each list: rounded down, with no mark, and the exact amount on hover. */
-const Amounts = ({ holdings, token }: { holdings: Holding[]; token: TokenInfo }) => {
-  const { tokens } = useStore(useWallet().portfolio);
-  const value = worthText(holdings, tokens);
+/** The amount of some holdings of one token, with the mark of an old one. Too long, it loses the end of the symbol, never a digit. */
+const Count = ({ holdings, token }: { holdings: Holding[]; token: TokenInfo }) => {
   const old = holdings.find((h) => h.old)?.old;
   return (
-    <span className="row-end">
+    <span className="wallet-count">
       <span className="q">
         <Veiled unit={token.symbol}>
-          <Num value={sumAmounts(holdings.map((h) => h.amount))} round="down" mark={false} />
+          <Part count={sumAmounts(holdings.map((h) => h.amount))} />
         </Veiled>
-        {old && <OldMark reason={old} />}
       </span>
-      {holdings.length > 0 && value !== null && (
-        <span className="row-meta">
-          <Veiled>{value}</Veiled>
-        </span>
-      )}
+      {old && <OldMark reason={old} />}
     </span>
+  );
+};
+
+/** What those holdings are worth. Nothing for a token with no price. */
+const Worth = ({ holdings }: { holdings: Holding[] }) => {
+  const { tokens } = useStore(useWallet().portfolio);
+  const value = holdings.length === 0 ? null : worthText(holdings, tokens);
+  return (
+    value !== null && (
+      <span className="row-meta wallet-worth">
+        <Veiled>{value}</Veiled>
+      </span>
+    )
   );
 };
 
@@ -90,7 +96,7 @@ export const WalletBranch = ({ owner, entry, holdings, token, startOpen, childre
       <span className="row-main">
         <span className="row-title">{inside ? 'Private balance' : (entry?.label ?? 'Public address')}</span>
         <span className="wallet-sub">
-          <span className={inside ? 'row-meta wallet-addr' : 'row-meta wallet-addr mono'}>{inside ? 'Railgun' : short(owner)}</span>
+          <span className={inside ? 'row-meta wallet-addr' : 'row-meta wallet-addr mono'} aria-hidden={!open && count > 0}>{inside ? 'Railgun' : short(owner)}</span>
           {count > 0 && (
             <>
               <span className="wallet-shell" aria-hidden="true">
@@ -105,7 +111,10 @@ export const WalletBranch = ({ owner, entry, holdings, token, startOpen, childre
           )}
         </span>
       </span>
-      <Amounts holdings={holdings} token={token} />
+      <span className="row-end">
+        <Count holdings={holdings} token={token} />
+        <Worth holdings={holdings} />
+      </span>
     </>
   );
   return (
@@ -113,19 +122,23 @@ export const WalletBranch = ({ owner, entry, holdings, token, startOpen, childre
       ref={root}
       className="wallet"
       data-wallet={inside ? 'private' : 'public'}
-      data-open={open || undefined}
+      data-open={(open && count > 0) || undefined}
       data-instant={by === 'keyboard' || undefined}
       style={{ '--n': count, '--stack': `${shown * 12 + 4 + (more > 0 ? 18 : 0)}px`, '--open': `${landing(Math.max(count - 1, 0))}ms` } as CSSProperties}
     >
       <div className="wallet-tree">
-        {count === 0 ? (
-          <div className="row">{head}</div>
-        ) : (
-          // A click of the keyboard has no pointer, so its `detail` is 0.
-          <button type="button" className="row row-btn" aria-expanded={open} onClick={(e) => setOpen({ open: !open, by: e.detail === 0 ? 'keyboard' : 'pointer' })}>
-            {head}
-          </button>
-        )}
+        {/* The keyboard's click has no pointer, so its `detail` is 0. With no network there is nothing to
+            open: it stays the same button, so that the focus does not go when the last funds do. */}
+        <button
+          type="button"
+          className={count > 0 ? 'row row-btn' : 'row row-btn wallet-still'}
+          aria-expanded={count > 0 ? open : undefined}
+          aria-disabled={count === 0 || undefined}
+          tabIndex={count === 0 ? -1 : undefined}
+          onClick={(e) => count > 0 && setOpen({ open: !open, by: e.detail === 0 ? 'keyboard' : 'pointer' })}
+        >
+          {head}
+        </button>
         <i className="wallet-trunk" />
         {lines.map(({ key, network, style }, i) => (
           <span key={key} aria-hidden="true">
@@ -138,12 +151,15 @@ export const WalletBranch = ({ owner, entry, holdings, token, startOpen, childre
         <ul className="wallet-lines">
           {lines.map(({ key, holding, network, listed, style }) => (
             <li key={key} style={style}>
-              <span className="row-main">
+              <span className="wallet-line">
                 <span className="row-title">{inside ? `${network.shortName} Railgun` : network.shortName}</span>
-                {/* Who the token depends on there: USDC is Circle's on Ethereum, and Binance's on BNB Chain. */}
-                {listed && <span className="row-meta">{standing(listed)}</span>}
+                <Count holdings={[holding]} token={token} />
               </span>
-              <Amounts holdings={[holding]} token={token} />
+              <span className="wallet-line">
+                {/* Who the token depends on there: USDC is Circle's on Ethereum, and Binance's on BNB Chain. */}
+                <span className="row-meta">{listed && standing(listed)}</span>
+                <Worth holdings={[holding]} />
+              </span>
             </li>
           ))}
         </ul>
