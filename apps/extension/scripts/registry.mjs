@@ -1,7 +1,7 @@
 // Copies one version of Ender's registry (https://github.com/ender-money/registry) into the wallet:
 //   bun scripts/registry.mjs <commit>
-// The tokens, the groups and the names of the dapps go to src/registry/registry.json, the icons of the
-// tokens and the groups to src/registry/icons.json, and the icons' licences to src/ui/art/registry/.
+// The tokens, the groups and the names of the dapps go to src/registry/registry.json, their icons and
+// those of the networks to src/registry/icons.json, and the icons' licences to src/ui/art/registry/.
 // It reads the files of that commit and runs none of its code. Look at the diff before you commit it.
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -48,9 +48,13 @@ try {
     return [id, { name, symbol, description, about, icon }];
   }));
   const tokens = {};
+  // The icon of each network, by its chain ID.
+  const networks = {};
   for (const network of idsIn('networks')) {
     const { chainId, testnet } = json('networks', `${network}.json`);
-    must(Number.isSafeInteger(chainId) && !tokens[chainId], `The chain ID of ${network} is not one of its own.`);
+    must(Number.isSafeInteger(chainId) && !networks[chainId], `The chain ID of ${network} is not one of its own.`);
+    networks[chainId] = iconOf('networks', network);
+    must(networks[chainId], `The network ${network} has no icon.`);
     if (!existsSync(join(data, 'tokens', network))) continue;
     tokens[chainId] = Object.fromEntries(idsIn('tokens', network).map((address) => {
       const at = `${network}/${address}`;
@@ -81,12 +85,12 @@ try {
   const lines = (entries, pad) => Object.entries(entries).map(([key, value]) => `${pad}${JSON.stringify(key)}: ${JSON.stringify(value)}`).join(',\n');
   const chains = Object.entries(tokens).map(([chainId, list]) => `    ${JSON.stringify(chainId)}: {\n${lines(list, '      ')}\n    }`).join(',\n');
   mkdirSync(join(app, 'src', 'registry'), { recursive: true });
-  writeFileSync(join(app, 'src', 'registry', 'registry.json'), `{\n  "commit": ${JSON.stringify(commit)},\n  "groups": {\n${lines(groups, '    ')}\n  },\n  "dapps": {\n${lines(dapps, '    ')}\n  },\n  "tokens": {\n${chains}\n  }\n}\n`);
+  writeFileSync(join(app, 'src', 'registry', 'registry.json'), `{\n  "commit": ${JSON.stringify(commit)},\n  "networks": {\n${lines(networks, '    ')}\n  },\n  "groups": {\n${lines(groups, '    ')}\n  },\n  "dapps": {\n${lines(dapps, '    ')}\n  },\n  "tokens": {\n${chains}\n  }\n}\n`);
   writeFileSync(join(app, 'src', 'registry', 'icons.json'), `{\n${lines(icons, '  ')}\n}\n`);
   rmSync(art, { recursive: true, force: true });
   mkdirSync(art, { recursive: true });
   cpSync(join(source, 'THIRD-PARTY.md'), join(art, 'THIRD-PARTY.md'));
-  console.log(`${Object.values(tokens).reduce((sum, list) => sum + Object.keys(list).length, 0)} tokens, ${Object.keys(groups).length} groups, ${Object.keys(dapps).length} dapps, ${Object.keys(icons).length} icons, from ${commit}`);
+  console.log(`${Object.values(tokens).reduce((sum, list) => sum + Object.keys(list).length, 0)} tokens, ${Object.keys(networks).length} networks, ${Object.keys(groups).length} groups, ${Object.keys(dapps).length} dapps, ${Object.keys(icons).length} icons, from ${commit}`);
 } finally {
   rmSync(source, { recursive: true, force: true });
 }

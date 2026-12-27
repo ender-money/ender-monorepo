@@ -53,6 +53,8 @@ Steps:
 
 - [ ] **Revisit decimal overrides when token metadata and live prices are available.** Offer an on-demand lookup of ERC-20 decimals from the contract and native decimals by chain ID from Chainlist or a comparable directory. Show the source and let the user choose whether to apply the result. Store only the chosen decimals. If the lookup fails, keep the user's setting. Revisit whether a review indicator or any change to USD valuation would help with real price data. For now, warn at edit time, keep transaction reviews free of extra badges and retain available USD values.
 
+- [ ] **An open Send or Swap form can change its token.** When the balance of the chosen token goes while the form is open, the form takes the source's largest token in its place (`assetOf` in `send.ts`). So does "Try again" for a payment whose token is gone. The review names the token that goes. The form must keep the choice and say that the token is gone, as "Make private" does (`only` in `Move.tsx`).
+
 - **The activity has no public receives.** The wallet has no backend and no indexer, so it has no record of what a public address receives: the activity shows what the wallet sent, and what the private balance received. The public balances still show each amount that arrived.
 
 - **The NFTs of a site's address do not show.** The SDK finds and reads NFTs at the accounts' addresses only (`walletAddresses`), not at the address of each site: an NFT that a user mints on a site goes to that site's address, and the wallet does not show it. An add of it by its contract says that no address of the wallet holds it. The wallet cannot send from a site's address yet either.
