@@ -23,7 +23,7 @@ export const Tokens = () => {
   const { networks } = useStore(wallet.networks);
   // The native currency of a network that the user added is not built in either: it goes with its network.
   const added = tokens.filter((t) => !t.builtIn && t.address !== null);
-  const defaults = tokens.filter((t) => t.builtIn && t.address !== null);
+  const contracts = tokens.filter((t) => t.address !== null);
   return (
     <Screen
       name="tokens"
@@ -66,7 +66,7 @@ export const Tokens = () => {
         );
       })}
       {added.length === 0 && <p className="list-note">No token yet.</p>}
-      {!!defaults.length && <TokenUnits choices={defaults} label="Edit built-in token decimals" />}
+      {!!contracts.length && <TokenUnits choices={contracts} />}
     </Screen>
   );
 };

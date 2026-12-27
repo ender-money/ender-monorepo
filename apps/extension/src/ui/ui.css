@@ -727,7 +727,6 @@ button { cursor: pointer; }
 .kvrow { display: flex; align-items: center; gap: 10px; min-height: 34px; font: 500 var(--size-body)/20px var(--font-ui); }
 .kvrow .k { display: inline-flex; align-items: center; gap: 8px; flex: 1; color: var(--fg-2); }
 .kvrow .k .icon { color: var(--fg-3); }
-.kvrow .k.private .icon { color: var(--accent); }
 .q { font: 600 var(--size-detail)/18px var(--font-ui); }
 .kvrow .q { font-size: var(--size-body); line-height: 20px; }
 .kvrow .usd { width: 84px; text-align: right; color: var(--fg-2); font: 400 var(--size-label)/18px var(--font-ui); }
@@ -735,8 +734,75 @@ button { cursor: pointer; }
 /* What a token is on each network: the network, then the two amounts. */
 /* A short row in a part: an address, a holding, a setting. */
 .arow { display: flex; align-items: center; gap: 10px; min-height: 46px; }
-.place-mark { position: relative; display: grid; flex: none; }
-.place-shield { position: absolute; right: -5px; bottom: -4px; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: var(--accent); color: var(--bg); box-shadow: 0 0 0 2px var(--sheet); }
+/* The sheet of a token or a group: one height, so that a change of the tab moves nothing. */
+.sheet:has(.asset) { height: min(calc(var(--screen) * 0.86), 680px); }
+.sheet-body:has(.asset) { display: flex; flex-direction: column; overflow-anchor: none; }
+.sheet-body:has(.asset)::before, .sheet-body:has(.asset) > * { flex-shrink: 0; }
+/* The headline has all its digits: a long amount takes a second line, and the price goes below it. */
+.sheet-body:has(.asset) .sheet-top .row-meta { white-space: normal; overflow-wrap: anywhere; }
+.each { display: inline-block; max-width: 100%; }
+.sheet-body:has(.asset) > :has(> .asset) { flex-grow: 1; }
+.asset-about { margin: 0 20px; padding: 12px 0 2px; border-top: 1px solid var(--line); color: var(--fg-2); font: 400 var(--size-label)/19px var(--font-ui); }
+.asset .tabrow { position: static; margin: 0; padding: 6px 6px 4px; background: none; backdrop-filter: none; }
+.asset [data-list] > .row { width: calc(100% - 16px); margin-inline: 8px; }
+.asset-note { margin: 0 20px; padding: 8px 0; }
+/* A wallet that has the token, and its networks as branches (`WalletBranch.tsx`). `--n`: how many
+   networks. `--stack`: the width of the icons in the closed button. `--land` of a network: when its
+   icon lands. All icons start at one time, and a lower one goes further and lands later: they fan
+   out in one move and never pass each other. A close takes everything at once, and less time. */
+.wallet { position: relative; --head: 62px; --line-h: 48px; --close: calc(var(--open) * 0.8); }
+.wallet-tree { position: relative; height: var(--head); transition: height var(--close) var(--ease); }
+[data-open] > .wallet-tree { height: calc(var(--head) + var(--line-h) * var(--n) + 6px); transition-duration: var(--open); }
+.wallet-tree > .row { width: calc(100% - 16px); height: var(--head); margin-inline: 8px; }
+.wallet-sub { position: relative; display: flex; align-items: center; width: fit-content; height: 22px; padding-right: 30px; margin-top: 1px; }
+.wallet-addr.mono { font-family: var(--font-mono); }
+.wallet-tree .wallet-addr { opacity: 0; transition: opacity 50ms; }
+[data-open] > .wallet-tree .wallet-addr { opacity: 1; transition: opacity 110ms 60ms; }
+.wallet-shell { position: absolute; left: 0; top: 0; width: calc(var(--stack) + 24px); height: 22px; border-radius: 11px; background: var(--on-sheet); color: var(--fg-2); font: 600 10.5px/22px var(--font-ui); text-align: right; padding-right: 20px; transition: opacity 80ms calc(var(--close) - 80ms); }
+[data-open] > .wallet-tree .wallet-shell { opacity: 0; transition-delay: 0s; }
+/* As wide as the line of the address, with the arrow at its end: closed, that end is the end of the button. */
+.wallet-arrow { position: absolute; inset: 0; transform: translateX(calc(var(--stack) + 24px - 100%)); transition: transform var(--close) var(--ease); }
+.wallet-arrow > span { position: absolute; right: 0; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: var(--fg-2); transition: background-color var(--close), color var(--close); }
+.wallet-arrow .icon { transition: transform var(--close) var(--ease); }
+[data-open] > .wallet-tree .wallet-arrow { transform: none; transition-duration: 160ms; }
+[data-open] > .wallet-tree .wallet-arrow > span { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+[data-open] > .wallet-tree .wallet-arrow .icon { transform: rotate(180deg); }
+/* One icon of a network for both places: small in the button, whole on its branch. */
+.wallet-net { position: absolute; z-index: 1; left: 0; top: 0; display: grid; transform-origin: 0 0; pointer-events: none; transform: translate(calc(75px + 12px * var(--slot)), 34px) scale(0.6667); transition: transform var(--close) var(--ease), opacity 60ms calc(var(--close) - 60ms); }
+.wallet-net[data-more] { opacity: 0; }
+.wallet-net .network-icon { box-shadow: 0 0 0 2.2px var(--on-sheet); }
+[data-open] > .wallet-tree .wallet-net { opacity: 1; transform: translate(72px, calc(var(--head) + var(--line-h) * var(--i) + 12px)); transition: transform var(--land) var(--ease), opacity 60ms; }
+[data-open] > .wallet-tree .wallet-net .network-icon { box-shadow: 0 0 0 1px var(--line); }
+.wallet-trunk, .wallet-hook { position: absolute; left: 40px; --wire: color-mix(in srgb, var(--fg-3) 55%, var(--sheet)); }
+.wallet-trunk { top: 56px; width: 1px; height: calc(var(--line-h) * var(--n) - 28px); background: var(--wire); transform: scaleY(0); transform-origin: 0 0; transition: transform var(--close) var(--ease); }
+[data-open] > .wallet-tree .wallet-trunk { transform: none; transition-duration: var(--open); }
+.wallet-hook { top: calc(var(--head) + var(--line-h) * var(--i) + 13px); width: 26px; height: 12px; border: solid var(--wire); border-width: 0 0 1px 1px; border-bottom-left-radius: 10px; opacity: 0; transition: opacity 50ms; }
+[data-open] > .wallet-tree .wallet-hook { opacity: 1; transition: opacity 90ms calc(var(--land) - 110ms); }
+/* The words are cut at the end of the wallet: they never show through the next one while it moves. */
+.wallet-lines { position: absolute; inset: var(--head) 20px 0 108px; margin: 0; padding: 0; overflow: hidden; list-style: none; visibility: hidden; transition: visibility 0s 50ms; }
+[data-open] > .wallet-tree .wallet-lines { visibility: visible; transition-delay: 0s; }
+.wallet-lines li { display: flex; flex-direction: column; justify-content: center; height: var(--line-h); opacity: 0; transition: opacity 50ms; }
+[data-open] > .wallet-tree .wallet-lines li { opacity: 1; transition: opacity 110ms calc(var(--land) - 110ms); }
+.wallet-lines .row-title { font-weight: 500; }
+/* The two lines of a branch share no column: a long amount takes no room from the issuer below it. When
+   a line is too short, the name gives room first, then the symbol. The number is last, and then it ends
+   in "…": the headline of the sheet has all its digits. */
+.wallet-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.wallet-line > :first-child { flex: 1; min-width: 0; }
+.wallet-tree > .row > .row-main { grid-template-columns: minmax(0, 1fr); }
+.wallet-tree > .row > .row-end { flex: 0 1 auto; min-width: 0; grid-template-columns: minmax(0, auto); }
+.wallet-count { display: flex; align-items: baseline; min-width: 0; max-width: 100%; white-space: nowrap; }
+.wallet-count > .q { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.wallet-count > .wallet-unit { flex-shrink: 1000000; max-width: clamp(56px, 16vw, 110px); white-space: pre; }
+.wallet-count > .old { flex: none; align-self: center; }
+/* With no price the amount stays in the line of the name: below it are the address and the arrow. */
+.wallet-tree > .row > .row-end:not(:has(.wallet-worth)) { align-self: flex-start; margin-top: 11px; }
+.wallet-line > .wallet-worth { flex: none; }
+.wallet-tree .wallet-still .wallet-addr { opacity: 1; }
+.wallet-still, .wallet-still:hover, .wallet-still:active { background: none; cursor: default; }
+.wallet > .kvrow { margin: 0 20px; }
+/* Opened with the keyboard: at once. */
+[data-instant] > .wallet-tree, [data-instant] > .wallet-tree * { transition: none !important; animation: none !important; }
 .decimal-default { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .unit-option { width: 100%; padding: 8px 0; border: 0; background: none; text-align: left; font-size: var(--size-label); }
 .unit-option:hover { color: var(--accent); }
@@ -787,25 +853,9 @@ button { cursor: pointer; }
 .swap-info { display: flex; gap: 10px; margin: 18px 16px; padding: 14px; border: 1px solid var(--line); border-radius: 16px; color: var(--fg-2); font-size: var(--size-label); }
 .swap-info strong { display: block; color: var(--fg); margin-bottom: 2px; }
 .swap-info .icon { flex: none; color: var(--accent); }
-.asset-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; justify-content: space-between; }
-.asset-summary h2, .asset-activity h2 { font-size: var(--size-body); font-weight: 600; }
-.asset-summary span { color: var(--fg-2); font-size: var(--size-small); }
-.split-balance { display: flex; margin: 12px 0 8px; border-radius: 4px; overflow: hidden; height: 6px; }
-.split-balance i:first-child { background: var(--accent); }
-.split-balance i:last-child { background: color-mix(in srgb, var(--fg-2) 55%, var(--sheet)); }
 .sheet-body:has([data-sheet=token]) { scroll-padding-bottom: 80px; }
-.versions { padding: 0 0 8px; }
-.versions .part-title { margin: 0 20px; padding-top: 12px; border-top: 1px solid var(--line); }
 .versions .row { width: calc(100% - 16px); min-height: 70px; margin-inline: 8px; }
-.about { font: 400 var(--size-label)/19px var(--font-ui); color: var(--fg-2); }
-.about p + p { margin-top: 8px; }
-.about .kvrow { min-height: 30px; font: 400 var(--size-label)/18px var(--font-ui); }
-.about .kvrow:first-of-type { margin-top: 6px; }
-.about .kvrow .k { flex: none; min-width: 84px; }
-.asset-activity { padding-bottom: 8px; }
-.asset-activity h2 { padding: 8px 20px; }
-.asset-activity .row { padding-inline: 8px; }
-.sheet-body:has([data-sheet=token]) .sheet-acts { position: sticky; bottom: -14px; padding-block: 12px; border-top: 1px solid var(--line); background: var(--sheet); }
+.sheet-body:has([data-sheet=token]) .sheet-acts { position: sticky; z-index: 2; bottom: -14px; padding-block: 12px; border-top: 1px solid var(--line); background: var(--sheet); }
 .send-card { margin: 0 16px; border-radius: 22px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-edge), var(--shadow-lift); transition: border-color var(--time-state); }
 .send-card:has(.to-input:focus-visible) { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
 .to-row { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 0 10px 0 14px; }
@@ -940,6 +990,7 @@ button.pick:hover { background: color-mix(in srgb, var(--fg) 4%, transparent); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-property: opacity, color, background-color, border-color !important; transition-duration: 150ms !important; transition-delay: 0s !important; animation-duration: 150ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; }
   .live, .stages .now::before, .endy::before, .valley-endy { animation: none !important; }
+  .wallet[data-open] .wallet-net { animation: fade 150ms; }
   /* The same names with no move: a part that comes in only fades. */
   @keyframes rise { from { opacity: 0; } }
   @keyframes toast-in { from { opacity: 0; } }
@@ -1166,6 +1217,7 @@ html.web .unlock-card .btn-primary:disabled { opacity: .65; }
   /* A sheet is a dialog in the middle of the window. */
   html.web .sheet { inset: 0; height: fit-content; max-width: 520px; max-height: min(86vh, 820px); margin: auto; border-radius: 26px; transform: translateY(18px) scale(0.98); opacity: 0; transition: transform var(--time-move) var(--ease), opacity var(--time-move), display var(--time-move) allow-discrete, overlay var(--time-move) allow-discrete; }
   html.web .sheet[open] { transform: none; opacity: 1; }
+  html.web .sheet:has(.asset) { height: min(86vh, 680px); }
   @starting-style { html.web .sheet[open] { transform: translateY(18px) scale(0.98); opacity: 0; } }
   html.web .sheet-body { border-bottom: 1px solid var(--line-2); border-radius: 26px; box-shadow: var(--shadow-pop); }
   html.web .sheet-body::before { height: 6px; background: none; }

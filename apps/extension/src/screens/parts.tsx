@@ -3,13 +3,14 @@ import { useEffect, useState } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
 import { short } from '@ender/design';
 import type { ChainFacts, IconName } from '@ender/design';
+import { useStore } from '@ender/react';
 
 import { useNav } from '../nav';
-import { Button, Disclosure, Help, Icon, IconButton, Notice, Num, Sigil, Veiled, useHidden } from '../ui';
+import { Button, Disclosure, Help, Icon, IconButton, Notice, Num, Sigil, useFail } from '../ui';
 import { useWallet } from '../wallet';
-import type { Holding, Place, Site, TokenInfo, Transfer, TransferState } from '../wallet';
+import type { Holding, Place, Scan, Site, TokenInfo, Transfer, TransferState } from '../wallet';
 import type { PublicAddress } from '../wallet/addresses';
-import { amountOf, tokenAt, worthText } from '../wallet/holdings';
+import { amountOf, tokenAt } from '../wallet/holdings';
 import type { Where } from '../wallet/holdings';
 import { nftImageSrc, sentTitle } from '../wallet/nfts';
 
@@ -87,54 +88,6 @@ export const HoldingKind = ({ holdings, tokens, where }: Of) => {
   );
 };
 
-/** In a sheet: the private and the public part, with their share. `children`: what stands between the two. */
-export const Sides = ({ holdings, tokens, where, unit, children }: Of & { unit: string; children?: ReactNode }) => {
-  const hidden = useHidden();
-  const [privately, publicly] = [amountOf(holdings, tokens, { ...where, side: 'private' }), amountOf(holdings, tokens, { ...where, side: 'public' })];
-  const line = (side: 'private' | 'public', count: string): ReactNode => {
-    const worth = worthText(holdings, tokens, { ...where, side });
-    return (
-      <div className="kvrow">
-        <span className={side === 'private' ? 'k private' : 'k'}>
-          <Icon name={side === 'private' ? 'shield' : 'globe'} size={15} />
-          {side === 'private' ? 'Private' : 'Public'}
-        </span>
-        {count === '0' ? (
-          <span className="zero">None</span>
-        ) : (
-          <>
-            <span className="q">
-              <Veiled unit={unit}>
-                <Part count={count} />
-              </Veiled>
-            </span>
-            {worth !== null && (
-              <span className="usd">
-                <Veiled>{worth}</Veiled>
-              </span>
-            )}
-          </>
-        )}
-      </div>
-    );
-  };
-  // A part of the whole: with numbers that add up to less than one, the bar would not be full.
-  const whole = Number(privately) + Number(publicly);
-  return (
-    <>
-      {!hidden && (privately !== '0' || publicly !== '0') && (
-        <div className="split-balance" aria-hidden="true">
-          <i style={{ flex: Number(privately) / whole }} />
-          <i style={{ flex: Number(publicly) / whole }} />
-        </div>
-      )}
-      {line('private', privately)}
-      {children}
-      {line('public', publicly)}
-    </>
-  );
-};
-
 /**
  * Distinguish custom assets from known ones with the same symbol: built in, or in Ender's registry.
  * Native currencies have no contract address to show beside the mark.
@@ -178,6 +131,25 @@ export const SiteMark = ({ site, size = 40 }: { site: Pick<Site, 'origin' | 'add
 
 /** The picture of one of the wallet's public addresses: the icon of its site when it is a site's, else its sigil. */
 export const AddressMark = ({ entry, size }: { entry: Pick<PublicAddress, 'address' | 'site'>; size?: number }) => (entry.site ? <SiteMark site={entry.site} size={size} /> : <Sigil seed={entry.address} size={size} />);
+
+/** The networks whose private activity did not load (`Scan.history`), each with a way to read it again: the rows of a list can be old or missing. */
+export const UnreadHistory = ({ scans }: { scans: Scan[] }) => {
+  const wallet = useWallet();
+  const { networks } = useStore(wallet.networks);
+  const fail = useFail();
+  return (
+    <div className="scans" data-history="failed">
+      {scans.map((s) => (
+        <Notice key={s.network} tone="negative">
+          The private activity on {networks.find((n) => n.key === s.network)?.shortName ?? s.network} did not load. {s.history}{' '}
+          <button type="button" className="link" onClick={() => void wallet.portfolio.refresh().catch(fail)}>
+            Try again
+          </button>
+        </Notice>
+      ))}
+    </div>
+  );
+};
 
 /** What blocked private funds are, behind a "?" (or `label`): the same words on home and in a token's sheet. */
 export const BlockedHelp = ({ label }: { label?: string }) => (

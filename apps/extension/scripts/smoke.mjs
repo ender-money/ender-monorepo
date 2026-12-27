@@ -73,14 +73,14 @@ try {
       a.playState === 'running' && a.effect?.getComputedTiming().endTime <= 650).map((a) => a.finished));
   });
   const shoot = async (name, target = page) => {
-    // The display rule of numbers: no screen has "≈", and a row of a list or a form's picker has no "~" (the exact value is on hover).
+    // The display rule of numbers: no screen has "≈", and a row of a list or a form's picker has no "~" (the exact value is on hover). The wallets in a token's sheet have it, as each sheet.
     const marks = await target.evaluate(() => {
       const sky = (el) => getComputedStyle(el).getPropertyValue('--sky');
       const wallet = sky(document.body);
       const surfaces = document.querySelectorAll('[data-screen], dialog[open] .sheet-body, .menu, .help-pop');
       return {
         approx: document.body.textContent.includes('≈'),
-        rows: [...document.querySelectorAll('.row, [data-pick], .search-results [role="option"]')].map((r) => r.textContent).filter((t) => t.includes('~')),
+        rows: [...document.querySelectorAll('.row:not(.wallet .row), [data-pick], .search-results [role="option"]')].map((r) => r.textContent).filter((t) => t.includes('~')),
         themed: !!wallet && [...surfaces].every((el) =>
           !el.checkVisibility() || (el.closest('dialog:has([data-sheet=address])') ? !!sky(el) : sky(el) === wallet)),
       };
@@ -582,13 +582,28 @@ try {
   await page.keyboard.press('Escape');
   await sheetGone();
 
-  // A token opens in a sheet: its two parts, each place that has it, and the public addresses that have it.
+  // A token opens in a sheet: what it is, then each wallet that has it, with the wallet's networks as its branches.
   await click('USD Coin');
   await sheetIs('token');
   const usdc = await text('dialog[open]');
-  for (const part of ['Private', 'Public', 'Ethereum', 'Arbitrum', 'Uniswap', '316.29 USDC', 'Make private']) if (!usdc.includes(part)) errors.push(`the sheet of USDC does not show "${part}"`);
-  const places = await page.$$eval(`${sheet} [data-part="places"] .arow`, (rows) => rows.map((row) => row.textContent));
-  if (places.length !== 3 || !places[0].startsWith('Ethereum Railgun') || places[1] !== 'Ethereum316.29 USDC' || !places[2].startsWith('Arbitrum Railgun')) errors.push('the places of USDC are ' + places.join(' | '));
+  for (const part of ['$1.00 each', 'follows the US dollar', 'Balances', 'Activity', 'Private balance', 'Uniswap', '316.29 USDC', 'Make private']) if (!usdc.includes(part)) errors.push(`the sheet of USDC does not show "${part}"`);
+  if (usdc.includes('decimals')) errors.push('the sheet of a token offers its decimals');
+  const branches = () => page.$$eval(`${sheet} [data-wallet]`, (wallets) => wallets.map((w) => [w.querySelector('.row-title').textContent, ...[...w.querySelectorAll('li')].filter((li) => li.checkVisibility({ visibilityProperty: true })).map((li) => li.textContent)].join('/')).join(' | '));
+  if ((await branches()) !== 'Private balance | Uniswap') errors.push('the closed wallets of USDC are ' + (await branches()));
+  await shoot('token-sheet-closed');
+  await click('Private balance', 'button', `${sheet} [data-wallet]`);
+  await click('Uniswap', 'button', `${sheet} [data-wallet]`);
+  await page.waitForFunction((sheet) => document.querySelectorAll(`${sheet} [data-wallet] [aria-expanded="true"]`).length === 2, {}, sheet);
+  const unfolded = await branches();
+  if (!/^Private balance\/Ethereum Railgun~2,701\.13 USDCIssued by Circle\$2,701\.13\/Arbitrum Railgun544\.21 USDCIssued by Circle\$544\.21 \| Uniswap\/Ethereum316\.29 USDCIssued by Circle\$316\.29$/.test(unfolded)) errors.push('the open wallets of USDC are ' + unfolded);
+  // A look at the activity keeps the open wallets open. The activity is this token's only.
+  await click('Activity', 'label', sheet);
+  const ofUsdc = await page.$$eval(`${sheet} [data-list="asset-activity"] .row`, (rows) => rows.map((row) => row.textContent));
+  if (ofUsdc.length < 2 || !ofUsdc.every((row) => row.includes('USDC'))) errors.push('the activity of USDC is ' + ofUsdc.join(' | '));
+  if ((await page.$eval(`${sheet} [data-list="asset-balances"]`, (el) => el.checkVisibility()))) errors.push('the balances show below the activity');
+  await shoot('token-sheet-activity');
+  await click('Balances', 'label', sheet);
+  if ((await branches()) !== unfolded) errors.push('a look at the activity closed a wallet: ' + (await branches()));
   await shoot('token-sheet');
   // The balance goes while the sheet is open: a payment from here would start with another token.
   const holdings = (none) => page.evaluate((none) => {
@@ -601,10 +616,10 @@ try {
   const canAct = () => page.$$eval(`${sheet} .sheet-acts button`, (buttons) => buttons.filter((b) => !b.disabled).map((b) => b.textContent).join());
   if ((await canAct()) !== 'Send,Swap,Make private') errors.push('the sheet of USDC offers ' + (await canAct()));
   await holdings(true);
-  await page.waitForFunction(() => !document.querySelector('dialog[open] [data-part="places"]'));
+  await page.waitForFunction(() => !document.querySelector('dialog[open] [data-wallet]') && document.querySelector('dialog[open]').textContent.includes('No balance yet.'));
   if ((await canAct()) !== '') errors.push('the sheet of a token with no balance offers ' + (await canAct()));
   await holdings(false);
-  await page.waitForFunction(() => document.querySelector('dialog[open] [data-part="places"]'));
+  await page.waitForFunction(() => document.querySelector('dialog[open] [data-wallet]'));
   await page.keyboard.press('Escape');
   await sheetGone();
   // A token with no public part has no way to make it private. Its Send goes to the Send screen with the token.
@@ -612,11 +627,13 @@ try {
   await click('Ether', 'button.row', '[data-list="tokens"]');
   await sheetIs('group');
   const ether = await text(sheet);
-  for (const part of ['Your balance', 'What you hold', 'Wrapped Ether', 'Ethereum, Arbitrum', 'About Ether', 'WETH is ether in the form of a token']) if (!ether.includes(part)) errors.push(`the sheet of a group does not show "${part}": ${ether}`);
+  for (const part of ['The currency of Ethereum', 'Balances', 'Activity', 'Wrapped Ether', 'Ethereum, Arbitrum', 'WETH is ether in the form of a token']) if (!ether.includes(part)) errors.push(`the sheet of a group does not show "${part}": ${ether}`);
   if (await page.$(`${sheet} .sheet-acts`)) errors.push('the sheet of a group offers a payment');
   await shoot('group-sheet');
   await click('Wrapped Ether', 'button.row', sheet);
   await sheetIs('token');
+  // One wallet alone is open at the start.
+  if (!/^Private balance\/Arbitrum Railgun/.test(await branches())) errors.push('the only wallet of WETH is not open: ' + (await branches()));
   await shoot('group-token-sheet');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.querySelector('dialog[open] [data-sheet="token"]'));
@@ -1596,8 +1613,14 @@ try {
   const acts = await page.$$eval(`${sheet} .sheet-acts button`, (b) => b.map((x) => x.textContent));
   if (acts.join() !== 'Send') errors.push(`the sheet of a token on a network that the user added offers ${acts.join(', ')}`);
   await shoot('token-sheet-added');
-  await click('Edit decimals', 'summary', sheet);
-  await click('6 decimals', 'button', sheet);
+  // Its decimals are with those of the other tokens, in the settings.
+  await page.keyboard.press('Escape');
+  await sheetGone();
+  await view('Settings', 'settings');
+  await click('Tokens');
+  await screen('tokens');
+  await click('Edit token decimals', 'summary');
+  await click('USDC · Local', '.unit-option', '[data-screen="tokens"]');
   await page.locator('dialog[open] input[inputmode=numeric]').fill('8');
   await click('Review change', 'button', sheet);
   await sheetIs('confirm-change');
@@ -1605,6 +1628,11 @@ try {
   await click('Cancel', 'button', '[data-sheet="confirm-change"]');
   await page.waitForSelector('dialog[open] input[inputmode=numeric]');
   await page.keyboard.press('Escape');
+  await sheetGone();
+  await back('settings');
+  await view('Home', 'home');
+  await click(addedShort, 'button.row', '[data-list="tokens"]');
+  await sheetIs('token');
   await click('Remove it from the list', 'button', sheet);
   if (!(await text(`${sheet} [data-part="remove"]`)).includes('The funds stay on the chain')) errors.push('the removal does not say that the funds stay on the chain');
   await shoot('token-remove');
@@ -1887,6 +1915,27 @@ try {
   const blockedLine = await text(`${sheet} [data-blocked]`);
   if (!blockedLine.includes('Blocked') || !blockedLine.includes('0.5')) errors.push(`the sheet of the token says of its blocked funds: ${blockedLine}`);
   await shoot('token-sheet-blocked');
+  // The private activity did not load: the sheet says so, and does not say that there is none.
+  await reads([scanOf('ethereum', 'done', { progress: 1, history: 'The network did not answer.' })]);
+  await click('Activity', 'label', sheet);
+  await page.waitForSelector(`${sheet} [data-history="failed"]`);
+  if ((await text(sheet)).includes('No activity yet.')) errors.push('the sheet of a token says "No activity yet." after a failed read');
+  await reads(undefined);
+  await page.waitForFunction(() => !document.querySelector('dialog[open] [data-history="failed"]'));
+  // The last private funds that it can spend go: the line stays for the blocked ones, and keeps the focus.
+  await click('Balances', 'label', sheet);
+  await page.focus(`${sheet} [data-wallet="private"] > .wallet-tree > button`);
+  await writer.evaluate(() => {
+    const saved = JSON.parse(localStorage.getItem('ender.mock.v13'));
+    window.spendable = saved.holdings;
+    localStorage.setItem('ender.mock.v13', JSON.stringify({ ...saved, holdings: saved.holdings.filter((h) => h.owner !== 'private') }));
+  });
+  await page.bringToFront();
+  await page.waitForFunction(() => document.querySelector('dialog[open] [data-wallet="private"] [aria-disabled="true"]'));
+  if (!(await page.evaluate(() => !!document.activeElement.closest('[data-wallet="private"]') && !!document.querySelector('dialog[open] [data-wallet="private"] [data-blocked]')))) errors.push('the private line lost the focus or its blocked funds with its last balance');
+  await writer.evaluate(() => localStorage.setItem('ender.mock.v13', JSON.stringify({ ...JSON.parse(localStorage.getItem('ender.mock.v13')), holdings: window.spendable })));
+  await page.bringToFront();
+  await page.waitForFunction(() => !document.querySelector('dialog[open] [data-wallet="private"] [aria-disabled="true"]'));
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.querySelector('dialog[open] [data-sheet="token"]'));
   await page.keyboard.press('Escape');
