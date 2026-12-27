@@ -314,15 +314,17 @@ export const mustReadAgain = async (engine: Scanner, tree: UtxoTree & { isScanni
   return true;
 };
 
+const hashOnly = async (t: Tree, tree: number, index: number): Promise<Leaf | null> => {
+  const { page, at } = pageOf(0, index);
+  const node = (await readPage(t, tree, 0, page)).subarray(at * 32, at * 32 + 32);
+  return node.some((b) => b !== 0) ? { hash: hexOf(node), hashOnly: true } : null;
+};
+type Reads = Tree & Pick<Later, 'getData' | 'getDataRange' | 'getTreeLength'>;
+
 /** A leaf with no row is one of Lite Sync's (`hashOnly` in `./lite-sync.ts`): its hash is in the pages. */
-const readHashOnly = (later: UtxoTree): void => {
-  const hashOnly = async (t: UtxoTree, tree: number, index: number): Promise<Leaf | null> => {
-    const { page, at } = pageOf(0, index);
-    const node = (await readPage(t, tree, 0, page)).subarray(at * 32, at * 32 + 32);
-    return node.some((b) => b !== 0) ? { hash: hexOf(node), hashOnly: true } : null;
-  };
-  const rows = Object.getPrototypeOf(later) as Pick<UtxoTree, 'getData' | 'getDataRange'>;
-  later.getData = async function (this: UtxoTree, tree, index) {
+const readHashOnly = (later: Reads): void => {
+  const rows = Object.getPrototypeOf(later) as Pick<Reads, 'getData'>;
+  later.getData = async function (this: Reads, tree, index) {
     try {
       return await rows.getData.call(this, tree, index);
     } catch (err) {
@@ -331,7 +333,10 @@ const readHashOnly = (later: UtxoTree): void => {
       return leaf;
     }
   };
-  later.getDataRange = async function (this: UtxoTree, tree, start, end) {
+};
+const readHashOnlyRange = (later: Reads): void => {
+  const rows = Object.getPrototypeOf(later) as Pick<Reads, 'getDataRange'>;
+  later.getDataRange = async function (this: Reads, tree, start, end) {
     const found = (await rows.getDataRange.call(this, tree, start, end)) as (Leaf & { utxoIndex: number })[];
     const count = Math.min(end + 1, await this.getTreeLength(tree)) - start;
     if (found.length >= count) return found;
@@ -363,7 +368,10 @@ export const patchUtxoTree = (Tree: { prototype: object }): void => {
     return getNodeHash.call(this, tree, level, index);
   };
   later.isUnproven = isUnproven;
-  if (LITE) readHashOnly(later);
+  if (LITE) {
+    readHashOnly(later);
+    readHashOnlyRange(later);
+  }
   later.proveTrees = proveTrees(fill);
 
   const proto = Tree.prototype as { addUnshieldEvents(u: Unshield[], replace?: boolean): Promise<void>; hasExistingUnshieldEvent(u: Unshield): Promise<boolean> };
@@ -392,7 +400,12 @@ type TxidData = { railgunTransaction: Transaction; currentMerkleProofForTree: { 
  * transaction that the wallet uses (a proof of innocence) is calculated here, before its use.
  */
 export const patchTxidTree = (Tree: { prototype: object }, withHash: (t: Transaction) => Transaction): void => {
-  const proto = Tree.prototype as { getRailgunTxidCurrentMerkletreeData(railgunTxid: string): Promise<TxidData> };
+  const proto = Tree.prototype as Reads & Pick<Later, 'writeQueue'> & {
+    getRailgunTxidCurrentMerkletreeData(railgunTxid: string): Promise<TxidData>;
+    clearLeavesAfterTxidIndex(index: number): Promise<void>;
+    clearDataForMerkletree(): Promise<void>;
+    savedPOILaunchSnapshot?: boolean;
+  };
   const get = proto.getRailgunTxidCurrentMerkletreeData;
   if (!get) throw new Error('RAILGUN TXIDMerkletree has changed; update fast-trees.ts');
   proto.getRailgunTxidCurrentMerkletreeData = async function (railgunTxid) {
@@ -403,6 +416,15 @@ export const patchTxidTree = (Tree: { prototype: object }, withHash: (t: Transac
       throw new Error(`The RAILGUN transaction ${railgunTxid} does not match its leaf in the TXID tree.`);
     }
     return data;
+  };
+  if (!LITE) return;
+  readHashOnly(proto);
+  // RAILGUN makes the shorter tree from its rows, and most leaves have none. The next sync reads the hashes again.
+  if (!proto.clearLeavesAfterTxidIndex) throw new Error('RAILGUN TXIDMerkletree has changed; update fast-trees.ts');
+  proto.clearLeavesAfterTxidIndex = async function (this: typeof proto) {
+    await this.clearDataForMerkletree();
+    this.savedPOILaunchSnapshot = false;
+    this.writeQueue = [];
   };
 };
 

@@ -38,6 +38,15 @@ export const giveRows = (chainId: number, rows: Partial<Record<Kind, Row[]>> | u
   if (rows) given.set(chainId, rows);
   else given.delete(chainId);
 };
+/** The same for RAILGUN's transactions. Apart from `given`: a note scan and a TXID sync of one network can run together. */
+const givenTxids = new Map<number, Row[]>();
+export const giveTxids = (chainId: number, rows: Row[] | undefined): void => {
+  if (rows) givenTxids.set(chainId, rows);
+  else givenTxids.delete(chainId);
+};
+/** The wallet's TXID tree has all of the copy's (`./lite-sync.ts`): the next ones are in the Squid, and the copy's files would come for nothing. */
+const pastCopy = new Set<number>();
+export const setPastCopy = (chainId: number, past: boolean): void => void (past ? pastCopy.add(chainId) : pastCopy.delete(chainId));
 
 /** The contract refused a tree that the copy's notes make: until the next start, RAILGUN's own source gives everything. */
 export const distrustCopy = (chainId: number): void => {
@@ -370,8 +379,10 @@ const blockOfGraphId = (id: string) => (id.length >= 66 ? parseInt(id.slice(2, 6
 
 /** For `quickSyncRailgunTransactionsV2`: pages of PAGE rows from R2, then the Squid. */
 export const r2TxidsSdk = async (chain: { type: number; id: number }, idLow: string | undefined, squid: () => Sdk): Promise<Sdk> => {
+  const rowsGiven = givenTxids.get(chain.id);
+  if (rowsGiven) return { GetRailgunTransactionsAfterGraphID: async () => ({ transactions: rowsGiven }) };
   const root = base(chain);
-  if (!root || NO_TXIDS.includes(chain.id)) return squid();
+  if (!root || NO_TXIDS.includes(chain.id) || pastCopy.has(chain.id)) return squid();
   const fromBlock = blockOfGraphId(idLow ?? '0x00');
   try {
     if (!txids || txids.chainId !== chain.id || fromBlock < txids.fromBlock) {

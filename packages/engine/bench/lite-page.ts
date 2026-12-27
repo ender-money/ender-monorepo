@@ -24,5 +24,14 @@ Object.assign(window, {
       .map((t) => ({ at: `${t.tree}/${t.position}`, txid: t.txid, spent: t.spendtxid, value: String(t.note.value), token: t.note.tokenHash, nullifier: t.nullifier, blinded: t.blindedCommitment, block: t.blockNumber, time: t.timestamp, type: t.commitmentType }))
       .sort((a, b) => (a.at < b.at ? -1 : 1));
   },
+  /** What a proof of innocence takes from the TXID tree, for each transaction that made or spent one of the wallet's notes. */
+  proofs: async (network: NetworkName, walletId: string) => {
+    const { chain } = NETWORK_CONFIG[network];
+    const wallet = walletForID(walletId);
+    const tree = wallet.getRailgunTXIDMerkletreeForChain(TXIDVersion.V2_PoseidonMerkle, chain);
+    const [notes, sent] = [await wallet.TXOs(TXIDVersion.V2_PoseidonMerkle, chain), await wallet.getSentCommitments(TXIDVersion.V2_PoseidonMerkle, chain, undefined)];
+    const ids = [...notes.map((n) => n.transactCreationRailgunTxid), ...sent.map((n) => n.railgunTxid)].filter((id) => typeof id === 'string'); // A shield has null or none.
+    return Promise.all([...new Set(ids)].sort().map(async (id) => ({ id, data: await tree.getRailgunTxidCurrentMerkletreeData(id).catch((e: unknown) => describeError(e)) })));
+  },
   storage: async () => (await navigator.storage.estimate()).usage ?? 0,
 });

@@ -178,6 +178,47 @@ async function spentChecks() {
   for (const length of [31, 33, 40, 42]) assert.equal((await post(services.find(s => s.name === 'rust')!, { chain: 'fixture' }, new Uint8Array(length))).status, 400);
   console.log(JSON.stringify({ spent: 'ok', keys: keys.length }));
 }
+/** The wallet's rows for its proofs of innocence. The service got them in another order. */
+async function txidChecks() {
+  const { transactions: all } = fixtureData!;
+  const service = services.find(s => s.name === 'rust')!;
+  const ask = (notes: [number, number, string][], query = 'chain=fixture&length=99&launch=10', cut = 0) => {
+    const body = Buffer.concat(notes.map(([tree, position, nullifier]) => {
+      const record = Buffer.alloc(40);
+      record.writeUInt32BE(tree, 0);
+      record.writeUInt32BE(position, 4);
+      record.write(nullifier.slice(2), 8, 'hex');
+      return record;
+    }));
+    return fetch(new URL('/txids?' + query, service.url), { method: 'POST', body: body.subarray(cut) });
+  };
+  type Answer = { length: number; launch: number | null; last: object | null; rows: { index: number; row: object }[] };
+  const none = '0x' + '11'.repeat(32);
+  const found = async (...notes: [number, number, string][]) => {
+    const answer = await (await ask(notes)).json() as Answer;
+    assert.deepEqual([answer.length, answer.launch, answer.last], [4, 1, all[3]]);
+    for (const { index, row } of answer.rows) assert.deepEqual(row, all[index]);
+    return answer.rows.map(r => r.index);
+  };
+  assert.deepEqual(await found(), []);
+  // By place: the first and last commitment of each, and not the unshield's; the third one's go on in the next tree.
+  for (const [tree, position, index] of [[0, 9], [0, 10, 0], [0, 11, 0], [0, 12, 1], [0, 13, 1], [0, 14], [0, 65535, 2], [1, 0, 2], [1, 1], [99999, 99999]] as const) {
+    assert.deepEqual(await found([tree, position, none]), index === undefined ? [] : [index], `${tree}/${position}`);
+  }
+  // By nullifier, in its own tree only; a transaction comes once.
+  assert.deepEqual(await found([0, 9, all[0]!.nullifiers[0]!]), [0]);
+  assert.deepEqual(await found([1, 5, all[0]!.nullifiers[0]!]), []);
+  assert.deepEqual(await found([1, 5, all[3]!.nullifiers[1]!], [0, 10, all[0]!.nullifiers[1]!], [0, 11, none]), [0, 3]);
+  // A shorter tree, an empty one, and a block after the last transaction.
+  const at = async (query: string) => (await ask([], query)).json() as Promise<Answer>;
+  assert.deepEqual(await at('chain=fixture&length=2&launch=11'), { length: 2, launch: 3, last: all[1], rows: [] });
+  assert.deepEqual(await at('chain=fixture&length=0&launch=9999'), { length: 0, launch: null, last: null, rows: [] });
+  for (const [status, query, cut] of [[400, 'chain=fixture&length=1&launch=1', 1], [400, 'chain=none&length=1&launch=1'], [400, 'chain=fixture&launch=1'], [400, 'chain=fixture&length=-1&launch=1'], [404, 'chain=arb&length=1&launch=1']] as const) {
+    if (status === 404 && root) continue; // It has that chain.
+    assert.equal((await ask([[0, 0, none]], query, cut)).status, status, query);
+  }
+  console.log(JSON.stringify({ txids: 'ok' }));
+}
 let fixtureData: Awaited<ReturnType<typeof fixtures>> | undefined;
 
 /** Points that the chain has, from the newest rows. */
@@ -189,9 +230,9 @@ async function chainPoints() {
 }
 try {
   fixtureData = await fixtures(await chainPoints());
-  const { alice, bob, rows, nullifiers, unshields } = fixtureData;
+  const { alice, bob, rows, nullifiers, unshields, transactions } = fixtureData;
   if (!options['no-js']) services.push(await javascript(rows));
-  if (rust) services.push(await native(rust, { commitments: rows, nullifiers, unshields }));
+  if (rust) services.push(await native(rust, { commitments: rows, nullifiers, unshields, transactions: [...transactions].reverse() }));
   assert(services.length, 'nothing to test');
   for (const s of services) {
     console.log(JSON.stringify({ loaded: s.name, ms: Math.round(s.loadMs), ...s.memory() }));
@@ -219,6 +260,7 @@ try {
   await test('alice', { chain: 'fixture' }, alice, { all: but(at(1, 2)), received: lacks(at(1, 2)), sent: has(at(1, 2)) });
   await test('nobody', { chain: 'fixture' }, random(), { all: but([]) });
   if (rust) await spentChecks();
+  if (rust) await txidChecks();
   if (root) {
     for (let day = 0; day < 30; day++) await test('day/' + day, { from: until - (day + 1) * 86400, until: until - day * 86400 });
     for (const chain of options.chains.split(',').filter(Boolean)) await test(chain, { chain });

@@ -156,7 +156,7 @@ A RAILGUN wallet SDK update can change RAILGUN's queries. The Worker prints them
 
 ## Lite Sync prototype (`apps/lite-sync`)
 
-A Rust service that finds a viewing key's notes and their spends in a QuickSync snapshot, and gives the copy's rows of them (the request and the answer: the top of `src/main.rs`). For local tests only: it listens on the loopback with plain HTTP, and it has no attestation. Never send it a real wallet's key. With all the networks it needs about 1.3 GiB and 30 s to start ([research/lite-sync.md](research/lite-sync.md)).
+A Rust service that finds a viewing key's notes and their spends in a QuickSync snapshot, and gives the copy's rows of them (the request and the answer: the top of `src/main.rs`). For local tests only: it listens on the loopback with plain HTTP, and it has no attestation. Never send it a real wallet's key. With all the networks it needs about 1.5 GiB and 32 s to start ([research/lite-sync.md](research/lite-sync.md)).
 
 It needs Cargo and a C linker. With Docker only, run this in `apps/lite-sync` (use `cargo test --release` for the tests):
 
@@ -180,7 +180,9 @@ A scan takes `side=received` or `side=sent`. The first finds every note to the w
 CHROME=<Chromium> ANVIL=<anvil> bun bench/lite-spend.ts --rust ../../apps/lite-sync/target/release/lite-sync
 ```
 
-With `--sync eth --root <snapshot> --rpc <url>` it only measures the first sync of an empty new wallet on the real network, with Lite Sync and without (6 minutes for the second; `--skip full` leaves it out). First run `node scripts/hashes-export.mjs <snapshot> eth`, which writes the hashes into the snapshot. `LITE_SYNC_URL` at build time turns Lite Sync on in the engine; the build refuses a URL that is not on this computer.
+With `--poi` it checks the proofs of innocence on the same fork, with the script in place of RAILGUN's node: new wallets make their TXID tree from the hashes, and a new device makes the proofs of a payment and an unshield when the node has validated them. About 2 minutes.
+
+With `--sync eth --root <snapshot> --rpc <url>` it only measures the first sync of an empty new wallet on the real network and with RAILGUN's real node, with Lite Sync and without (8 minutes for the second; `--skip full` leaves it out). First run `node scripts/hashes-export.mjs <snapshot> eth`, which writes the hashes of both trees into the snapshot. `LITE_SYNC_URL` at build time turns Lite Sync on in the engine; the build refuses a URL that is not on this computer.
 
 ## RAILGUN's proving files in R2
 

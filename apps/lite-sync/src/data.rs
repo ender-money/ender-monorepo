@@ -119,6 +119,71 @@ pub struct Spend {
     pub row: u32,
 }
 
+/// A chain's RAILGUN transactions, in the order of the TXID tree: the index is the leaf's place, counted over all trees.
+#[derive(Default)]
+pub struct Txids {
+    /// The row of each, in `Notes::tx_rows`.
+    pub rows: Vec<u32>,
+    /// Never smaller than the one before.
+    blocks: Vec<u32>,
+    /// (first commitment, commitments, index), sorted. Of those that made any.
+    made: Vec<(u32, u32, u32)>,
+    /// (tree, nullifier, index), sorted.
+    spent: Vec<(u32, [u8; 32], u32)>,
+}
+impl Txids {
+    /// The transaction that made the commitment at this place, counted over all trees. None for a shield.
+    pub fn made(&self, place: u32) -> Option<u32> {
+        let &(first, count, index) = self.made[..self.made.partition_point(|m| m.0 <= place)].last()?;
+        (place - first < count).then_some(index)
+    }
+    /// The transaction that spent a note of this tree.
+    pub fn spent(&self, tree: u32, nullifier: &[u8; 32]) -> Option<u32> {
+        let at = self.spent.binary_search_by_key(&(tree, nullifier), |s| (s.0, &s.1)).ok()?;
+        Some(self.spent[at].2)
+    }
+    /// The first transaction at this block or later.
+    pub fn from_block(&self, block: u32) -> Option<u32> {
+        let at = self.blocks.partition_point(|b| *b < block);
+        (at < self.blocks.len()).then_some(at as u32)
+    }
+
+    /// The tree goes up to the first row with no leaf hash (the copy's Worker adds them some time later): the hash files end there too.
+    fn new(chain: &str, mut found: Vec<Tx>) -> Result<Self> {
+        found.sort_unstable_by_key(|t| t.id);
+        if let Some(t) = found.windows(2).find(|w| w[0].id == w[1].id) {
+            return Err(format!("{chain}: two transactions with the ID {:?}", t[0].id).into());
+        }
+        let mut all = Txids::default();
+        for (i, tx) in found.into_iter().take_while(|t| t.hashed).enumerate() {
+            let i = i as u32;
+            all.rows.push(tx.row);
+            all.blocks.push(u32::try_from(tx.id[0])?);
+            if tx.count > 0 {
+                all.made.push((tx.first, tx.count, i));
+            }
+            all.spent.extend(tx.nullifiers.into_iter().map(|n| (tx.tree_in, n, i)));
+        }
+        all.made.sort_unstable();
+        all.spent.sort_unstable();
+        all.spent.shrink_to_fit();
+        Ok(all)
+    }
+}
+
+/// A RAILGUN transaction as its file has it.
+struct Tx {
+    chain: u8,
+    /// The block, the transaction in the block, and the place in the transaction: the order of RAILGUN's TXID tree.
+    id: [u64; 3],
+    first: u32,
+    count: u32,
+    tree_in: u32,
+    nullifiers: Vec<[u8; 32]>,
+    hashed: bool,
+    row: u32,
+}
+
 #[derive(Default)]
 pub struct Notes {
     pub notes: Vec<Note>,
@@ -129,6 +194,9 @@ pub struct Notes {
     /// (chain, transaction hash, row in `unshield_rows`), sorted.
     pub unshields: Vec<(u8, [u8; 32], u32)>,
     pub unshield_rows: Rows,
+    /// By chain. None for a chain whose copy has no RAILGUN transactions (Base).
+    pub txids: HashMap<u8, Txids>,
+    pub tx_rows: Rows,
     bytes: Vec<u8>,
     /// Each distinct point once: many notes share one (the same sender and receiver, or a wallet's shield key).
     pub points: Vec<[u8; 32]>,
@@ -199,6 +267,21 @@ struct NullifierRow<'a> {
 struct UnshieldRow<'a> {
     transaction_hash: &'a str,
 }
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TxRow<'a> {
+    id: &'a str,
+    #[serde(borrow)]
+    nullifiers: Vec<&'a str>,
+    #[serde(borrow)]
+    commitments: Vec<&'a str>,
+    utxo_tree_in: &'a str,
+    utxo_tree_out: &'a str,
+    utxo_batch_start_position_out: &'a str,
+    has_unshield: bool,
+    #[serde(default)]
+    leaf_hash: Option<&'a str>,
+}
 /// A chunk, and the fixtures' file.
 #[derive(Deserialize)]
 struct Chunk<'a> {
@@ -208,6 +291,8 @@ struct Chunk<'a> {
     nullifiers: Vec<&'a RawValue>,
     #[serde(borrow, default)]
     unshields: Vec<&'a RawValue>,
+    #[serde(borrow, default)]
+    transactions: Vec<&'a RawValue>,
 }
 #[derive(Deserialize)]
 struct Head {
@@ -244,6 +329,20 @@ pub fn point(text: &str) -> Result<[u8; 32]> {
     Ok(out.try_into().unwrap())
 }
 
+/// A commitment's place, counted over all trees. RAILGUN gives a transaction with no commitment tree 99999, position 99999.
+pub fn place(tree: u32, position: u32) -> u32 {
+    tree.saturating_mul(1 << 16).saturating_add(position)
+}
+/// RAILGUN's graph ID: three numbers of 32 bytes.
+fn graph_id(text: &str) -> Result<[u64; 3]> {
+    let mut bytes = Vec::with_capacity(96);
+    hex(&mut bytes, text, None)?;
+    if bytes.len() != 96 || bytes.chunks(32).any(|word| word[..24] != [0; 24]) {
+        return Err(format!("the ID {text}").into());
+    }
+    Ok([0, 32, 64].map(|at| u64::from_be_bytes(bytes[at + 24..at + 32].try_into().unwrap())))
+}
+
 /// One file's notes, before the points of all files are made distinct.
 #[derive(Default)]
 struct Part {
@@ -254,6 +353,8 @@ struct Part {
     spend_rows: Rows,
     unshields: Vec<(u8, [u8; 32], u32)>,
     unshield_rows: Rows,
+    txs: Vec<Tx>,
+    tx_rows: Rows,
 }
 impl Part {
     fn push(&mut self, chain: u8, kind: &str, raw: &RawValue) -> Result<()> {
@@ -273,6 +374,21 @@ impl Part {
                 self.unshields.push((chain, point(row.transaction_hash)?, self.unshield_rows.len()));
                 self.unshield_rows.push(raw.get());
             }
+            "transactions" => {
+                let row: TxRow = serde_json::from_str(raw.get())?;
+                self.txs.push(Tx {
+                    chain,
+                    id: graph_id(row.id)?,
+                    // As RAILGUN: the commitment of an unshield is the last one, and it is not in the tree.
+                    count: row.commitments.len() as u32 - u32::from(row.has_unshield && !row.commitments.is_empty()),
+                    first: place(row.utxo_tree_out.parse()?, row.utxo_batch_start_position_out.parse()?),
+                    tree_in: row.utxo_tree_in.parse()?,
+                    nullifiers: row.nullifiers.iter().map(|n| point(n)).collect::<Result<_>>()?,
+                    hashed: row.leaf_hash.is_some(),
+                    row: self.tx_rows.len(),
+                });
+                self.tx_rows.push(raw.get());
+            }
             _ => {}
         }
         Ok(())
@@ -280,16 +396,21 @@ impl Part {
 
     fn chunk(&mut self, chain: u8, json: &[u8]) -> Result<()> {
         let chunk: Chunk = serde_json::from_slice(json)?;
-        for (kind, rows) in
-            [("commitments", chunk.commitments), ("nullifiers", chunk.nullifiers), ("unshields", chunk.unshields)]
-        {
+        for (kind, rows) in [
+            ("commitments", chunk.commitments),
+            ("nullifiers", chunk.nullifiers),
+            ("unshields", chunk.unshields),
+            ("transactions", chunk.transactions),
+        ] {
             rows.into_iter().try_for_each(|raw| self.push(chain, kind, raw))?;
         }
         Ok(())
     }
 
     fn close(mut self) -> Self {
-        [&mut self.rows, &mut self.spend_rows, &mut self.unshield_rows].into_iter().for_each(Rows::close);
+        [&mut self.rows, &mut self.spend_rows, &mut self.unshield_rows, &mut self.tx_rows]
+            .into_iter()
+            .for_each(Rows::close);
         self
     }
 
@@ -388,11 +509,17 @@ impl Notes {
 
         let mut all = Notes { copies, ..Notes::default() };
         let mut known = HashMap::new();
+        let mut txs: HashMap<u8, Vec<Tx>> = HashMap::new();
         for part in parts {
             let part = part?;
             let (spends, unshields) = (all.spend_rows.len(), all.unshield_rows.len());
             all.spends.extend(part.spends.into_iter().map(|s| Spend { row: s.row + spends, ..s }));
             all.unshields.extend(part.unshields.into_iter().map(|(chain, tx, row)| (chain, tx, row + unshields)));
+            let row = all.tx_rows.len();
+            for tx in part.txs {
+                txs.entry(tx.chain).or_default().push(Tx { row: tx.row + row, ..tx });
+            }
+            all.tx_rows.append(part.tx_rows);
             all.rows.append(part.rows);
             all.spend_rows.append(part.spend_rows);
             all.unshield_rows.append(part.unshield_rows);
@@ -425,6 +552,9 @@ impl Notes {
                     _ => return Err(format!("{}: a gap before {tree}/{position}", CHAINS[chain as usize]).into()),
                 }
             }
+        }
+        for (chain, found) in txs {
+            all.txids.insert(chain, Txids::new(CHAINS[chain as usize], found)?);
         }
         all.spends.sort_unstable_by_key(|s| (s.chain, s.tree, s.nullifier));
         all.unshields.sort_unstable();

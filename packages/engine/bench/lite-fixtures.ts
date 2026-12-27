@@ -79,6 +79,19 @@ function spends(alice: Uint8Array, bob: Uint8Array) {
   return { spentTx, nullifiers, unshields, keys };
 }
 
+/**
+ * RAILGUN transactions, in the order of the TXID tree. The third one makes a commitment past its tree's end, the fourth
+ * only unshields (RAILGUN gives it tree 99999), and the last has no leaf hash yet: the tree ends before it.
+ */
+const transactions = () => {
+  const word = (n: number) => n.toString(16).padStart(64, '0');
+  const row = (n: number, block: number, index: number, out: [number, number], commitments: number, hasUnshield: boolean, treeIn = 0) => ({
+    id: `0x${word(block)}${word(index)}${word(0)}`, blockNumber: String(block), nullifiers: [prefixed(hex(bytes()).replace(/^../, '00')), prefixed(hex(bytes()))], commitments: Array.from({ length: commitments }, () => prefixed(hex(bytes()))),
+    utxoTreeIn: String(treeIn), utxoTreeOut: String(out[0]), utxoBatchStartPositionOut: String(out[1]), hasUnshield, ...(n < 4 && { leafHash: hex(bytes()) }),
+  });
+  return [row(0, 9, 2, [0, 10], 2, false), row(1, 10, 1, [0, 12], 3, true), row(2, 10, 12, [0, 65535], 2, false), row(3, 300, 0, [99999, 99999], 1, true, 1), row(4, 301, 0, [1, 1], 1, false)];
+};
+
 export async function fixtures(chainPoints: string[] = []) {
   await Promise.all([initPoseidonPromise, initCurve25519Promise]);
   const alice = bytes(), bob = bytes();
@@ -119,5 +132,5 @@ export async function fixtures(chainPoints: string[] = []) {
   const past = { key: bytes(), tx: prefixed(hex(bytes())) };
   spent.nullifiers.push(nullifierRow(nullifierOf(past.key, 0), 2, past.tx));
   const last = { commitmentType: 'LegacyGeneratedCommitment', encryptedRandom: ciphertextToEncryptedRandomData(AES.encryptGCM([hex(bytes(16))], past.key)), treePosition: 65536, treeNumber: 1, blockTimestamp: '1' };
-  return { alice, bob, past, ...spent, rows: [...rows.map((row, treePosition) => ({ ...row, treePosition, treeNumber: 0, blockTimestamp: '1' })), last] };
+  return { alice, bob, past, ...spent, transactions: transactions(), rows: [...rows.map((row, treePosition) => ({ ...row, treePosition, treeNumber: 0, blockTimestamp: '1' })), last] };
 }

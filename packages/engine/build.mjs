@@ -106,6 +106,19 @@ const PATCHES = [
         'await this.quickSyncEvents(txidVersion, chain, startScanningBlockQuickSync);',
         `await require(${lite}).liteEvents(this, utxoMerkletree, txidVersion, chain, () => this.quickSyncEvents(txidVersion, chain, startScanningBlockQuickSync));`,
       ],
+      // The same for the TXID tree: its leaves' hashes, and the wallet's own transactions, which the engine then links to
+      // the wallet's notes as it does for all (`linkOnly`), but without their place in the chain of verification hashes.
+      ['await this.performSyncRailgunTransactionsV2(chain, trigger);', `await require(${lite}).liteTxids(this, txidVersion, chain, poi_1.POI.launchBlocks.get(null, chain));\n            await this.performSyncRailgunTransactionsV2(chain, trigger);`],
+      [
+        ": latestValidatedTxidIndex ?? 'NOT FOUND'}`);\n        const shouldAddNewRailgunTransactions = await",
+        ": latestValidatedTxidIndex ?? 'NOT FOUND'}`);\n        const shouldAddNewRailgunTransactions = !!railgunTransactions[0]?.linkOnly || await",
+      ],
+      // It waits for the event of each unshield, and Lite Sync gives the wallet's own only.
+      [
+        "?? 'UNKNOWN'}`);\n                        missingAnyCommitments = true;",
+        `?? 'UNKNOWN'}\`);\n                        missingAnyCommitments = !(await require(${lite}).isOfOthers(this, txidVersion, chain, blockNumber));`,
+      ],
+      ['            if (missingAnyCommitments) {', '            if (railgunTransaction.linkOnly) {\n                if (!missingAnyCommitments)\n                    railgunTransaction.linkOnly();\n                continue;\n            }\n            if (missingAnyCommitments) {'],
       // The scan over the RPC starts after the copy's last block (`src/quick-sync-r2.ts`).
       [
         'endProgress * 0.8); // 40% / 50%\n            }\n',

@@ -11,6 +11,13 @@
 //! them, as RAILGUN's QuickSync gets them (`rows`). The wallet gives the rows to RAILGUN's own code, which checks
 //! that each note hashes to its commitment.
 //!
+//! `POST /txids?chain=eth&length=<leaves>&launch=<block>` is for the wallet's proofs of innocence, with no key. The body
+//! is a record for each note of the wallet: its tree and position (4 bytes each, big endian), then its nullifier (32),
+//! or zeros for a note that is not spent.
+//! The answer has the RAILGUN transactions that made or spent them (`rows`, each with its `index` in the TXID tree),
+//! `length` (the leaves of the TXID tree that the service has, `length` at most), the row of the `last` of these, and
+//! `launch`, the first transaction from that block on.
+//!
 //! Plain HTTP on the loopback, for local tests only: it has no attestation and no encryption to the client.
 //! Never send it a real wallet's key.
 
@@ -21,13 +28,18 @@ mod pair;
 mod scan;
 mod spent;
 
-use std::{collections::HashMap, net::TcpListener, path::PathBuf, time::Instant};
+use std::{
+    collections::{BTreeSet, HashMap},
+    net::TcpListener,
+    path::PathBuf,
+    time::Instant,
+};
 
 use serde_json::json;
 
 use http::Request;
 
-use data::{CHAINS, FIXTURE, Notes, Result};
+use data::{CHAINS, FIXTURE, Notes, Result, place};
 use scan::{Scanner, Side};
 use spent::NullifyingKey;
 
@@ -36,10 +48,42 @@ const MAX_KNOWN: usize = 100_000;
 
 fn answer(scanner: &Scanner, request: &Request) -> std::result::Result<serde_json::Value, u16> {
     let (path, query) = request.target.split_once('?').unwrap_or((request.target, ""));
-    if request.method != "POST" || path != "/scan" {
-        return Err(404);
-    }
     let query: HashMap<&str, &str> = query.split('&').filter_map(|p| p.split_once('=')).collect();
+    match (request.method, path) {
+        ("POST", "/scan") => scan(scanner, &query, request.body),
+        ("POST", "/txids") => txids(&scanner.notes, &query, request.body),
+        _ => Err(404),
+    }
+}
+
+fn txids(notes: &Notes, query: &HashMap<&str, &str>, body: &[u8]) -> std::result::Result<serde_json::Value, u16> {
+    let number = |name| query.get(name).ok_or(400u16)?.parse::<u32>().map_err(|_| 400u16);
+    let chain = CHAINS.iter().position(|c| query.get("chain") == Some(c)).ok_or(400u16)? as u8;
+    let (length, launch) = (number("length")?, number("launch")?);
+    if body.len() % 40 != 0 {
+        return Err(400);
+    }
+    let all = notes.txids.get(&chain).ok_or(404u16)?;
+    let length = length.min(all.rows.len() as u32);
+    let mut found = BTreeSet::new();
+    for record in body.chunks_exact(40) {
+        let word = |at: usize| u32::from_be_bytes(record[at..at + 4].try_into().unwrap());
+        let (tree, position) = (word(0), word(4));
+        found.extend(all.made(place(tree, position)));
+        found.extend(all.spent(tree, record[8..].try_into().unwrap()));
+    }
+    let found: Vec<u32> = found.into_iter().collect();
+    let rows = |indexes: &[u32]| notes.tx_rows.get(&indexes.iter().map(|&i| all.rows[i as usize]).collect::<Vec<_>>());
+    let last: Vec<u32> = length.checked_sub(1).into_iter().collect();
+    Ok(json!({
+        "length": length,
+        "launch": all.from_block(launch),
+        "last": rows(&last).pop(),
+        "rows": found.iter().zip(rows(&found)).map(|(index, row)| json!({ "index": index, "row": row })).collect::<Vec<_>>(),
+    }))
+}
+
+fn scan(scanner: &Scanner, query: &HashMap<&str, &str>, body: &[u8]) -> std::result::Result<serde_json::Value, u16> {
     let time = |name, default| query.get(name).map_or(Ok(default), |t| t.parse::<u32>().map_err(|_| 400u16));
     let times = time("from", 0)?..time("until", u32::MAX)?;
     // With no chain, all the real ones.
@@ -60,7 +104,6 @@ fn answer(scanner: &Scanner, request: &Request) -> std::result::Result<serde_jso
     }
     // The key, then the notes that the wallet has from earlier scans: 1 byte for the chain (its index in
     // `CHAINS`), 4 for the tree and 4 for the position, big endian. Their spends come back too.
-    let body = request.body;
     if body.len() < 32 || (body.len() - 32) % 9 != 0 {
         return Err(400);
     }
@@ -174,6 +217,8 @@ fn main() -> Result<()> {
             "tablesMs": start.elapsed().as_millis() - read,
             "tablesMiB": scanner.table_bytes() >> 20,
             "rowsMiB": (scanner.notes.rows.bytes() + scanner.notes.spend_rows.bytes() + scanner.notes.unshield_rows.bytes()) >> 20,
+            "txRowsMiB": scanner.notes.tx_rows.bytes() >> 20,
+            "transactions": scanner.notes.tx_rows.len(),
             "spends": scanner.notes.spends.len(),
             "unshields": scanner.notes.unshields.len(),
         })

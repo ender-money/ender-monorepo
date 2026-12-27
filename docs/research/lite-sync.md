@@ -36,7 +36,7 @@ Two Neoverse N1 cores (the core of Graviton2), the same queries to both, with th
 | | |
 |---|---|
 | Start (read, then tables) | 29 s |
-| Resident after the start | 1,131 MiB: 594 tables, 327 rows (deflated), the rest notes and indexes |
+| Resident after the start (with no TXID rows) | 1,131 MiB: 594 tables, 327 rows (deflated), the rest notes and indexes |
 | Peak | 1,293 MiB |
 | With `--teeth 3` | 297 MiB less, and scans about 30% slower |
 
@@ -76,11 +76,41 @@ Of the 16.6 s, the service took 5.4 s. The rest of the 54 s is the trees: 7.5 s 
 - **A leaf past a tree's end.** The copy has Ethereum's leaf 1/0 as 0/65536. RAILGUN's engine converts it, and the service did not at first: it would have missed the spend of that note.
 - **Rows for any key.** A random key opens some 60 to 110 rows on Sepolia, at points of small order. RAILGUN drops them all, but they are in each first answer.
 
-This test build has no proof of innocence (no node watches a fork), and no TXID tree. On a real network the engine would still download the TXID rows. The rows from the service also have no `railgunTxid`, which `quick-sync-r2.ts` links from the TXID rows today.
+This test build has no proof of innocence (no node watches a fork), and no TXID tree: the next section has them.
+
+## The TXID tree and the proofs of innocence (2026-12-27)
+
+The TXID tree now comes the same way (`liteTxids` in `lite-sync.ts`): the hash of each leaf, and the service's rows for the wallet's own transactions. RAILGUN's node (`ppoi.fdi.network`) accepted the root of each tree, for a new, empty wallet on each real network:
+
+| Network | Transactions | Files, with the notes' hashes | Time for the TXIDs |
+|---|---:|---:|---:|
+| Ethereum | 167,730 | 15.6 MiB | 20.4 s |
+| Arbitrum | 76,434 | 6.7 MiB | 9.9 s |
+| Polygon | 56,861 | 5.1 MiB | 9.4 s |
+| BNB Smart Chain | 29,037 | 3.5 MiB | 4.8 s |
+| Sepolia | 5,504 | 0.7 MiB | 1.9 s |
+
+Two networks ran at a time, but for Ethereum. The TXID hashes of all networks are 10.2 MiB. Sepolia's TXIDs stop at 4,178 transactions with the whole history (the break in RAILGUN's verification hashes, [quicksync-r2.md](quicksync-r2.md)); the hashes do not need that chain.
+
+Ethereum's first sync with the proofs of innocence, in the same setup as above (one run each; the service ran on the same machine for Lite Sync only):
+
+| | Whole history | Lite Sync |
+|---|---:|---:|
+| Download | 218.7 MiB | 15.6 MiB |
+| Time to the balance | 307 s | 18.5 s |
+| Time to the end (all roots, and the TXIDs) | 433 s | 78.0 s |
+| Stored | 2,244 MiB | 52 to 84 MiB |
+
+`bench/lite-spend.ts --poi` has the wallet's side, on the fork of Sepolia with the script as RAILGUN's node. A wallet paid and unshielded, and closed. A new device knew all of it from the service. When the node had validated the two transactions, the device made both proofs of innocence (RAILGUN's prover verifies each before it sends it), at a root that the node had. The data that goes into a proof was the same as from the whole history, also after wrong hashes and with no service.
+
+- **RAILGUN's wait for unshields.** Its own TXID sync, which takes over after refused hashes, stopped at the first unshield of another wallet: Lite Sync gives no event for it. It now goes on when the notes are read up to that block.
+- **The end of the copy.** RAILGUN's node can be some transactions ahead of the copy (9 to 11 on Ethereum in these tests). The engine read 20 MiB of the copy again for them; now it asks the Squid.
+- **The service's memory.** The TXID rows are 133 MiB of it (deflated). Resident after the start: 1,306 MiB; peak: 1,476 MiB; start: 32 s. The rows are public and could stay on the disk.
+- **What the service can still do.** It can leave a transaction out, and then its proof waits with no error. The hashes cannot show that.
 
 ## Not done
 
-- The TXID tree from its leaves' hashes, the wallet's own TXID rows and links from the service, and a spend with a real proof of innocence.
+- A real spend on a real network, with RAILGUN's own node taking its proof of innocence.
 - Nothing writes the hash files to R2: `scripts/hashes-export.mjs` makes them from a snapshot.
 
 - No attestation and no encryption to the client: plain HTTP on the loopback.
