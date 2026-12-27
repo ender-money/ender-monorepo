@@ -15,6 +15,7 @@
 import type { Database } from '@railgun-community/engine';
 
 import type { CpuPool, SealedNote } from './cpu-pool';
+import { LITE, withoutHashOnly } from './lite-sync';
 import { distrustCopy } from './quick-sync-r2';
 import { storeOf } from './sql-store';
 
@@ -29,7 +30,7 @@ export const useCpuPool = (p: CpuPool | null): void => {
   pool = p;
 };
 
-type Leaf = { hash: string; railgunTxid?: string };
+type Leaf = { hash: string; railgunTxid?: string; hashOnly?: true };
 type Lock = Promise<void> | undefined;
 type Tree = {
   db: Database;
@@ -134,7 +135,8 @@ async function writeTreeToDB(this: Tree & Linked, tree: number, nodes: string[][
     }
   }
   const data: { type: 'put'; key: string; value: Leaf }[] = [];
-  leaves.forEach((leaf, index) => leaf != null && data.push({ type: 'put', key: this.getDataDBPath(tree, index).join(':'), value: leaf }));
+  // Lite Sync's leaves are in the pages. Only the last one has a row: the engine reads its block.
+  leaves.forEach((leaf, index) => leaf != null && !(leaf.hashOnly && index < leaves.length - 1) && data.push({ type: 'put', key: this.getDataDBPath(tree, index).join(':'), value: leaf }));
   await Promise.all([
     this.db.batch([...pages.values()].map((p) => ({ type: 'put', key: this.getNodeHashDBPath(tree, p.base, p.page).join(':'), value: p.bytes })) as never, 'binary' as never),
     this.db.batch(data as never, 'json'),
@@ -227,6 +229,7 @@ type Later = {
   merklerootValidator(version: string, chain: object, tree: number, index: number, root: string): Promise<boolean>;
   getTreeLength(tree: number): Promise<number>;
   latestTree(): Promise<number>;
+  getData(tree: number, index: number): Promise<Leaf>;
   getDataRange(tree: number, start: number, end: number): Promise<Leaf[]>;
   insertLeaves(tree: number, start: number, leaves: Leaf[]): Promise<void>;
   /** The trees that are known to have a root, and the calculations that run. A clear removes both. */
@@ -311,6 +314,43 @@ export const mustReadAgain = async (engine: Scanner, tree: UtxoTree & { isScanni
   return true;
 };
 
+const hashOnly = async (t: Tree, tree: number, index: number): Promise<Leaf | null> => {
+  const { page, at } = pageOf(0, index);
+  const node = (await readPage(t, tree, 0, page)).subarray(at * 32, at * 32 + 32);
+  return node.some((b) => b !== 0) ? { hash: hexOf(node), hashOnly: true } : null;
+};
+type Reads = Tree & Pick<Later, 'getData' | 'getDataRange' | 'getTreeLength'>;
+
+/** A leaf with no row is one of Lite Sync's (`hashOnly` in `./lite-sync.ts`): its hash is in the pages. */
+const readHashOnly = (later: Reads): void => {
+  const rows = Object.getPrototypeOf(later) as Pick<Reads, 'getData'>;
+  later.getData = async function (this: Reads, tree, index) {
+    try {
+      return await rows.getData.call(this, tree, index);
+    } catch (err) {
+      const leaf = index < (await this.getTreeLength(tree)) ? await hashOnly(this, tree, index) : null;
+      if (!leaf) throw err;
+      return leaf;
+    }
+  };
+};
+const readHashOnlyRange = (later: Reads): void => {
+  const rows = Object.getPrototypeOf(later) as Pick<Reads, 'getDataRange'>;
+  later.getDataRange = async function (this: Reads, tree, start, end) {
+    const found = (await rows.getDataRange.call(this, tree, start, end)) as (Leaf & { utxoIndex: number })[];
+    const count = Math.min(end + 1, await this.getTreeLength(tree)) - start;
+    if (found.length >= count) return found;
+    const leaves = new Array<Leaf>(count);
+    for (const leaf of found) leaves[(leaf.utxoIndex % LEAVES) - start] = leaf;
+    for (let i = 0; i < count; i++) {
+      const leaf = leaves[i] ?? (await hashOnly(this, tree, start + i));
+      if (!leaf) throw new Error(`Tree ${tree} has no leaf ${start + i}.`);
+      leaves[i] = leaf;
+    }
+    return leaves;
+  };
+};
+
 /** For `UTXOMerkletree`, which the engine does not export: called from its file (`../build.mjs`). */
 export const patchUtxoTree = (Tree: { prototype: object }): void => {
   const fill: Fill = (...args) => (Tree as unknown as { fillHashWriteGroup: Fill }).fillHashWriteGroup(...args);
@@ -319,7 +359,7 @@ export const patchUtxoTree = (Tree: { prototype: object }): void => {
   if (!insert) throw new Error('RAILGUN Merkletree.insertLeaves is gone; update fast-trees.ts');
   later.insertLeaves = async function (tree, start, leaves) {
     if (this.rootsFirst || start !== 0 || !this.writeQueue[tree + 1]?.[0]) return insert.call(this, tree, start, leaves);
-    return this.writeTreeToDB(tree, [new Array<string>(leaves.length)], leaves);
+    return this.writeTreeToDB(tree, [Array.from(leaves, (l) => (l.hashOnly ? l.hash : undefined) as string)], leaves);
   };
   later.getNodeHash = async function (this: typeof later, tree, level, index) {
     if ((await this.isUnproven(tree)) && !(await prove(this, tree, fill))) {
@@ -328,6 +368,10 @@ export const patchUtxoTree = (Tree: { prototype: object }): void => {
     return getNodeHash.call(this, tree, level, index);
   };
   later.isUnproven = isUnproven;
+  if (LITE) {
+    readHashOnly(later);
+    readHashOnlyRange(later);
+  }
   later.proveTrees = proveTrees(fill);
 
   const proto = Tree.prototype as { addUnshieldEvents(u: Unshield[], replace?: boolean): Promise<void>; hasExistingUnshieldEvent(u: Unshield): Promise<boolean> };
@@ -356,7 +400,12 @@ type TxidData = { railgunTransaction: Transaction; currentMerkleProofForTree: { 
  * transaction that the wallet uses (a proof of innocence) is calculated here, before its use.
  */
 export const patchTxidTree = (Tree: { prototype: object }, withHash: (t: Transaction) => Transaction): void => {
-  const proto = Tree.prototype as { getRailgunTxidCurrentMerkletreeData(railgunTxid: string): Promise<TxidData> };
+  const proto = Tree.prototype as Reads & Pick<Later, 'writeQueue'> & {
+    getRailgunTxidCurrentMerkletreeData(railgunTxid: string): Promise<TxidData>;
+    clearLeavesAfterTxidIndex(index: number): Promise<void>;
+    clearDataForMerkletree(): Promise<void>;
+    savedPOILaunchSnapshot?: boolean;
+  };
   const get = proto.getRailgunTxidCurrentMerkletreeData;
   if (!get) throw new Error('RAILGUN TXIDMerkletree has changed; update fast-trees.ts');
   proto.getRailgunTxidCurrentMerkletreeData = async function (railgunTxid) {
@@ -367,6 +416,15 @@ export const patchTxidTree = (Tree: { prototype: object }, withHash: (t: Transac
       throw new Error(`The RAILGUN transaction ${railgunTxid} does not match its leaf in the TXID tree.`);
     }
     return data;
+  };
+  if (!LITE) return;
+  readHashOnly(proto);
+  // RAILGUN makes the shorter tree from its rows, and most leaves have none. The next sync reads the hashes again.
+  if (!proto.clearLeavesAfterTxidIndex) throw new Error('RAILGUN TXIDMerkletree has changed; update fast-trees.ts');
+  proto.clearLeavesAfterTxidIndex = async function (this: typeof proto) {
+    await this.clearDataForMerkletree();
+    this.savedPOILaunchSnapshot = false;
+    this.writeQueue = [];
   };
 };
 
@@ -457,8 +515,10 @@ export const installFastTrees = ({ Merkletree, AbstractWallet }: Engine): void =
     return rows.map((r) => JSON.parse(r) as unknown);
   };
 
-  const scan = wallet.scanLeaves as (version: string, leaves: object[], ...rest: unknown[]) => Promise<void>;
-  wallet.scanLeaves = async function (this: { getViewingKeyPair(): { privateKey: Uint8Array } }, version: string, leaves: object[], ...rest: unknown[]) {
-    return scan.call(this, version, (await ownLeaves(this.getViewingKeyPair().privateKey, leaves)) as object[], ...rest);
+  type Scan = (version: string, leaves: object[], tree: number, chain: { id: number }, start: number, ...rest: unknown[]) => Promise<void>;
+  const scan = wallet.scanLeaves as Scan;
+  wallet.scanLeaves = async function (this: { getViewingKeyPair(): { privateKey: Uint8Array } }, ...[version, leaves, tree, chain, start, ...rest]: Parameters<Scan>) {
+    const tries = withoutHashOnly(this, chain.id, tree, start, leaves);
+    return scan.call(this, version, (await ownLeaves(this.getViewingKeyPair().privateKey, tries)) as object[], tree, chain, start, ...rest);
   };
 };

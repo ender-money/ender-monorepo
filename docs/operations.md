@@ -158,6 +158,36 @@ Base has no Squid. Its copy comes from the logs of the RAILGUN contract, which t
 
 A RAILGUN wallet SDK update can change RAILGUN's queries. The Worker prints them from the installed SDK at each build (`gen-queries.mjs`), so deploy it again after an update. The engine build stops when a patched QuickSync line moves (`packages/engine/build.mjs`).
 
+## Lite Sync prototype (`apps/lite-sync`)
+
+A Rust service that finds a viewing key's notes and their spends in a QuickSync snapshot, and gives the copy's rows of them (the request and the answer: the top of `src/main.rs`). For local tests only: it listens on the loopback with plain HTTP, and it has no attestation. Never send it a real wallet's key. With all the networks it needs about 1.5 GiB and 32 s to start ([research/lite-sync.md](research/lite-sync.md)).
+
+It needs Cargo and a C linker. With Docker only, run this in `apps/lite-sync` (use `cargo test --release` for the tests):
+
+```bash
+docker run --rm -u $(id -u):$(id -g) -e CARGO_HOME=/w/target/cargo -v "$PWD":/w -w /w rust:1-slim cargo build --release
+```
+
+`bench/lite.ts` in `packages/engine` sends the same keys and queries to it and to the present JavaScript scanner, and fails when an answer differs. Its fixtures also check the spends against RAILGUN's own nullifiers, and that the rows come back as they were. The snapshot folder has each network's `head.json` as `<network>.json` and its files in `<network>/`. Without `--root`, it checks generated notes only.
+
+```bash
+taskset -c 0,1 bun bench/lite.ts --root <snapshot> --rust ../../apps/lite-sync/target/release/lite-sync
+```
+
+A scan takes `side=received` or `side=sent`. The first finds every note to the wallet, which is enough for its balance, and multiplies about 69% of the points; the second does the rest. For each query, the script checks that the two give the full scan's notes.
+
+`--teeth 3` halves the tables' memory for a scan that is about 30% slower. `--no-js` leaves the JavaScript out, which needs 4 minutes for all the networks.
+
+`bench/lite-spend.ts` checks the whole way in Chromium, with no real funds: RAILGUN's engine syncs from the commitments' hashes and the service, on an `anvil` fork of Sepolia at the last block of the QuickSync copy, and spends notes that only the service told it of. It compares each wallet with one that reads the whole history, and tries a wrong hash, no service, and a second wallet. About 2 minutes.
+
+```bash
+CHROME=<Chromium> ANVIL=<anvil> bun bench/lite-spend.ts --rust ../../apps/lite-sync/target/release/lite-sync
+```
+
+With `--poi` it checks the proofs of innocence on the same fork, with the script in place of RAILGUN's node: new wallets make their TXID tree from the hashes, and a new device makes the proofs of a payment and an unshield when the node has validated them. About 2 minutes.
+
+With `--sync eth --root <snapshot> --rpc <url>` it only measures the first sync of an empty new wallet on the real network and with RAILGUN's real node, with Lite Sync and without (8 minutes for the second; `--skip full` leaves it out). First run `node scripts/hashes-export.mjs <snapshot> eth`, which writes the hashes of both trees into the snapshot. `LITE_SYNC_URL` at build time turns Lite Sync on in the engine; the build refuses a URL that is not on this computer.
+
 ## RAILGUN's proving files in R2
 
 The folder `circuits/` of the bucket `ender-quicksync` has the vkey, zkey and wasm of RAILGUN's 93 circuits (about 1.05 GB), at the gateway's own paths, which have RAILGUN's IPFS hash. The wallet reads them at the first proof of each circuit (`packages/engine/src/circuits.ts`). No cron changes them.
