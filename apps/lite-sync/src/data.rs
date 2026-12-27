@@ -13,12 +13,20 @@ use std::{
 };
 
 use flate2::{Compression, read::DeflateDecoder, write::DeflateEncoder};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
-pub const CHAINS: [&str; 6] = ["eth", "arb", "bsc", "polygon", "base", "fixture"];
+/// The index is the chain's number in a request's records: only add at the end.
+pub const CHAINS: [&str; 7] = ["eth", "arb", "bsc", "polygon", "base", "fixture", "sepolia"];
 pub const FIXTURE: u8 = 5;
+
+/// What the snapshot has of one chain: everything up to block `cursor`, which is `trees[i]` leaves in tree `i`.
+#[derive(Serialize)]
+pub struct Copy {
+    pub cursor: u64,
+    pub trees: Vec<u32>,
+}
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
@@ -126,6 +134,8 @@ pub struct Notes {
     pub points: Vec<[u8; 32]>,
     /// Sorted.
     pub uses: Vec<Use>,
+    /// By chain. None for the fixtures.
+    pub copies: HashMap<u8, Copy>,
 }
 
 /// A point's role in a note. The receiver's key comes from the first point (`blindedSenderViewingKey`, or
@@ -201,6 +211,7 @@ struct Chunk<'a> {
 }
 #[derive(Deserialize)]
 struct Head {
+    cursor: u64,
     chunks: Vec<File>,
     tail: File,
 }
@@ -330,8 +341,9 @@ impl Part {
         };
         let end = self.bytes.len() as u32;
         let time = row.block_timestamp.parse()?;
-        self.notes
-            .push((Note { chain, kind, tree: row.tree_number, position: row.tree_position, time, start, end }, points));
+        // The copy can count on past a tree's end (Ethereum has a leaf at 0/65536, which is 1/0), as RAILGUN's engine expects.
+        let (tree, position) = (row.tree_number + (row.tree_position >> 16), row.tree_position & 0xffff);
+        self.notes.push((Note { chain, kind, tree, position, time, start, end }, points));
         Ok(())
     }
 }
@@ -353,13 +365,16 @@ fn read(root: &Path, chain: u8, file: &str, tail: bool) -> Result<Part> {
 }
 
 impl Notes {
-    pub fn load(root: Option<&Path>, fixtures: Option<&Path>, threads: usize) -> Result<Self> {
+    pub fn load(root: Option<&Path>, chains: &[u8], fixtures: Option<&Path>, threads: usize) -> Result<Self> {
         let mut files = Vec::new();
-        for (chain, name) in CHAINS.iter().enumerate().take(FIXTURE as usize) {
+        let mut copies = HashMap::new();
+        for &chain in chains {
             let Some(root) = root else { break };
+            let name = CHAINS[chain as usize];
             let head: Head = serde_json::from_slice(&fs::read(root.join(format!("{name}.json")))?)?;
-            files.extend(head.chunks.into_iter().map(|c| (root, chain as u8, c.file, false)));
-            files.push((root, chain as u8, head.tail.file, true));
+            files.extend(head.chunks.into_iter().map(|c| (root, chain, c.file, false)));
+            files.push((root, chain, head.tail.file, true));
+            copies.insert(chain, Copy { cursor: head.cursor, trees: Vec::new() });
         }
         let mut parts = in_parallel(threads, files.len(), |i| -> Result<Part> {
             let (root, chain, file, tail) = &files[i];
@@ -371,7 +386,7 @@ impl Notes {
             parts.push(Ok(part.close()));
         }
 
-        let mut all = Notes::default();
+        let mut all = Notes { copies, ..Notes::default() };
         let mut known = HashMap::new();
         for part in parts {
             let part = part?;
@@ -395,6 +410,20 @@ impl Notes {
                     all.uses.push((id, all.notes.len() as u32, sides));
                 }
                 all.notes.push(note);
+            }
+        }
+        // The wallet takes the leaves' hashes from elsewhere and trusts these lengths: no leaf may be missing.
+        for (&chain, copy) in &mut all.copies {
+            let mut at: Vec<_> = all.notes.iter().filter(|n| n.chain == chain).map(|n| (n.tree, n.position)).collect();
+            at.sort_unstable();
+            for (tree, position) in at {
+                if tree as usize == copy.trees.len() {
+                    copy.trees.push(0);
+                }
+                match copy.trees.last_mut() {
+                    Some(length) if *length == position => *length += 1,
+                    _ => return Err(format!("{}: a gap before {tree}/{position}", CHAINS[chain as usize]).into()),
+                }
             }
         }
         all.spends.sort_unstable_by_key(|s| (s.chain, s.tree, s.nullifier));

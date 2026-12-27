@@ -1,10 +1,12 @@
 //! The least of HTTP/1.1 that the prototype needs, so that a request's bytes stay in one buffer, which is zeroed
-//! after each request. One connection at a time; a body needs `Content-Length`. Answers go in one write, with
+//! after each request. A body needs `Content-Length`. Answers go in one write, with
 //! TCP_NODELAY: an answer in two segments would wait for the client's delayed ACK (40 ms on Linux).
 
 use std::{
     io::{self, Read, Write},
     net::{TcpListener, TcpStream},
+    sync::Mutex,
+    thread,
     time::Duration,
 };
 
@@ -19,22 +21,37 @@ pub struct Request<'a> {
 /// The most bytes of a request's head.
 const HEAD: usize = 8192;
 
-pub fn serve(listener: TcpListener, body_limit: usize, mut answer: impl FnMut(&Request) -> (u16, String)) {
-    // The request and the start of the next one, if the client sent it already.
-    let mut buffer = Zeroizing::new(vec![0u8; HEAD + body_limit]);
-    for stream in listener.incoming() {
-        let Ok(mut stream) = stream else { continue };
-        let _ = connection(&mut stream, &mut buffer, body_limit, &mut answer);
-        buffer.zeroize();
-        buffer.resize(HEAD + body_limit, 0);
-    }
+/// Each connection's thread holds one request buffer.
+const CONNECTIONS: usize = 16;
+
+/// A thread for each connection, so that an idle one holds back no other. `answer` runs one at a time: a scan uses
+/// every core that it may.
+pub fn serve(listener: TcpListener, body_limit: usize, answer: impl Fn(&Request) -> (u16, String) + Sync) {
+    let turn = Mutex::new(());
+    let answer = |request: &Request| {
+        let _turn = turn.lock().unwrap();
+        answer(request)
+    };
+    thread::scope(|scope| {
+        for _ in 0..CONNECTIONS {
+            scope.spawn(|| {
+                let mut buffer = Zeroizing::new(vec![0u8; HEAD + body_limit]);
+                loop {
+                    let Ok((mut stream, _)) = listener.accept() else { continue };
+                    let _ = connection(&mut stream, &mut buffer, body_limit, &answer);
+                    // The request and the start of the next one, if the client sent it already.
+                    buffer.as_mut_slice().zeroize();
+                }
+            });
+        }
+    });
 }
 
 fn connection(
     stream: &mut TcpStream,
     buffer: &mut [u8],
     body_limit: usize,
-    answer: &mut impl FnMut(&Request) -> (u16, String),
+    answer: &impl Fn(&Request) -> (u16, String),
 ) -> io::Result<()> {
     stream.set_nodelay(true)?;
     stream.set_read_timeout(Some(Duration::from_secs(30)))?;

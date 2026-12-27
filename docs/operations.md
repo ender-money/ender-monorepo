@@ -174,6 +174,14 @@ A scan takes `side=received` or `side=sent`. The first finds every note to the w
 
 `--teeth 3` halves the tables' memory for a scan that is about 30% slower. `--no-js` leaves the JavaScript out, which needs 4 minutes for all the networks.
 
+`bench/lite-spend.ts` checks the whole way in Chromium, with no real funds: RAILGUN's engine syncs from the commitments' hashes and the service, on an `anvil` fork of Sepolia at the last block of the QuickSync copy, and spends notes that only the service told it of. It compares each wallet with one that reads the whole history, and tries a wrong hash, no service, and a second wallet. About 2 minutes.
+
+```bash
+CHROME=<Chromium> ANVIL=<anvil> bun bench/lite-spend.ts --rust ../../apps/lite-sync/target/release/lite-sync
+```
+
+With `--sync eth --root <snapshot> --rpc <url>` it only measures the first sync of an empty new wallet on the real network, with Lite Sync and without (6 minutes for the second; `--skip full` leaves it out). First run `node scripts/hashes-export.mjs <snapshot> eth`, which writes the hashes into the snapshot. `LITE_SYNC_URL` at build time turns Lite Sync on in the engine; the build refuses a URL that is not on this computer.
+
 ## RAILGUN's proving files in R2
 
 The folder `circuits/` of the bucket `ender-quicksync` has the vkey, zkey and wasm of RAILGUN's 93 circuits (about 1.05 GB), at the gateway's own paths, which have RAILGUN's IPFS hash. The wallet reads them at the first proof of each circuit (`packages/engine/src/circuits.ts`). No cron changes them.

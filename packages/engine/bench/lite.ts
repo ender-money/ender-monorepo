@@ -23,7 +23,7 @@ const { root, rust } = options;
 const until = Date.parse(options.until) / 1000;
 assert(Number.isFinite(until));
 
-type Query = { chain?: string; from?: number; until?: number; side?: 'received' | 'sent' };
+type Query = { chain?: string; from?: number; until?: number; tree?: number; position?: number; side?: 'received' | 'sent' };
 type Result = { count: number; matches: string[]; points?: number };
 type Service = { name: string; url: string; loadMs: number; memory: () => Record<string, number>; stop: () => void };
 const queryOf = (q: Query) => new URLSearchParams(Object.entries(q).map(([k, v]) => [k, String(v)]));
@@ -144,7 +144,7 @@ async function lite(query: Query, key: Uint8Array, earlier: [number, number, num
 const FIXTURE = 5; // its index in the service's CHAINS
 const byId = (rows: object[]) => [...rows].sort((a, b) => String((a as { id: string }).id).localeCompare((b as { id: string }).id));
 async function spentChecks() {
-  const { rows: commitments, nullifiers, unshields, spentTx, keys, bob, alice } = fixtureData!;
+  const { rows: commitments, nullifiers, unshields, spentTx, keys, bob, alice, past } = fixtureData!;
   const at = (...positions: number[]) => positions.map(p => 'fixture/0/' + p);
   // Bob: his notes 0 and 1 are spent; the spend of note 2 is in another tree, so it is not his.
   const b = await lite({ chain: 'fixture' }, bob);
@@ -167,6 +167,13 @@ async function spentChecks() {
     const r = await lite({ chain: 'fixture', from: 2 }, key, [[FIXTURE, 3, position]]);
     assert.deepEqual(r.spent, { ['fixture/3/' + position]: tx });
   }
+  const p = await lite({ chain: 'fixture' }, past.key);
+  assert(p.received.includes('fixture/2/0') && !p.received.includes('fixture/1/65536'));
+  assert.deepEqual(p.spent, { 'fixture/2/0': past.tx });
+  // From a place in the trees on.
+  const rest = await lite({ chain: 'fixture', tree: 0, position: 3 }, bob);
+  assert.deepEqual(rest.matches, b.matches.filter(id => id.startsWith('fixture/2/') || Number(id.split('/')[2]) >= 3));
+  assert.equal((await post(services.find(s => s.name === 'rust')!, { tree: 1 }, bob)).status, 400);
   // A body that is no key and whole records.
   for (const length of [31, 33, 40, 42]) assert.equal((await post(services.find(s => s.name === 'rust')!, { chain: 'fixture' }, new Uint8Array(length))).status, 400);
   console.log(JSON.stringify({ spent: 'ok', keys: keys.length }));
@@ -198,8 +205,8 @@ try {
   await test('bob', { chain: 'fixture' }, bob, {
     all: matches => {
       has(at(0, 1, 2, 3, 4))(matches);
-      // Of the rest, all open but the odd encodings that are no point.
-      assert(matches.length >= rows.length - 12, `${matches.length} of ${rows.length}`);
+      // Of the rest, all open but the odd encodings that are no point, and the note past the tree's end.
+      assert(matches.length >= rows.length - 13, `${matches.length} of ${rows.length}`);
     },
     received: has(at(0, 1, 2, 3, 4)),
     sent: lacks(at(0, 1, 2, 3, 4)),

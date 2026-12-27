@@ -85,14 +85,17 @@ impl Scanner {
         self.comb.as_ref().map_or(0, |c| size_of_val(&c.tables[..]))
     }
 
+    /// `from`: the first (tree, position).
     pub fn scan(
         &self,
         viewing_key: &[u8; 32],
         chains: impl Fn(u8) -> bool + Sync,
         times: Range<u32>,
+        from: (u32, u32),
         side: Side,
     ) -> Found {
-        let wanted = |note: &Note| chains(note.chain) && times.contains(&note.time);
+        let wanted =
+            |note: &Note| chains(note.chain) && times.contains(&note.time) && (note.tree, note.position) >= from;
         let mut found: Vec<(u32, bool)> = Vec::new();
         let mut count = 0;
         for (i, note) in self.notes.notes.iter().enumerate().filter(|(_, note)| wanted(note)) {

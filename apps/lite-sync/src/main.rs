@@ -1,9 +1,10 @@
 //! Lite Sync prototype: finds a viewing key's notes in a QuickSync snapshot.
 //!
-//! `lite-sync [--root <snapshot>] [--fixtures <chunk.json>] [--threads 2] [--teeth 4]`
+//! `lite-sync [--root <snapshot>] [--chains eth,arb,bsc,polygon,base] [--fixtures <chunk.json>] [--threads 2] [--teeth 4]`
 //! `POST /scan?chain=eth&from=<unix>&until=<unix>&side=received` with the 32 key bytes as the body, and the
 //! wallet's notes from earlier scans after them (see `answer`). `side` is `received` or `sent` (see `scan::Side`);
-//! without it, both.
+//! without it, both. With a chain, `tree` and `position` give the first commitment to try, and the answer's `copy`
+//! says what the service has of the chain: its last block and each tree's length.
 //!
 //! The answer has the notes that the key opens (`matches`, as `chain/tree/position`), those that it received, the
 //! spends of these and of the earlier notes (`spent`: note to transaction hash), and the copy's rows of all of
@@ -52,6 +53,11 @@ fn answer(scanner: &Scanner, request: &Request) -> std::result::Result<serde_jso
         Some("sent") => Side::Sent,
         Some(_) => return Err(400),
     };
+    let from = (time("tree", 0)?, time("position", 0)?);
+    // A place in a tree means nothing in all the chains.
+    if chain.is_none() && from != (0, 0) {
+        return Err(400);
+    }
     // The key, then the notes that the wallet has from earlier scans: 1 byte for the chain (its index in
     // `CHAINS`), 4 for the tree and 4 for the position, big endian. Their spends come back too.
     let body = request.body;
@@ -70,7 +76,7 @@ fn answer(scanner: &Scanner, request: &Request) -> std::result::Result<serde_jso
     }
 
     let start = Instant::now();
-    let found = scanner.scan(key, |c| chain.map_or(c != FIXTURE, |chain| c == chain), times, side);
+    let found = scanner.scan(key, |c| chain.map_or(c != FIXTURE, |chain| c == chain), times, from, side);
     let notes = &scanner.notes;
     let id = |chain: u8, tree: u32, position: u32| format!("{}/{tree}/{position}", CHAINS[chain as usize]);
 
@@ -100,6 +106,7 @@ fn answer(scanner: &Scanner, request: &Request) -> std::result::Result<serde_jso
     };
     let commitments: Vec<u32> = found.notes.iter().map(|(i, _)| *i).collect();
     Ok(json!({
+        "copy": chain.and_then(|chain| notes.copies.get(&chain)),
         "count": found.count,
         "points": found.points,
         "matches": ids(None),
@@ -133,18 +140,24 @@ fn main() -> Result<()> {
         args.chunks(2).filter_map(|p| Some((p[0].as_str(), p.get(1)?.as_str()))).collect();
     let mut number = |name, default| options.remove(name).map_or(Ok(default), str::parse::<usize>);
     let (threads, teeth) = (number("--threads", 2)?, number("--teeth", 4)?);
+    let chains = options.remove("--chains").unwrap_or("eth,arb,bsc,polygon,base");
+    let chains = chains
+        .split(',')
+        .map(|name| CHAINS.iter().position(|c| *c == name && *c != "fixture").map(|i| i as u8))
+        .collect::<Option<Vec<_>>>()
+        .ok_or("--chains: unknown chain")?;
     let (root, fixtures) =
         (options.remove("--root").map(PathBuf::from), options.remove("--fixtures").map(PathBuf::from));
     if !options.is_empty() || args.len() % 2 != 0 || threads == 0 || teeth == 1 || teeth > 5 {
         return Err(
-            "usage: lite-sync [--root <snapshot>] [--fixtures <chunk.json>] [--threads 2] [--teeth 0|2..5]".into()
+            "usage: lite-sync [--root <snapshot>] [--chains <names>] [--fixtures <chunk.json>] [--threads 2] [--teeth 0|2..5]".into()
         );
     }
 
     // The hashers before the first request.
     drop(NullifyingKey::new(&[0; 32]));
     let start = Instant::now();
-    let notes = Notes::load(root.as_deref(), fixtures.as_deref(), threads)?;
+    let notes = Notes::load(root.as_deref(), &chains, fixtures.as_deref(), threads)?;
     let read = start.elapsed().as_millis();
     // The files' text is gone: its memory goes back before the tables take theirs, and the tables' scratch after.
     trim();

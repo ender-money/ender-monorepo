@@ -29,6 +29,8 @@ function sealed(row: Row): SealedNote | null {
   };
 }
 
+/** The copy can count on past a tree's end: Ethereum's 0/65536 is 1/0. */
+const idOf = (chain: string, r: Row) => [chain, r.treeNumber + (r.treePosition >> 16), r.treePosition & 0xffff].join('/');
 type Entry = { id: string; time: number; note: SealedNote };
 /** The snapshot drops leading zeros in old rows. RAILGUN's QuickSync formatters put them back. */
 const padded = ([ivTag, data]: [string, string]): [string, string] => [hex(ivTag).padStart(64, '0'), hex(data).padStart(32, '0')];
@@ -38,11 +40,11 @@ async function load(root: string | undefined, lane: number, fixtures: Row[]) {
   await initCurve25519Promise;
   let total = 0;
   const entries = fixtures.filter(r => !r.encryptedRandom && r.treePosition % 2 === lane).map(r => ({
-    id: 'fixture/0/' + r.treePosition, time: 1, note: sealed(r),
+    id: idOf('fixture', r), time: 1, note: sealed(r),
   }));
   pages.push({ chain: 'fixture', first: 1, last: 1, json: JSON.stringify(entries) });
   for (const r of fixtures) if (r.treePosition % 2 === lane && r.encryptedRandom) {
-    generated.push({ chain: 'fixture', time: 1, id: 'fixture/0/' + r.treePosition, data: padded(r.encryptedRandom) });
+    generated.push({ chain: 'fixture', time: 1, id: idOf('fixture', r), data: padded(r.encryptedRandom) });
   }
   if (!root) return 0;
   for (const chain of ['eth', 'arb', 'bsc', 'polygon', 'base']) {
@@ -62,7 +64,7 @@ async function load(root: string | undefined, lane: number, fixtures: Row[]) {
         if (Number(r.treePosition) % 2 !== lane) continue;
         total++;
         const note = sealed(r);
-        const id = [chain, r.treeNumber, r.treePosition].join('/');
+        const id = idOf(chain, r);
         const time = Number(r.blockTimestamp);
         if (note) entries.push({ id, time, note });
         else generated.push({ chain, id, time, data: padded(r.encryptedRandom) });

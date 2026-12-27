@@ -57,10 +57,34 @@ RAILGUN's engine on the device has the whole history today. With Lite Sync it ha
    - The device downloads the commitments' hashes only (20.7 MiB for all networks, against 448.7 MB today) and makes the trees with RAILGUN's code, as now. No change in how RAILGUN spends, but the device still makes every tree.
 2. **Proof of innocence.** A spend's proof before the transaction (`generatePreTransactionPOI`) asks the POI node for the list proofs of the inputs' blinded commitments (`poseidon(hash, npk, global position)`, all from the note) and makes a stand-in TXID proof: it needs no TXID tree. The device does need the TXID tree for the proofs after a transaction (`generatePOIsAllSentCommitmentsAndUnshieldEvents`, which reads `getRailgunTxidCurrentMerkletreeData`) and for the "TXID tree behind the POI node" pause (`txidStatus`). The copy's `transactions` rows are 122 MiB deflated (329,210 rows); the tree needs only each one's leaf hash (about 10 MiB), and the full rows only for the wallet's own transactions, which the service can give.
 
+## The engine with Lite Sync (2026-12-27)
+
+The second option of the Merkle paths, tested: `packages/engine/src/lite-sync.ts` gives RAILGUN's engine the wallet's rows from the service and a hash alone for each other commitment. `packages/engine/bench/lite-spend.ts` runs the engine in Chromium on a fork of Sepolia. New wallets that knew their notes from the service alone paid privately and unshielded, and the contract took the proofs. Their notes and history were the same as from the whole history. A device that was closed got a new note and a spend with 96 bytes of hashes, in 0.4 s.
+
+The first sync of a new, empty wallet on Ethereum (one Chromium on 4 Neoverse N1 cores, with the service on the same machine; files from the same machine too, so no download time):
+
+| | Whole history | Lite Sync |
+|---|---:|---:|
+| Download | 218.3 MiB | 10.4 MiB |
+| Time to the balance | 297 s | 16.6 s |
+| Time to the end (the finished trees' roots) | 359 s | 54.0 s |
+| Stored | 1,413 MiB | 52 MiB |
+
+Of the 16.6 s, the service took 5.4 s. The rest of the 54 s is the trees: 7.5 s of Poseidon for each finished one. A phone was not measured.
+
+- **What both have.** The service and the hash files can be at different blocks. The wallet takes the older one's, and the rest from the RPC: a hash after the service's last leaf would hide a note. So the service's answer has its last block and each tree's length (`copy`).
+- **A leaf past a tree's end.** The copy has Ethereum's leaf 1/0 as 0/65536. RAILGUN's engine converts it, and the service did not at first: it would have missed the spend of that note.
+- **Rows for any key.** A random key opens some 60 to 110 rows on Sepolia, at points of small order. RAILGUN drops them all, but they are in each first answer.
+
+This test build has no proof of innocence (no node watches a fork), and no TXID tree. On a real network the engine would still download the TXID rows. The rows from the service also have no `railgunTxid`, which `quick-sync-r2.ts` links from the TXID rows today.
+
 ## Not done
+
+- The TXID tree from its leaves' hashes, the wallet's own TXID rows and links from the service, and a spend with a real proof of innocence.
+- Nothing writes the hash files to R2: `scripts/hashes-export.mjs` makes them from a snapshot.
 
 - No attestation and no encryption to the client: plain HTTP on the loopback.
 - The snapshot is fixed: no new blocks.
-- One request at a time: a full scan (10 s) holds back a day's scan (29 ms).
+- One scan at a time: a full scan (10 s) holds back a day's scan (29 ms).
 - No check of `comb.rs` and `pair.rs` by someone else. The tests compare them with curve25519-dalek and fiat-crypto.
 - Not run on AWS: no CPU-credit or Graviton numbers.

@@ -114,5 +114,10 @@ export async function fixtures(chainPoints: string[] = []) {
   do zero = ciphertextToEncryptedRandomData(AES.encryptGCM([hex(bytes(16))], bob)) as [string, string]; while (!zero[1].startsWith('0x00'));
   rows.push({ commitmentType: 'LegacyGeneratedCommitment', encryptedRandom: [zero[0], '0x' + zero[1].slice(4)] });
   rows.push(...await atPoints([...ODD_POINTS, ...chainPoints], bob));
-  return { alice, bob, ...spends(alice, bob), rows: rows.map((row, treePosition) => ({ ...row, treePosition, treeNumber: 0, blockTimestamp: '1' })) };
+  const spent = spends(alice, bob);
+  // A note that the copy counts past the end of tree 1: it is the first of tree 2, and its spend is there.
+  const past = { key: bytes(), tx: prefixed(hex(bytes())) };
+  spent.nullifiers.push(nullifierRow(nullifierOf(past.key, 0), 2, past.tx));
+  const last = { commitmentType: 'LegacyGeneratedCommitment', encryptedRandom: ciphertextToEncryptedRandomData(AES.encryptGCM([hex(bytes(16))], past.key)), treePosition: 65536, treeNumber: 1, blockTimestamp: '1' };
+  return { alice, bob, past, ...spent, rows: [...rows.map((row, treePosition) => ({ ...row, treePosition, treeNumber: 0, blockTimestamp: '1' })), last] };
 }

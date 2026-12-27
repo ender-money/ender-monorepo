@@ -68,6 +68,7 @@ export default () => __init(__bytes());
 //   work again (`src/fast-trees.ts`).
 const trees = JSON.stringify(join(here, 'src', 'fast-trees.ts'));
 const r2 = JSON.stringify(join(here, 'src', 'quick-sync-r2.ts'));
+const lite = JSON.stringify(join(here, 'src', 'lite-sync.ts'));
 const circuits = JSON.stringify(join(here, 'src', 'circuits.ts'));
 const PATCHES = [
   [/quick-sync[\\/]graph-query\.js$/, ", 20000, new Error('Timeout querying Graph", ", 300000, new Error('Timeout querying Graph"],
@@ -99,6 +100,11 @@ const PATCHES = [
       [
         'const railgunTransactionWithTxid = (0, railgun_txid_1.createRailgunTransactionWithHash)(railgunTransaction);\n            if (railgunTransactionWithTxid.version !== formatted_types_1.RailgunTransactionVersion.V2)',
         'const railgunTransactionWithTxid = railgunTransaction.railgunTxid && railgunTransaction.hash ? railgunTransaction : (0, railgun_txid_1.createRailgunTransactionWithHash)(railgunTransaction);\n            if (railgunTransactionWithTxid.version !== formatted_types_1.RailgunTransactionVersion.V2)',
+      ],
+      // With Lite Sync, only the wallet's own rows and the other commitments' hashes (`src/lite-sync.ts`).
+      [
+        'await this.quickSyncEvents(txidVersion, chain, startScanningBlockQuickSync);',
+        `await require(${lite}).liteEvents(this, utxoMerkletree, txidVersion, chain, () => this.quickSyncEvents(txidVersion, chain, startScanningBlockQuickSync));`,
       ],
       // The scan over the RPC starts after the copy's last block (`src/quick-sync-r2.ts`).
       [
@@ -183,6 +189,13 @@ const shimPlugin = () => {
   };
 };
 
+/** Lite Sync's service gets the wallet's viewing key, and it has no attestation yet: this computer only. */
+const liteSyncUrl = () => {
+  const url = process.env.LITE_SYNC_URL ?? '';
+  if (url && !['127.0.0.1', 'localhost'].includes(new URL(url).hostname)) throw new Error('LITE_SYNC_URL must be on this computer: the service gets viewing keys, and it is a prototype.');
+  return url;
+};
+
 /** The Nox harness's sandbox script (`@anon-rpc/browser-harness/iframe-boot.js`), for a host whose policy refuses inline scripts: it serves it as a page of its own. */
 export const noxFrameScript = () => join(pkg('@anon-rpc/browser-harness'), 'dist', 'iframe-boot.js');
 
@@ -240,6 +253,8 @@ export const engineBuildOptions = ({ dev = false, noxInline = true, wakuInline =
     'process.env.ENDER_FORK': JSON.stringify(process.env.ENDER_FORK === '1' ? '1' : ''),
     // The host of the QuickSync copy: another one only for a test of new files.
     'process.env.QUICKSYNC_URL': JSON.stringify(process.env.QUICKSYNC_URL ?? ''),
+    // The Lite Sync prototype, for local tests: no other build has it (`src/lite-sync.ts`).
+    'process.env.LITE_SYNC_URL': JSON.stringify(liteSyncUrl()),
     // Nox's worker, packaged: its keccak must equal the specifier's `workerHash()` (`src/nox.ts`).
     __NOX_BUNDLE__: noxInline ? JSON.stringify(readFileSync(noxBundlePath(), 'utf8')) : 'null',
     // RAILGUN's broadcaster client in the bundle (about 2 MB), or sent after the load (`src/waku.ts`).

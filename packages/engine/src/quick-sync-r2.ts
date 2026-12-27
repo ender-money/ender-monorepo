@@ -30,6 +30,15 @@ const EVENT_KINDS: (keyof typeof QUERIES)[] = ['commitments', 'nullifiers', 'uns
 
 const base = (chain: { type: number; id: number }) => (chain.type === 0 ? BASES[chain.id] : undefined);
 
+/** A chain's folder of the copy, for Lite Sync (`./lite-sync.ts`). */
+export const copyOf = base;
+/** Rows that `./lite-sync.ts` has already, by chain ID: RAILGUN's QuickSync formats them in place of the copy's. */
+const given = new Map<number, Partial<Record<Kind, Row[]>>>();
+export const giveRows = (chainId: number, rows: Partial<Record<Kind, Row[]>> | undefined): void => {
+  if (rows) given.set(chainId, rows);
+  else given.delete(chainId);
+};
+
 /** The contract refused a tree that the copy's notes make: until the next start, RAILGUN's own source gives everything. */
 export const distrustCopy = (chainId: number): void => {
   delete BASES[chainId];
@@ -39,6 +48,8 @@ export const distrustCopy = (chainId: number): void => {
 
 /** The last block of a QuickSync whose events all came from the copy, by chain ID, until `keepCopyEnd` takes it. */
 const copyEnds = new Map<number, number>();
+
+export const setCopyEnd = (chainId: number, block: number): void => void copyEnds.set(chainId, block);
 
 type Engine = {
   getLastSyncedBlock(version: string, chain: object): Promise<number | undefined>;
@@ -50,12 +61,13 @@ type Tree = { getFirstInvalidMerklerootTree(): number | undefined; hasPendingWri
  * At the end of the engine's QuickSync, with its events written: the scan over the RPC starts after the
  * copy. RAILGUN starts it at the last private transaction, which can be hours old: more requests, and
  * on BNB Smart Chain older logs than a free RPC keeps. The engine's own rule holds: no block is saved
- * while a tree is invalid or a note is not written. Not on a fork: the copy soon passes the fork's block.
+ * while a tree is invalid or a note is not written. Not on a fork: the copy soon passes the fork's block (Lite Sync's
+ * test has a copy of its own, which does not).
  */
 export const keepCopyEnd = async (engine: Engine, tree: Tree, version: string, chain: { id: number }): Promise<void> => {
   const end = copyEnds.get(chain.id);
   copyEnds.delete(chain.id);
-  if (end === undefined || process.env.ENDER_FORK === '1' || tree.getFirstInvalidMerklerootTree() != null || tree.hasPendingWrites()) return;
+  if (end === undefined || (process.env.ENDER_FORK === '1' && !process.env.LITE_SYNC_URL) || tree.getFirstInvalidMerklerootTree() != null || tree.hasPendingWrites()) return;
   if (end > ((await engine.getLastSyncedBlock(version, chain)) ?? 0)) await engine.setLastSyncedBlock(version, chain, end);
 };
 
@@ -68,7 +80,7 @@ const MAX_FAILED = 3;
 const PARALLEL = 6;
 
 /** A whole file, stopped only when no byte comes for `IDLE_MS`. */
-export const getOnce = async (url: string): Promise<Blob> => {
+export const getOnce = async (url: string, headers?: Record<string, string>): Promise<Blob> => {
   const stop = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   // Not only the abort: the race ends the wait even when the stalled read does not see the abort.
@@ -83,7 +95,7 @@ export const getOnce = async (url: string): Promise<Blob> => {
   };
   alive();
   try {
-    const res = await Promise.race([fetch(url, { signal: stop.signal }), stall]);
+    const res = await Promise.race([fetch(url, { signal: stop.signal, headers }), stall]);
     if (!res.ok || !res.body) throw new Error(`HTTP ${res.status} for ${url}`);
     const reader = res.body.getReader();
     const parts: BlobPart[] = [];
@@ -260,6 +272,11 @@ const keepTxids = (chainId: number, fromBlock: number, rows: Row[]): void => {
 export const r2EventsSdk = async (chain: { type: number; id: number }, startingBlock: number, squid: () => Sdk): Promise<Sdk> => {
   const root = base(chain);
   copyEnds.delete(chain.id);
+  const rows = given.get(chain.id);
+  if (rows) {
+    // By block as below: a page of exactly PAGE rows is asked for again from its last block.
+    return Object.fromEntries(EVENT_KINDS.map((k) => [QUERIES[k], async (vars) => ({ [k]: (rows[k] ?? []).filter((r) => Number(r.blockNumber) >= Number(vars.blockNumber)) })]));
+  }
   if (!root) return squid();
   try {
     const started = Date.now();
@@ -333,6 +350,8 @@ export const copyCursors = async (networks: { name: string; chain: { type: numbe
  */
 export const r2BaseEvents = async (startingBlock: number, indexer: () => Promise<Record<string, Row[]>>): Promise<Record<string, Row[]>> => {
   copyEnds.delete(8453);
+  const lite = given.get(8453);
+  if (lite) return lite as Record<string, Row[]>;
   if (!BASES[8453]) return indexer();
   try {
     const started = Date.now();
