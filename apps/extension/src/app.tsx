@@ -32,8 +32,9 @@ import { TokenSheet } from './screens/TokenSheet';
 import { Transfer } from './screens/Transfer';
 import { Unlock } from './screens/Unlock';
 import { usePagePalette } from './theme';
-import { Button, HiddenProvider, Icon, Notice, Sheet, Sigil, ToastProvider, useSlide, wide } from './ui';
+import { Amount, Button, HiddenProvider, Icon, Notice, Sheet, Sigil, ToastProvider, useSlide, wide } from './ui';
 import { useWallet } from './wallet';
+import { worthText } from './wallet/holdings';
 
 const screenOf = (route: Route) => {
   switch (route.name) {
@@ -84,6 +85,19 @@ const layer = (route: Route): Layer => ({ id: layers++, route });
 /** Where the choice to hide the balances stays: it is the same when the panel opens again. */
 const HIDDEN_KEY = 'ender.hidden';
 
+/** How far home scrolls until its total is behind the bar. */
+const PAST = 64;
+
+/** Home's total, in the bar in place of the wallet's name. A reader has it on the page already. */
+const BarTotal = () => {
+  const { holdings, tokens } = useStore(useWallet().portfolio);
+  return (
+    <span className="bar-total" aria-hidden="true">
+      <Amount>{worthText(holdings, tokens) ?? '—'}</Amount>
+    </span>
+  );
+};
+
 /**
  * The open wallet: the three views of the dock, and a stack of screens above them. A lock unmounts
  * it, so each unlock starts at home.
@@ -102,6 +116,8 @@ const Wallet = ({ privateAddress, palette, first }: { privateAddress: string; pa
   const [search, setSearch] = useState(false);
   // The content is below the bar: the bar gets a ground.
   const [scrolled, setScrolled] = useState(false);
+  // Home's total is behind the bar: the bar shows it.
+  const [past, setPast] = useState(false);
   const scroller = useRef<HTMLElement>(null);
   // What the views show, and the search can change: home's list and its network (none: all of them),
   // the token whose sheet is open and the group below it, and the sheet of the public addresses.
@@ -222,13 +238,17 @@ const Wallet = ({ privateAddress, palette, first }: { privateAddress: string; pa
             </div>
           ))
           .reverse()}
-        <div className={`layer base${scrolled ? ' scrolled' : ''}${search ? ' search-open' : ''}${hidden ? ' is-hidden' : ''}`} hidden={!based} data-motion={motion} data-view={view}>
-          <main ref={scroller} className="scroll" onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 6)} inert={search}>
+        <div className={`layer base${scrolled ? ' scrolled' : ''}${past ? ' past' : ''}${search ? ' search-open' : ''}${hidden ? ' is-hidden' : ''}`} hidden={!based} data-motion={motion} data-view={view}>
+          <main ref={scroller} className="scroll" onScroll={(e) => {
+            setScrolled(e.currentTarget.scrollTop > 6);
+            setPast(e.currentTarget.scrollTop > PAST);
+          }} inert={search}>
             <header className="bar bar-top">
               <span className="wname">
                 <Sigil seed={privateAddress} palette={palette} size={30} />
                 <span>{name ?? NO_NAME}</span>
               </span>
+              {view === 'home' && <BarTotal />}
               <span className="grow" />
               <NotificationsButton onOpen={() => setNotes(true)} />
               <LockButton onLock={lock} />

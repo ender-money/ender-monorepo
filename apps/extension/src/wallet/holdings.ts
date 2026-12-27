@@ -146,5 +146,20 @@ export const worthText = (holdings: Holding[], tokens: TokenInfo[], where: Where
 export const unpriced = (holdings: Holding[], tokens: TokenInfo[], where: Where = {}): number =>
   new Set(holdingsOf(holdings, tokens, where).map((h) => tokenAt(tokens, h.network, h.token)).filter((t) => t.price === null).map(assetKey)).size;
 
+/**
+ * How much of some holdings is private, in whole percent: 0 and 100 are for none and all of it only.
+ * One asset goes by its amount. More than one go by value, where a token with no price does not count,
+ * as in a total; but a group that has one gets no number (null).
+ */
+export const privatePart = (holdings: Holding[], tokens: TokenInfo[], where: Where = {}): number | null => {
+  const some = holdingsOf(holdings, tokens, where).filter((h) => Number(h.amount) > 0);
+  const inside = some.filter((h) => h.owner === PRIVATE);
+  if (inside.length === 0 || inside.length === some.length) return inside.length === 0 ? 0 : 100;
+  if (where.group && unpriced(some, tokens) > 0) return null;
+  const sum = (list: Holding[]): number => (where.asset ? list.reduce((all, h) => all + Number(h.amount), 0) : worthOf(list, tokens));
+  const all = sum(some);
+  return all > 0 ? Math.min(99, Math.max(1, Math.round((sum(inside) / all) * 100))) : null;
+};
+
 /** What a total says of the tokens that it does not count. Null: it counts each one. */
 export const notCounted = (count: number): string | null => (count === 0 ? null : `Not in the total: ${count} ${count === 1 ? 'token' : 'tokens'} with no price.`);

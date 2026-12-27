@@ -6,7 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useMemo, useR
 import { createPortal } from 'react-dom';
 import qrcode from 'qrcode-generator';
 import type { ButtonHTMLAttributes, CSSProperties, HTMLAttributes, InputHTMLAttributes, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
-import { BLINK, EYE_16, EYE_32, avatarSvg, blinkClosure, exactParts, eyeRuns, icons, landscapeSvg, motion, rounded, usd } from '@ender/design';
+import { BLINK, EYE_16, EYE_32, avatarSvg, blinkClosure, exactParts, eyeRuns, icons, landscapeSvg, motion, rounded, usd, walletPalettes, addressPalette } from '@ender/design';
 import type { ChainFacts, IconName, IconShape, Round, WalletPalette } from '@ender/design';
 import { useSheetStep } from '../back';
 import { paletteStyle } from '../theme';
@@ -268,9 +268,19 @@ export const useLandscape = (address: string, layout: Parameters<typeof landscap
       const art = landscapeSvg(address, theme, layout, palette, still ? 'still' : 'cycle');
       return 'url("data:image/svg+xml,' + encodeURIComponent(art) + '")';
     };
-    return { '--landscape-day': image('light'), '--landscape-night': image('dark') } as CSSProperties;
+    // The colour of the picture's ground, for a page that goes on below it.
+    const [day, night] = walletPalettes[palette ?? addressPalette(address)];
+    return { '--landscape-day': image('light'), '--landscape-night': image('dark'), '--ground-day': day[5], '--ground-night': night[5] } as CSSProperties;
   }, [address, layout, palette, still]);
 };
+
+/** A part of a whole, as a ring: `part` in percent. The words beside it say the same. */
+export const Ring = ({ part, size }: { part: number; size: number }) => (
+  <svg className="ring-part" width={size} height={size} viewBox="0 0 20 20" aria-hidden="true">
+    <circle cx="10" cy="10" r="7.6" />
+    {part > 0 && <circle cx="10" cy="10" r="7.6" pathLength="100" strokeDasharray={`${part} 100`} transform="rotate(-90 10 10)" />}
+  </svg>
+);
 
 /** A round holder for an icon, where a row has no sigil. */
 export const Disc = ({ icon, size = 40 }: { icon: IconName; size?: number }) => (

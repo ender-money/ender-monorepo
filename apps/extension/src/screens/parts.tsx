@@ -6,11 +6,11 @@ import type { ChainFacts, IconName } from '@ender/design';
 import { useStore } from '@ender/react';
 
 import { useNav } from '../nav';
-import { Button, Disclosure, Help, Icon, IconButton, Notice, Num, Sigil, useFail } from '../ui';
+import { Button, Disclosure, Help, Icon, IconButton, Notice, Num, Ring, Sigil, useFail } from '../ui';
 import { useWallet } from '../wallet';
 import type { Holding, Place, Scan, Site, TokenInfo, Transfer, TransferState } from '../wallet';
 import type { PublicAddress } from '../wallet/addresses';
-import { amountOf, tokenAt } from '../wallet/holdings';
+import { amountOf, privatePart, tokenAt } from '../wallet/holdings';
 import type { Where } from '../wallet/holdings';
 import { nftImageSrc, sentTitle } from '../wallet/nfts';
 
@@ -76,14 +76,13 @@ type Of = { holdings: Holding[]; tokens: TokenInfo[]; where: Where & ({ asset: s
 /** An amount of a row of a sheet: what the user has, rounded down, with the mark. The headline has all the digits. */
 export const Part = ({ count }: { count: string }) => <Num value={count} round="down" />;
 
-/** In a list: where the wallet has it, in one word. */
+/** In a list: where the wallet has it. For both, how much of it is private. */
 export const HoldingKind = ({ holdings, tokens, where }: Of) => {
-  const has = (side: 'private' | 'public'): boolean => amountOf(holdings, tokens, { ...where, side }) !== '0';
-  const inside = has('private');
+  const part = privatePart(holdings, tokens, where);
   return (
     <span className="holding-kind">
-      <Icon name={inside ? 'shield' : 'globe'} size={12} />
-      {inside ? (has('public') ? 'Mixed' : 'Private') : 'Public'}
+      {part === 0 || part === 100 || part === null ? <Icon name={part === 0 ? 'globe' : 'shield'} size={12} /> : <Ring part={part} size={13} />}
+      {part === 0 ? 'Public' : part === 100 ? 'Private' : part === null ? 'Mixed' : `${part}% private`}
     </span>
   );
 };

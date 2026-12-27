@@ -153,6 +153,13 @@ try {
     const automaticColour = await primaryColour('.acts');
     const canvas = () => page.$eval('.layer:not([hidden])', (el) => getComputedStyle(el).backgroundColor);
     const homeCanvas = await canvas();
+    // The page of a palette is nearly black in the dark theme: its colour is a hint, never a tint that competes with the artwork.
+    const nearBlack = () => page.$eval('.layer:not([hidden])', (el) => {
+      const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      ctx.fillStyle = getComputedStyle(el).backgroundColor;
+      ctx.fillRect(0, 0, 1, 1);
+      return Math.max(...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)) <= 24;
+    });
     // The icons of the tokens and the networks draw under the page's policy, and none is a request: the web host must not see what the user has.
     const marks = await page.$$eval(':is([data-list="tokens"] .token-mark, .network-icon) img', (images) => images.map((el) => ({ inline: el.src.startsWith('data:'), drawn: el.complete && el.naturalWidth > 0 })));
     check(marks.length > 1 && marks.every((m) => m.inline && m.drawn), `${theme}: the icons are ${JSON.stringify(marks)}`);
@@ -184,6 +191,7 @@ try {
     check(!await page.$('.side-total, .side-acts'), `${theme}: Home has duplicate actions or balances`);
     await page.click('.balance-toggle');
     await page.waitForSelector('.scenery .mdots', { visible: true });
+    check(await page.$eval('.endy .endy-lid', (el) => getComputedStyle(el).opacity === '1'), `${theme}: Endy looks while the balances are hidden`);
     check(await visible('.endy') && await visible('.balance-toggle[aria-pressed=true]'), `${theme}: hiding the balances hid Endy or left the Home toggle behind`);
     await page.click('.balance-toggle');
     await page.waitForSelector('.scenery .mdots', { hidden: true });
@@ -337,7 +345,7 @@ try {
     }
     check(!await page.$('#background-darkness'), 'Unexpected darkness slider');
     if (theme === 'dark') {
-      check(homeCanvas === 'rgb(8, 9, 10)', 'Dark mode should use #08090A');
+      check(await nearBlack(), 'Dark mode should have a nearly black page');
       await click('Light', '.setting label');
       check(await canvas() !== homeCanvas, 'Light mode retained the dark background');
       await click('System', '.setting label');
@@ -383,7 +391,7 @@ try {
         `${theme}: inconsistent ${preset} palette`);
       colours.add(colour);
       await checkContrast(preset);
-      if (theme === 'dark') check(await canvas() === 'rgb(8, 9, 10)', `${preset} changed the dark background`);
+      if (theme === 'dark') check(await nearBlack(), `${preset} makes the dark page too bright`);
       await page.evaluate(async (name) => {
         const image = new Image();
         image.src = `art/unlock-${name}.svg`;
@@ -398,7 +406,7 @@ try {
     await click('Iris', '.palette-grid label');
     await wait(350);
     const irisCanvas = await canvas();
-    check(theme === 'dark' ? irisCanvas === 'rgb(8, 9, 10)' : irisCanvas !== homeCanvas, `${theme}: unexpected Iris background`);
+    check(irisCanvas !== homeCanvas, `${theme}: unexpected Iris background`);
     await shoot('palette');
     await click('Done', 'dialog button');
     await page.waitForFunction(() => !document.querySelector('dialog[open]'));
@@ -659,6 +667,22 @@ try {
     check(!(await visible('.side')) && (await visible('.dock')), `${theme}: a narrow window has the sidebar, or no dock`);
     check(await page.$eval('.bar-top .sigil', (el) => el.innerHTML) === chosen, `${theme}: narrow Home lost the chosen palette`);
     await shoot('narrow-home');
+    // Endy stands on the Swap button, and the button gets its own taps, up to its edge.
+    const stands = await page.evaluate(() => {
+      const [endy, swap] = [document.querySelector('.endy'), document.querySelector('.acts .btn:nth-of-type(3)')].map((el) => el.getBoundingClientRect());
+      return { gap: Math.round(swap.top - endy.bottom), hit: document.elementFromPoint(swap.left + swap.width / 2, swap.top + 2)?.closest('.btn, .endy')?.className ?? null };
+    });
+    check(stands.gap === 0 && stands.hit?.includes('btn'), `${theme}: Endy and the Swap button: ${JSON.stringify(stands)}`);
+    // The bar has the total when home's own is behind it.
+    const barShows = (total) => page.waitForFunction((total) => getComputedStyle(document.querySelector('.bar-total')).opacity === (total ? '1' : '0'), { timeout: 2000 }, total).then(() => true, () => false);
+    check(await barShows(false), `${theme}: the bar shows the total at the top of home`);
+    await page.setViewport({ width: 390, height: 560, hasTouch: true });
+    await page.evaluate(() => document.querySelector('.base > .scroll').scrollTo(0, 200));
+    check(await barShows(true), `${theme}: the bar does not show the total of a scrolled home`);
+    await shoot('scrolled');
+    await page.evaluate(() => document.querySelector('.base > .scroll').scrollTo(0, 0));
+    await page.setViewport({ width: 390, height: 844, hasTouch: true });
+    await wait(300);
     await page.click('.endy');
     await reaction('wave');
     const moves = await page.$eval('.endy', (el) => el.getAnimations({ subtree: true }).some((a) =>
@@ -692,7 +716,7 @@ try {
     await page.reload();
     await screen('unlock');
     check(await primaryColour('.unlock') === automaticColour, `${theme}: Automatic changed colour after reload`);
-    if (theme === 'dark') check(await page.$eval('body', (el) => getComputedStyle(el).backgroundColor) === 'rgb(8, 9, 10)', 'Darkness was lost after reload');
+    if (theme === 'dark') check(await page.$eval('body', (el) => getComputedStyle(el).backgroundColor) === homeCanvas, 'The dark page was lost after reload');
     await page.setViewport({ width: 320, height: 480, hasTouch: true });
     await wait(350);
     check(await page.$eval('.unlock-card', (card) => card.scrollWidth <= card.clientWidth), `${theme}: a control overflows the narrow unlock card`);

@@ -4,7 +4,8 @@
 .endy-play { --beat: 1000ms; border: 0; border-radius: 50%; padding: 0; background: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .endy-play.endy::before { content: none; }
 .endy-play.valley-endy { animation: none; filter: none; }
-.endy-play > svg { display: block; width: 100%; overflow: visible; pointer-events: none; filter: drop-shadow(0 8px 8px #07181745); }
+.endy-play > svg { display: block; width: 100%; aspect-ratio: 1; overflow: visible; pointer-events: none; filter: drop-shadow(0 8px 8px #07181745); }
+.endy.endy-play > svg { filter: drop-shadow(0 2px 3px #07181738); transform-origin: 50% 94%; }
 .endy-actor { transform-origin: 98px 106px; }
 .endy-wing { transform-origin: 146px 125px; }
 .endy-eye, .endy-lid { transform-origin: 93px 103px; }
@@ -18,7 +19,9 @@
 .endy-pixels .right { translate: 188px 42px; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .endy-play > svg { animation: hover-endy 4s ease-in-out infinite; }
+  .valley-endy.endy-play > svg { animation: hover-endy 4s ease-in-out infinite; }
+  /* On home he stands on a button: he breathes, and his feet stay where they are. */
+  .endy.endy-play > svg { animation: endy-breathes 4.6s ease-in-out infinite; }
   .endy-play:active > svg { scale: .96; }
   .endy-play [data-trick] :is(.endy-actor, .endy-wing, .endy-eye, .endy-lid, .endy-heart, .endy-blush) {
     animation-duration: var(--beat); animation-timing-function: ease-in-out;
