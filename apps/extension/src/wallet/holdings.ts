@@ -107,6 +107,20 @@ export const firstPublic = (holdings: Holding[], tokens: TokenInfo[], networks: 
     .filter((x) => x.token.builtIn && !x.token.isTestnet && x.worth >= 1)
     .sort((a, b) => b.worth - a.worth)[0] ?? null;
 
+/**
+ * Some holdings by who has them: the private balance first, then the public addresses in the order of
+ * `owners`, then any other owner, so that no amount is left out. Each one's holdings are in the order
+ * of the networks.
+ */
+export const byOwner = (holdings: Holding[], networks: { key: string }[], owners: string[]): { owner: string; holdings: Holding[] }[] => {
+  const place = (list: string[], x: string): number => (list.includes(x) ? list.indexOf(x) : list.length);
+  const keys = networks.map((n) => n.key);
+  const all = [PRIVATE, ...owners];
+  return [...new Set(holdings.map((h) => h.owner))]
+    .sort((a, b) => place(all, a) - place(all, b))
+    .map((owner) => ({ owner, holdings: holdings.filter((h) => h.owner === owner).sort((a, b) => place(keys, a.network) - place(keys, b.network)) }));
+};
+
 /** The keys of the networks that the wallet has something on: a holding, or an activity. */
 export const networksUsed = (holdings: Holding[], activity: { network: string }[]): Set<string> => new Set([...holdings, ...activity].map((x) => x.network));
 

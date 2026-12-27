@@ -461,7 +461,7 @@ try {
     await screen('settings');
     await click('Tokens', '[data-screen="settings"] button');
     await screen('tokens');
-    await click('Edit built-in token decimals', '[data-screen="tokens"] summary');
+    await click('Edit token decimals', '[data-screen="tokens"] summary');
     const editUsdc = async (value) => {
       await click('USDC · Ethereum', '.unit-option');
       if (value === '6') await click('Use default', 'dialog[open] button');

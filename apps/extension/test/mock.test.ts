@@ -8,7 +8,7 @@ import { countOf } from '../src/send';
 import { PRIVATE } from '../src/wallet';
 import type { Holding, MoveDraft, SendDraft, SwapDraft, Wallet } from '../src/wallet';
 import { listedAddresses } from '../src/wallet/addresses';
-import { amountOf, assetKey, holdingsOf, tokenAt, worthOf } from '../src/wallet/holdings';
+import { amountOf, assetKey, byOwner, holdingsOf, tokenAt, worthOf } from '../src/wallet/holdings';
 
 const KEY = 'ender.mock.v13';
 const stored = new Map<string, string>();
@@ -780,5 +780,18 @@ test('a payment waits for a block, and another one can start while it waits', as
   expect(wallet.activity.getState().slice(0, 2).map((a) => [a.amount, a.status])).toEqual([
     ['2', 'confirmed'],
     ['1', 'confirmed'],
+  ]);
+});
+
+test('the holdings by wallet: the private balance, the known addresses in their order, then any other', () => {
+  const holding = (network: string, owner: string, amount: string) => ({ network, token: null, owner, amount });
+  const holdings = [holding('arbitrum', '0xother', '1'), holding('arbitrum', '0xb', '2'), holding('user', '0xa', '3'), holding('arbitrum', '0xa', '4'), holding('ethereum', '0xa', '5'), holding('ethereum', PRIVATE, '6')];
+  const wallets = byOwner(holdings, [{ key: 'ethereum' }, { key: 'arbitrum' }], ['0xa', '0xb', '0xempty']);
+  expect(wallets.map((w) => `${w.owner === PRIVATE ? 'private' : w.owner}: ${w.holdings.map((h) => `${h.network} ${h.amount}`).join(', ')}`)).toEqual([
+    'private: ethereum 6',
+    // A network that the list does not have comes last: no amount is left out.
+    '0xa: ethereum 5, arbitrum 4, user 3',
+    '0xb: arbitrum 2',
+    '0xother: arbitrum 1',
   ]);
 });

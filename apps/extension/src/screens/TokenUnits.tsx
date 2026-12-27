@@ -6,7 +6,7 @@ import { Button, Disclosure, Field, Icon, Notice, Sheet } from '../ui';
 import { useWallet, type TokenInfo } from '../wallet';
 import { ConfirmChange, DecimalDefault, DecimalWarning } from './ConfirmChange';
 
-export function TokenUnits({ choices, onSaved, label = 'Edit decimals' }: { choices: TokenInfo[]; label?: string; onSaved?: () => void }) {
+export function TokenUnits({ choices }: { choices: TokenInfo[] }) {
   const wallet = useWallet();
   const { networks } = useStore(wallet.networks);
   const [editing, setEditing] = useState<TokenInfo | null>(null);
@@ -25,7 +25,6 @@ export function TokenUnits({ choices, onSaved, label = 'Edit decimals' }: { choi
       await wallet.portfolio.setDecimals(editing.network, editing.address, next);
       setEditing(null);
       setBusy(false);
-      onSaved?.();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save decimals.');
       setBusy(false);
@@ -33,7 +32,7 @@ export function TokenUnits({ choices, onSaved, label = 'Edit decimals' }: { choi
   };
   return (
     <div className="part">
-      <Disclosure title={label}>
+      <Disclosure title="Edit token decimals">
         {choices.map((t) => (
           <button type="button" className="arow unit-option" key={`${t.network}:${t.address}`} onClick={() => {
             setEditing(t);
