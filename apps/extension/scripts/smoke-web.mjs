@@ -153,6 +153,9 @@ try {
     const automaticColour = await primaryColour('.acts');
     const canvas = () => page.$eval('.layer:not([hidden])', (el) => getComputedStyle(el).backgroundColor);
     const homeCanvas = await canvas();
+    // The tokens' icons draw under the page's policy, and none is a request: the web host must not see which tokens the user has.
+    const marks = await page.$$eval('[data-list="tokens"] .token-mark img', (images) => images.map((el) => ({ inline: el.src.startsWith('data:'), drawn: el.complete && el.naturalWidth > 0 })));
+    check(marks.length > 1 && marks.every((m) => m.inline && m.drawn), `${theme}: the tokens' icons are ${JSON.stringify(marks)}`);
     const sky = (selector) => page.$eval(selector, (el) => getComputedStyle(el).getPropertyValue('--sky'));
     const closeSheet = async () => {
       await page.keyboard.press('Escape');
@@ -906,7 +909,17 @@ try {
     check((await at('home', "the browser's own close")) === 0, "back: the browser's own close of a sheet leaves a step");
     check(!(await page.$('dialog .sheet-body')), "back: the browser's own close keeps the content of a sheet");
     // From a sheet to a screen: one step in all.
+    // The row is a group of tokens. Its sheet stays below the token's, and both go.
     await sheet('Ether');
+    await click('Wrapped Ether', 'dialog[open]');
+    await page.waitForSelector('dialog[open] [data-sheet="token"]', { visible: true });
+    await wait(400);
+    check((await page.evaluate(() => history.state?.step)) === 2, "back: a token's sheet above a group's is not a step");
+    await press();
+    await wait(500);
+    check(!!(await page.$('dialog[open] [data-sheet="group"]')) && !(await page.$('dialog[open] [data-sheet="token"]')), "back: a token's sheet does not go back to its group");
+    await click('Wrapped Ether', 'dialog[open]');
+    await wait(500);
     await click('Send', 'dialog[open]');
     check((await at('send', 'Send from a sheet')) === 1, 'back: a sheet that opened a screen leaves its step');
     await press();
