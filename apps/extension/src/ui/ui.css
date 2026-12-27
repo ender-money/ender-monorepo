@@ -546,7 +546,7 @@ button { cursor: pointer; }
 .home-top { --hero: 336px; --endy: min(41cqw, 160px); position: relative; container-type: inline-size; margin-top: -60px; }
 .scenery {
   --art: calc(var(--hero) - 18px); --ground: light-dark(var(--ground-day), var(--ground-night));
-  position: relative;
+  position: relative; overflow: clip;
   height: var(--hero);
   padding: 60px 0 0 20px;
   color: var(--sky-ink);
@@ -599,7 +599,9 @@ button { cursor: pointer; }
 .tabrow .seg .thumb { transition-duration: 260ms, var(--time-state); inset: auto auto 0 0; height: 3px; width: calc(100% / var(--n)); background: none; box-shadow: none; }
 .tabrow .thumb::before { content: ''; position: absolute; inset: 0 14%; border-radius: 3px; background: var(--accent); }
 /* The list lies on a card. */
-.list-card { margin: 4px 16px 0; padding: 6px 0; border-radius: 24px; background: var(--surface); }
+.list-card { margin: 4px 16px 0; padding: 6px 0; border-radius: 24px; background: var(--surface); transition: background-color var(--time-enter) var(--ease) calc(3 * var(--stagger) + 30ms); }
+/* It comes in with its first rows. */
+.pre .list-card { background: transparent; }
 .list-card .row { width: 100%; min-height: 64px; margin: 0; padding-inline: 14px; border-radius: 18px; }
 .list-card .sec { padding: 16px 16px 4px; }
 .list-card .prog { --stage-ground: var(--surface-2); margin-inline: 10px; background: var(--surface-2); }
