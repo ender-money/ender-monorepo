@@ -1,5 +1,5 @@
 /** What a site asks for, and the user's answer: in a sheet over the side panel, or in the request's own window. */
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { short } from '@ender/design';
 import { useStore } from '@ender/react';
 
@@ -8,6 +8,7 @@ import { NetworkIcon } from '../ui/NetworkIcon';
 import { dappName } from '../registry';
 import { useWallet } from '../wallet';
 import type { SiteRequest, TxPreview } from '../wallet';
+import { careOf } from '../wallet/adapt';
 import { tokenAt } from '../wallet/holdings';
 import { feeText } from './form';
 
@@ -62,8 +63,14 @@ export const useQuestion = () => {
 };
 export type Question = ReturnType<typeof useQuestion>;
 
-const AGREE_PENDING = 'Send it before the check ends';
-const AGREE_DANGER = 'I read the warnings, and I want to send it';
+/** The words of the box, by what needs it (`careOf`). */
+const AGREE = {
+  pending: 'Send it before the check ends',
+  danger: 'I read the warnings, and I want to send it',
+  unchecked: 'Ender could not check it, and I want to send it',
+};
+/** A new question takes no yes for this long: the second click of a double-click, or a click that was for something else, must not answer a question that nobody read. */
+const SETTLE_MS = 1000;
 
 /**
  * The origin comes first: the browser gave it. The registry's name of the dapp on that host stands
@@ -73,9 +80,15 @@ const AGREE_DANGER = 'I read the warnings, and I want to send it';
  */
 export const SiteRequestBody = ({ question }: { question: Question & { request: SiteRequest } }) => {
   const { request, sending, error, answer, dismiss, leave } = question;
-  // A transaction whose check runs, or that has a warning with danger, takes a second step: the box.
-  const care = sends(request) ? (request.preview.status === 'pending' ? AGREE_PENDING : request.preview.warnings.some((w) => w.danger) ? AGREE_DANGER : null) : null;
-  const [agreed, setAgreed] = useState<string | null>(null);
+  // A second step for a transaction that needs it: the box.
+  const care = sends(request) ? careOf(request.preview) : null;
+  const [agreed, setAgreed] = useState<typeof care>(null);
+  // Each question has a body of its own (its `key`), so this starts again with each one.
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(true), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, []);
   return (
     <div className="request" data-request={request.kind}>
       <RequestDetails request={request} error={error} />
@@ -89,14 +102,14 @@ export const SiteRequestBody = ({ question }: { question: Question & { request: 
             {sending && <p className="caption center">You can close this: it goes on.</p>}
             {care && !sending && (
               <Checkbox checked={agreed === care} onChange={(on) => setAgreed(on ? care : null)}>
-                {care}
+                {AGREE[care]}
               </Checkbox>
             )}
             <div className="trio">
               <Button variant="secondary" size="lg" onClick={() => (sending ? leave() : answer(false))}>
                 {sending ? 'Close' : 'Reject'}
               </Button>
-              <Button size="lg" busy={sending} disabled={!!care && agreed !== care} onClick={() => answer(true)}>
+              <Button size="lg" busy={sending} disabled={!settled || (!!care && agreed !== care)} onClick={() => answer(true)}>
                 {request.kind === 'connect' ? 'Connect' : request.kind === 'sign' ? 'Sign' : sending ? 'Sending…' : 'Send'}
               </Button>
             </div>

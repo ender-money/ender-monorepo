@@ -6,12 +6,14 @@ import { AbiCoder, Interface, JsonRpcProvider, Wallet, id } from 'ethers';
 import {
   BUILT_IN_NETWORKS,
   createAccounts,
+  createNftDiscovery,
   createTokenDiscovery,
   createTokens,
   looksLikeAd,
   openWalletDb,
   type NetworkInfo,
   type NetworksState,
+  type NftsState,
   type OpenSql,
   type Sql,
   type Store,
@@ -354,4 +356,53 @@ it('token discovery: a flood of ads in one block, more than the list holds, dela
   expect(await refused()).toEqual([]);
   expect(found()).toEqual([good]);
   await discovery.close();
+});
+
+test("discovery: no request to an RPC has two of the wallet's addresses, and one address's failure does not stop the others", async () => {
+  const bodies: string[] = [];
+  let failing = '';
+  const rpc = Bun.serve({
+    port: 0,
+    fetch: async (req) => {
+      const body = await req.text();
+      bodies.push(body.toLowerCase());
+      const call = JSON.parse(body) as { id: number; method: string };
+      if (call.method === 'eth_getLogs' && failing && body.toLowerCase().includes(failing)) return Response.json({ jsonrpc: '2.0', id: call.id, error: { code: -32000, message: 'too many logs' } });
+      return Response.json({ jsonrpc: '2.0', id: call.id, result: call.method === 'eth_blockNumber' ? '0x64' : [] });
+    },
+  });
+  try {
+    const words = Wallet.createRandom().mnemonic!.phrase;
+    const db = await openWalletDb(memorySql(), words);
+    const accounts = createAccounts();
+    await accounts.open(db, words);
+    for (const label of ['one', 'two', 'three']) await accounts.create({ label });
+    const mine = accounts.getState().accounts.map((a) => a.address.toLowerCase().slice(2));
+    expect(mine.length).toBe(3);
+    const net = { ...LOCAL, rpcUrls: [`http://127.0.0.1:${rpc.port}`], logBlocks: 2_000 };
+    const networks = store<NetworksState>({ phase: 'ready', networks: [net], active: net, showTestnets: true, error: null });
+    const tokens = createTokens({ networks });
+    await tokens.open(db, words);
+    const nfts = { getState: () => ({ phase: 'ready' }) as NftsState, subscribe: () => () => {}, known: () => new Set<string>(), learn: async () => 'done' as const };
+    for (const [name, discovery] of [['tokenDiscovery', createTokenDiscovery({ networks, accounts, tokens })], ['nftDiscovery', createNftDiscovery({ networks, accounts, nfts })]] as const) {
+      bodies.length = 0;
+      // The first address's logs do not come: the others are read, and the network says it.
+      failing = mine[0]!;
+      await discovery.open(db, words);
+      await discovery.scan();
+      expect(discovery.getState().errors['custom-31337']).toContain('too many logs');
+      const cursors = () => Promise.all(mine.map((a) => getMeta(db, `${name}.31337.0x${a}`)));
+      expect(await cursors()).toEqual([null, '100', '100']);
+      failing = '';
+      await discovery.scan();
+      expect(await cursors()).toEqual(['100', '100', '100']);
+      expect(discovery.getState().errors).toEqual({});
+      await discovery.close();
+      const logs = bodies.filter((b) => b.includes('eth_getlogs'));
+      for (const a of mine) expect(logs.some((b) => b.includes(a))).toBe(true);
+      for (const b of bodies) expect(mine.filter((a) => b.includes(a)).length).toBeLessThan(2);
+    }
+  } finally {
+    rpc.stop(true);
+  }
 });

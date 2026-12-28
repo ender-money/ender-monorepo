@@ -747,6 +747,7 @@ it('preview: a probe address of its own for each preview, empty on the chain, an
   const other = Wallet.createRandom().address;
   // A proxy that records the probe (the override's address and the code check), and can change the second simulation's answer.
   const probes: string[] = [];
+  const reads: { to: string; gas?: string }[] = [];
   const checked: unknown[][] = [];
   let tamper = false;
   let sims = 0;
@@ -757,8 +758,11 @@ it('preview: a probe address of its own for each preview, empty on the chain, an
       if (call.method === 'eth_getCode') checked.push(call.params);
       if (call.method === 'eth_simulateV1') {
         sims++;
-        const overrides = (call.params[0] as { blockStateCalls: { stateOverrides?: Record<string, unknown> }[] }).blockStateCalls[0]!.stateOverrides;
-        if (overrides) probes.push(...Object.keys(overrides));
+        const { stateOverrides: overrides, calls } = (call.params[0] as { blockStateCalls: { stateOverrides?: Record<string, unknown>; calls: { to: string; gas?: string }[] }[] }).blockStateCalls[0]!;
+        if (overrides) {
+          probes.push(...Object.keys(overrides));
+          reads.push(...calls.filter((c) => c.to in overrides));
+        }
       }
       const res = (await (await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(call) })).json()) as { result?: { calls: { logs?: unknown[] }[] }[] };
       // The replay's calls without their logs: not what the first run did.
@@ -768,10 +772,14 @@ it('preview: a probe address of its own for each preview, empty on the chain, an
   });
   try {
     const net = { ...ANVIL_NET, key: 'probe', rpcUrls: [`http://127.0.0.1:${proxy.port}`] };
-    const send = [{ to: other, value: 10n ** 16n }];
+    // A call to a contract too, so that there is a balance to read.
+    const send = [{ to: SIMPLE_7702_ACCOUNT, data: '0x01', gasLimit: 100_000n }, { to: other, value: 10n ** 16n }];
     const one = await previewCalls(net, deployer.address, send);
     const two = await previewCalls(net, deployer.address, send);
     expect([one.changes, two.changes]).toEqual([[{ text: '−0.01 ETH', in: false }], [{ text: '−0.01 ETH', in: false }]]);
+    // Each read has a limit of its own: with none, one that burns gas takes the whole block's, and the calls after it fail (anvil has no such limit).
+    expect(reads.length).toBeGreaterThan(0);
+    expect(reads.every((r) => BigInt(r.gas ?? 0) === 300_000n)).toBe(true);
     // Two random probes, each checked for code at the block of its preview.
     expect(probes.length).toBe(2);
     expect(probes[0]).not.toBe(probes[1]);
@@ -1185,3 +1193,90 @@ test('site requests: a network that does not show is not a site network', async 
   // A request that names the hidden network (a WalletConnect session from before): 4902.
   expect((await refused(requests.request(SITE, { method: 'eth_chainId' }, { chainId: 31337 })))?.code).toBe(4902);
 });
+
+it('site requests: typed data shows only what its signature covers', async () => {
+  const w = await setup();
+  const site = await w.sites.connect(SITE, { verification: 'BROWSER' });
+  const types = {
+    Person: [{ name: 'name', type: 'string' }],
+    Order: [{ name: 'to', type: 'Person[]' }, { name: 'amount', type: 'uint256' }, { name: 'open', type: 'bool' }],
+  };
+  const signed = { to: [{ name: 'Bob' }], amount: '1000', open: true };
+  const given = {
+    types,
+    primaryType: 'Order',
+    domain: { name: 'Shop', chainId: 31337, version: null },
+    // `refundable` and `note` are in no type: the hash leaves them out. The text "false" is signed as true.
+    message: { refundable: 'yes, at any time', ...signed, to: [{ name: 'Bob', note: 'your own address' }], open: 'false' },
+    note: 'more',
+  };
+  const asking = w.requests.request(SITE, { method: 'eth_signTypedData_v4', params: [site.address, JSON.stringify(given)] });
+  await until(() => w.requests.getState().requests.length === 1);
+  expect(JSON.parse((w.requests.getState().requests[0] as { message: string }).message)).toEqual({ types, primaryType: 'Order', domain: { name: 'Shop', chainId: 31337 }, message: signed });
+  await w.requests.approve(w.requests.getState().requests[0]!.id);
+  const signature = (await asking) as string;
+  // The signature is the one that the site expects for its data: nothing changes for it.
+  expect(verifyTypedData({ name: 'Shop', chainId: 31337 }, types, given.message, signature).toLowerCase()).toBe(site.address);
+});
+
+it("site requests: a call of the site's own address, which could be the smart account's `execute`, is refused in a transaction as in a batch", async () => {
+  const w = await setup();
+  const site = await w.sites.connect(SITE, { verification: 'BROWSER' });
+  await chain.send('anvil_setBalance', [site.address, `0x${parseEther('1').toString(16)}`]);
+  const execute = new Interface(['function execute(address,uint256,bytes)']).encodeFunctionData('execute', [Wallet.createRandom().address, 0n, '0x']);
+  for (const tx of [{ to: site.address, data: execute }, { to: site.address.toUpperCase().replace('0X', '0x'), input: '0x01' }])
+    expect(await refused(w.requests.request(SITE, { method: 'eth_sendTransaction', params: [tx] }))).toEqual({ code: -32602, message: 'A call to the site’s own address is not possible.' });
+  // With no data, it runs nothing: a site can replace its own transaction with it.
+  const plain = w.requests.request(SITE, { method: 'eth_sendTransaction', params: [{ to: site.address, value: '0x0' }] });
+  await until(() => w.requests.getState().requests.length === 1);
+  w.requests.reject(w.requests.getState().requests[0]!.id);
+  await plain.catch(() => {});
+});
+
+it('preview: a site cannot hide a right that its call gives: not with a simulation that fails, and not with a contract that burns the gas of the reads', async () => {
+  const deployer = new Wallet('0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80', chain);
+  await (await deployer.sendTransaction({ to: deployer.address })).wait();
+  const token = (await (await deployer.sendTransaction({ data: TOKEN_CODE })).wait())!.contractAddress!;
+  const nft = (await (await deployer.sendTransaction({ data: NFT_CODE + AbiCoder.defaultAbiCoder().encode(['address'], [deployer.address]).slice(2) })).wait())!.contractAddress!;
+  const spender = Wallet.createRandom().address;
+  const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+  const rights = new Interface(['function approve(address,uint256)', 'function increaseAllowance(address,uint256)', 'function setApprovalForAll(address,bool)']);
+  const tst = `TST (unverified ${short(token)})`;
+  const odd = `token (unverified ${short(nft)})`;
+  const call = (to: string, name: string, args: unknown[]) => ({ to, data: rights.encodeFunctionData(name, args) });
+  const calls = [
+    call(token, 'approve', [spender, 2n ** 256n - 1n]),
+    call(token, 'increaseAllowance', [spender, 2n ** 200n]),
+    call(nft, 'approve', [spender, 7n]),
+    call(nft, 'setApprovalForAll', [spender, true]),
+  ];
+  // No right: an amount with a limit, a right that is taken back.
+  const harmless = [call(token, 'approve', [spender, 5_000_000n]), call(nft, 'approve', [`0x${'0'.repeat(40)}`, 7n]), call(nft, 'setApprovalForAll', [spender, false])];
+  const dangers = (p: { warnings: { text: string; danger: boolean }[] }) => p.warnings.filter((x) => x.danger).map((x) => x.text);
+  // An RPC that has no simulation.
+  const without = Bun.serve({
+    port: 0,
+    fetch: async (req) => {
+      const body = await req.text();
+      const sims = [JSON.parse(body)].flat().find((x: { method: string }) => x.method === 'eth_simulateV1') as { id: number } | undefined;
+      if (sims) return Response.json({ jsonrpc: '2.0', id: sims.id, error: { code: -32601, message: 'no such method' } });
+      return new Response(await (await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body })).text(), { headers: { 'content-type': 'application/json' } });
+    },
+  });
+  try {
+    const net = { ...ANVIL_NET, key: 'without', rpcUrls: [`http://127.0.0.1:${without.port}`] };
+    const blind = await previewCalls(net, deployer.address, calls);
+    expect(blind).toMatchObject({ simulated: false, ok: null });
+    expect(dangers(blind)).toEqual([`Unlimited ${tst} allowance to ${short(spender)}`, `${short(spender)} can move ${odd} #7`, `${short(spender)} can move all your ${odd}`]);
+    expect(dangers(await previewCalls(net, deployer.address, harmless))).toEqual([]);
+  } finally {
+    without.stop(true);
+  }
+  // A contract that loops without an end when its balance is read (36 bytes of calldata), and does nothing else.
+  const burners = Array.from({ length: 3 }, () => Wallet.createRandom().address);
+  for (const b of burners) await chain.send('anvil_setCode', [b, '0x36602414600857005b600856']);
+  const seen = await previewCalls(ANVIL_NET, deployer.address, [call(nft, 'approve', [spender, 7n]), ...burners.map((to) => ({ to, data: '0x01' }))]);
+  expect(seen).toMatchObject({ simulated: true, ok: true });
+  // The call's data and its event say the same right: once.
+  expect(dangers(seen)).toEqual([`${short(spender)} can move ${odd} #7`]);
+}, 30_000);
