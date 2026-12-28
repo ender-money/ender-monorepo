@@ -5,7 +5,7 @@ import { getMeta, setMeta, type SharedSql } from './db';
 import { isLocalHost } from './icons';
 import { shownNetworks, type NetworkInfo, type NetworksState } from './networks';
 import type { Store } from './ports';
-import { providerFor } from './rpc';
+import { providerFor, readerFor, type Reader } from './rpc';
 import { SendError, fees, mapError, type SendPreview, type SendState } from './send';
 import type { WalletService } from './session';
 import { createLogDiscovery, walletAddresses, type DiscoveryOptions, type TokenDiscoveryService } from './token-discovery';
@@ -17,7 +17,7 @@ import type { TransportService } from './transport';
  * the addresses. `nftDiscovery` finds them in the networks' own Transfer, TransferSingle and
  * TransferBatch logs to the addresses (as the tokens' discovery, the same window of blocks); an NFT
  * from before the window is added by hand (`add`). The chain says who holds each one (`ownerOf`,
- * `balanceOfBatch`), at each unlock and after a send. Its metadata (`tokenURI`, `uri`) comes through
+ * `balanceOf`, one request for each address), at each unlock and after a send. Its metadata (`tokenURI`, `uri`) comes through
  * the transport, always through Nox (`fetchBytes`): its URL is the contract's choice, and a server
  * that sees who asks for a just-airdropped NFT learns whose address it is. `ipfs://` goes through
  * an IPFS gateway, `ar://` through arweave.net. A UI shows an image through `nftImages`, never from
@@ -102,7 +102,7 @@ const NFT = new Interface([
   'function ownerOf(uint256) view returns (address)',
   'function tokenURI(uint256) view returns (string)',
   'function uri(uint256) view returns (string)',
-  'function balanceOfBatch(address[], uint256[]) view returns (uint256[])',
+  'function balanceOf(address, uint256) view returns (uint256)',
   'function safeTransferFrom(address from, address to, uint256 id)',
   'function safeTransferFrom(address from, address to, uint256 id, uint256 amount, bytes data)',
 ]);
@@ -174,7 +174,7 @@ const dataText = (url: string): string | null => {
 };
 
 /** A view call's result; null when the contract reverts or gives nothing that decodes (no such function, no code). */
-const read = async (p: AbstractProvider, to: string, fn: string, args: unknown[]): Promise<Result | null> => {
+const read = async (p: Reader, to: string, fn: string, args: unknown[]): Promise<Result | null> => {
   try {
     return NFT.decodeFunctionResult(fn, await p.call({ to, data: NFT.encodeFunctionData(fn, args) }));
   } catch (e) {
@@ -189,17 +189,26 @@ const standardOf = async (p: AbstractProvider, contract: string): Promise<Standa
 };
 
 /** The addresses that hold it, of `addresses`. Null: the contract does not answer as its standard says. */
-const holdingsOf = async (p: AbstractProvider, contract: string, standard: Standard, tokenId: bigint, addresses: string[]): Promise<Holding[] | null> => {
+const holdingsOf = async (n: NetworkInfo, p: AbstractProvider, contract: string, standard: Standard, tokenId: bigint, addresses: string[]): Promise<Holding[] | null> => {
   if (standard === 'erc721') {
     // No owner (it reverts): burned, or not minted.
     const r = await read(p, contract, 'ownerOf', [tokenId]);
     const owner = r ? String(r[0]).toLowerCase() : null;
     return owner && addresses.includes(owner) ? [{ owner, balance: 1n }] : [];
   }
-  const r = await read(p, contract, 'balanceOfBatch', [addresses, addresses.map(() => tokenId)]);
-  if (!r) return null;
-  const list = r[0] as bigint[];
-  return addresses.map((owner, i) => ({ owner, balance: list[i] ?? 0n })).filter((h) => h.balance > 0n);
+  // Each address with its own reader, not `balanceOfBatch`: no request tells the RPC that the addresses are one wallet's.
+  const list = await Promise.all(
+    addresses.map(async (owner) => {
+      const reader = readerFor(n, 3_000);
+      try {
+        const r = await read(reader, contract, 'balanceOf', [owner, tokenId]);
+        return r && { owner, balance: r[0] as bigint };
+      } finally {
+        reader.destroy();
+      }
+    }),
+  );
+  return list.some((h) => !h) ? null : (list as Holding[]).filter((h) => h.balance > 0n);
 };
 
 /** The metadata URI; an ERC-1155's `{id}` is the ID in 64 hex digits. Null: none. */
@@ -310,7 +319,7 @@ export const createNfts = ({
       const standard = await standardOf(p, contract);
       if (!standard) return null;
       const [holdings, collection, uri] = await Promise.all([
-        holdingsOf(p, contract, standard, tokenId, walletAddresses(accounts)),
+        holdingsOf(n, p, contract, standard, tokenId, walletAddresses(accounts)),
         read(p, contract, 'name', []).then((r) => (r ? clean(r[0], 64) : null)),
         uriOf(p, contract, standard, tokenId),
       ]);
@@ -420,7 +429,7 @@ export const createNfts = ({
           const p = providerFor(n);
           const rev = s.rev.get(key(x)) ?? 0;
           try {
-            const holdings = await holdingsOf(p, x.contract, x.standard, BigInt(x.tokenId), walletAddresses(accounts));
+            const holdings = await holdingsOf(n, p, x.contract, x.standard, BigInt(x.tokenId), walletAddresses(accounts));
             // A contract that stopped answering as an NFT: its entries stay as they were.
             if (!holdings) {
               if (retry.has(key(x))) await triedNow(s, x);

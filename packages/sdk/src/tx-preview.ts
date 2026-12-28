@@ -40,7 +40,10 @@ export type TxPreview =
        * check: the network's list, the calls' targets, and the contracts that log a Transfer.
        */
       changes: { text: string; in: boolean }[];
-      /** `danger`: an unlimited allowance, an operator for all, an NFT's approval, a call that fails. */
+      /**
+       * `danger`: an unlimited allowance, an operator for all, an NFT's approval, a call that fails. The
+       * rights that a call's own data gives are here with no simulation too: a site can make a simulation fail.
+       */
       warnings: { text: string; danger: boolean }[];
     };
 
@@ -53,6 +56,11 @@ const NATIVE_LOG = new Set(['0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', '0xfff
 const UNLIMITED = 2n ** 128n;
 /** The sender of the balance reads: no account's nonce or balance is in their way. */
 const READER = '0x0000000000000000000000000000000000000000';
+/**
+ * The most gas of one read. With no limit, one contract of the site's whose `balanceOf` burns all of
+ * the block's gas makes every later call of the simulation fail. A token's read takes under 100,000.
+ */
+const READ_GAS = '0x493e0'; // 300,000
 
 const KNOWN = new Interface([
   'function transfer(address to, uint256 amount)',
@@ -115,6 +123,33 @@ const amount = (v: bigint, t: Token): string => {
 
 const topicAddress = (topic: string): string => `0x${topic.slice(26)}`.toLowerCase();
 
+/** The warnings of a right that a call gives: the same words from the call's data and from its event, so that it shows once. */
+const unlimitedTo = (t: Token, spender: string): string => `Unlimited ${t.label} allowance to ${short(spender)}`;
+const canMoveOne = (t: Token, spender: string, tokenId: bigint): string => `${short(spender)} can move ${t.label} #${tokenId}`;
+const canMoveAll = (t: Token, operator: string): string => `${short(operator)} can move all your ${t.label}`;
+
+/** The call when its data is one that the wallet knows (`KNOWN`), else null. */
+const parse = (c: PreviewCall): ReturnType<typeof KNOWN.parseTransaction> => {
+  try {
+    return KNOWN.parseTransaction({ data: c.data ?? '0x', value: BigInt(c.value ?? 0) });
+  } catch {
+    return null;
+  }
+};
+
+/** The right that a call gives by its data alone, as a danger; null: none that the data shows (a call inside another one's data is not seen). */
+const rightOf = async (token: (a: string) => Promise<Token>, c: PreviewCall): Promise<string | null> => {
+  const parsed = c.to ? parse(c) : null;
+  if (!parsed) return null;
+  const a = parsed.args;
+  if (parsed.name === 'setApprovalForAll') return a[1] ? canMoveAll(await token(c.to!), a[0]) : null;
+  if (parsed.name !== 'approve' && parsed.name !== 'increaseAllowance') return null;
+  const t = await token(c.to!);
+  // No decimals: an NFT collection, where the amount is a token's ID, and no spender takes the right back.
+  if (parsed.name === 'approve' && t.decimals == null) return BigInt(a[0]) === 0n ? null : canMoveOne(t, a[0], a[1]);
+  return a[1] >= UNLIMITED ? unlimitedTo(t, a[0]) : null;
+};
+
 /** One line for a call, in words, from its calldata alone. */
 const describe = async (token: (a: string) => Promise<Token>, native: Token, c: PreviewCall): Promise<string> => {
   const to = (c.to ?? '').toLowerCase();
@@ -122,12 +157,7 @@ const describe = async (token: (a: string) => Promise<Token>, native: Token, c: 
   if (!to) return 'Create a contract';
   const data = c.data ?? '0x';
   if (data === '0x' || data === '') return `Send ${amount(value, native)} to ${short(to)}`;
-  let parsed: ReturnType<typeof KNOWN.parseTransaction> = null;
-  try {
-    parsed = KNOWN.parseTransaction({ data, value });
-  } catch {
-    parsed = null;
-  }
+  const parsed = parse(c);
   const plus = value > 0n ? ` with ${amount(value, native)}` : '';
   if (!parsed) return `Call ${data.slice(0, 10)} on ${short(to)}${plus}`;
   const t = await token(to);
@@ -209,6 +239,7 @@ export const previewCalls = async (n: NetworkInfo, from: string, calls: PreviewC
   const token = tokens(n);
   const native: Token = { symbol: n.nativeCurrency.symbol, decimals: n.nativeCurrency.decimals, listed: true, label: n.nativeCurrency.symbol };
   const lines = await Promise.all(calls.map((c) => describe(token, native, c).catch(() => `Call on ${c.to ?? '?'}`)));
+  const rights = (await Promise.all(calls.map((c) => rightOf(token, c)))).filter((r) => r !== null);
   const txCalls = calls.map((c) => asSimCall(from, c));
   let provider: JsonRpcProvider | null = null;
   try {
@@ -249,8 +280,8 @@ export const previewCalls = async (n: NetworkInfo, from: string, calls: PreviewC
     const probe = hexlify(randomBytes(20));
     if ((await provider.send('eth_getCode', [probe, block])) !== '0x') throw new Error('the probe address has code');
     const probes = [
-      ...[...erc20].map((t) => ({ from: READER, to: probe, data: concat([t, READS.encodeFunctionData('balanceOf', [from])]) })),
-      ...[...nfts.values()].map((x) => ({ from: READER, to: probe, data: concat([x.token, READS.encodeFunctionData('ownerOf', [x.id])]) })),
+      ...[...erc20].map((t) => ({ from: READER, to: probe, gas: READ_GAS, data: concat([t, READS.encodeFunctionData('balanceOf', [from])]) })),
+      ...[...nfts.values()].map((x) => ({ from: READER, to: probe, gas: READ_GAS, data: concat([x.token, READS.encodeFunctionData('ownerOf', [x.id])]) })),
     ];
     const second = await simulate(provider, block, [...probes, ...txCalls, ...probes], { [probe]: { code: PROBE_CODE } });
     if (second.number !== first.number) throw new Error('the RPC simulated another block');
@@ -301,17 +332,21 @@ export const previewCalls = async (n: NetworkInfo, from: string, calls: PreviewC
       const has = typeof b === 'string' && b.toLowerCase() === me;
       if (had !== has) changes.push({ text: `${has ? '+' : '−'}${(await token(x.token)).label} #${x.id}`, in: has });
     }
-    // Permissions that the calls give: their events (a false one only adds a warning).
+    // Permissions that the calls give: their data, then their events (a false one only adds a warning).
+    const danger = (text: string): void => {
+      if (!warnings.some((w) => w.danger && w.text === text)) warnings.push({ text, danger: true });
+    };
+    rights.forEach(danger);
     for (const s of done)
       for (const log of s.status === '0x1' ? (s.logs ?? []) : []) {
         const at = log.address.toLowerCase();
         const [topic, a, b, c] = log.topics;
         if (topic === APPROVAL && log.topics.length === 3 && topicAddress(a!) === me && BigInt(log.data) >= UNLIMITED)
-          warnings.push({ text: `Unlimited ${(await token(at)).label} allowance to ${short(topicAddress(b!))}`, danger: true });
+          danger(unlimitedTo(await token(at), topicAddress(b!)));
         else if (topic === APPROVAL && log.topics.length === 4 && topicAddress(a!) === me && BigInt(b!) !== 0n)
-          warnings.push({ text: `${short(topicAddress(b!))} can move ${(await token(at)).label} #${BigInt(c!)}`, danger: true });
+          danger(canMoveOne(await token(at), topicAddress(b!), BigInt(c!)));
         else if (topic === APPROVAL_FOR_ALL && log.topics.length === 3 && topicAddress(a!) === me && BigInt(log.data) !== 0n)
-          warnings.push({ text: `${short(topicAddress(b!))} can move all your ${(await token(at)).label}`, danger: true });
+          danger(canMoveAll(await token(at), topicAddress(b!)));
       }
     // A call that fails: named; the others' changes stay (each call's state is its own).
     const failed = done.map((s, i) => ({ s, i })).filter(({ s }) => s.status !== '0x1');
@@ -319,7 +354,7 @@ export const previewCalls = async (n: NetworkInfo, from: string, calls: PreviewC
       warnings.unshift({ text: `${calls.length > 1 ? `Call ${i + 1} would fail` : 'Would fail'}${s.error?.message ? `: ${s.error.message.slice(0, 160)}` : ''}`, danger: true });
     return { status: 'done', simulated: true, ok: failed.length === 0, calls: lines, changes, warnings };
   } catch (e) {
-    return { status: 'done', simulated: false, ok: null, calls: lines, changes: [], warnings: [{ text: `Could not simulate: ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}`, danger: false }] };
+    return { status: 'done', simulated: false, ok: null, calls: lines, changes: [], warnings: [...[...new Set(rights)].map((text) => ({ text, danger: true })), { text: `Could not simulate: ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}`, danger: false }] };
   } finally {
     provider?.destroy();
   }

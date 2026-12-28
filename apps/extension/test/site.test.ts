@@ -10,7 +10,7 @@ import type { NetworksState } from '@ender/sdk';
 
 import { MAX_WAITING, hideQuestions, keyHider, narrow, questionLimit, serveSites, showIn, siteOf, surfaceOf } from '../src/core/site';
 import { MAX_MESSAGE, PAGE_TOKEN } from '../src/link';
-import { requestOf, sitesOf } from '../src/wallet/adapt';
+import { careOf, requestOf, sitesOf } from '../src/wallet/adapt';
 
 const ID = 'ender-id';
 const TAB = { id: 7 } as chrome.tabs.Tab;
@@ -247,4 +247,15 @@ test("site: a transaction and a batch as the screens show them: whole ETH, the n
   // A second batch of the same address delegates no more.
   expect(requestOf({ ...calls, delegates: false }, networks)).toMatchObject({ delegates: false });
   expect(sitesOf(null, { phase: 'ready', requests: [tx, calls], held: [], failed: [] }, networks).requests.map((r) => r.kind)).toEqual(['transaction', 'calls']);
+});
+
+test('site: a transaction that Ender could not check, or that has a danger, takes a second step', () => {
+  const done = { status: 'done' as const, simulated: true, ok: true, calls: [], changes: [], warnings: [] };
+  const note = { text: 'Could not simulate: no answer', danger: false };
+  const danger = { text: 'Unlimited USDC allowance to 0xdef', danger: true };
+  expect(careOf(done)).toBe(null);
+  expect(careOf({ status: 'pending' })).toBe('pending');
+  expect(careOf({ ...done, simulated: false, ok: null, warnings: [note] })).toBe('unchecked');
+  expect(careOf({ ...done, simulated: false, ok: null, warnings: [danger, note] })).toBe('danger');
+  expect(careOf({ ...done, warnings: [danger] })).toBe('danger');
 });

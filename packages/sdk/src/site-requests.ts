@@ -54,7 +54,7 @@ export type SiteRequest = {
    * confirm such a connect plainly, as the approval gives that page the site's address and its funds.
    */
   | { kind: 'connect'; name: string | null; iconUri: string | null; verification: Verification; known: boolean }
-  /** `message`: the text of a `personal_sign` (or its hex when it is no text), or the typed data's JSON. */
+  /** `message`: the text of a `personal_sign` (or its hex when it is no text), or the typed data's JSON, with only what the signature covers. */
   | { kind: 'sign'; method: 'personal_sign' | 'eth_signTypedData_v4'; message: string }
   /**
    * `value` in wei; `data` as the site gave it; `fee`: the most that the network fee can be, in wei
@@ -194,7 +194,23 @@ const message = (raw: unknown): { signed: string | Uint8Array; text: string } =>
 
 type TypedData = { domain: Record<string, unknown>; types: Record<string, Array<{ name: string; type: string }>>; message: Record<string, unknown>; primaryType?: string };
 
-/** `eth_signTypedData_v4`'s data: the second parameter, as JSON or as an object (copied, so that the site cannot change it later); its domain's network must be the site's. */
+/**
+ * A value of typed data with only what is signed. A field that its type does not have is not in the
+ * hash: a site could show the user a line that the signature does not cover. A `bool` is signed as
+ * what JavaScript takes it for (the text "false" is true), so it shows as that. A wrong value stays
+ * as it is: the hash refuses it.
+ */
+const signedPart = (types: TypedData['types'], type: string, value: unknown): unknown => {
+  const item = /^(.+)\[\d*\]$/.exec(type);
+  if (item) return Array.isArray(value) ? value.map((v) => signedPart(types, item[1]!, v)) : value;
+  if (type === 'bool') return !!value;
+  const fields = Object.hasOwn(types, type) ? types[type] : undefined;
+  if (!fields || !value || typeof value !== 'object') return value;
+  // Own properties, both ways: a field can have the name of a property of every object.
+  return Object.fromEntries(fields.filter((f) => Object.hasOwn(value, f.name)).map((f) => [f.name, signedPart(types, f.type, (value as Record<string, unknown>)[f.name])]));
+};
+
+/** `eth_signTypedData_v4`'s data: the second parameter, as JSON or as an object (copied, so that the site cannot change it later), with only what is signed; its domain's network must be the site's. */
 const typedData = (params: unknown[], chainId: number): TypedData => {
   const raw = params[1];
   let parsed: unknown;
@@ -210,11 +226,16 @@ const typedData = (params: unknown[], chainId: number): TypedData => {
   const types = signedTypes(d);
   // Checked now, so that data that cannot be signed is refused with no question.
   try {
-    TypedDataEncoder.hash((d.domain ?? {}) as never, types, d.message);
+    const primaryType = TypedDataEncoder.getPrimaryType(types);
+    // The hash refuses a field that no domain has, but not one that is null: that one is not signed.
+    const domain = Object.fromEntries(Object.entries(d.domain ?? {}).filter(([, v]) => v != null));
+    const signed = { domain, types, primaryType, message: signedPart(types, primaryType, d.message) as TypedData['message'] };
+    // What shows is what is signed, or there is no question.
+    if (TypedDataEncoder.hash(signed.domain, types, signed.message) !== TypedDataEncoder.hash((d.domain ?? {}) as never, types, d.message)) throw new Error('it does not show as it is signed.');
+    return signed;
   } catch (e) {
     throw new ProviderError(-32602, `The typed data cannot be signed: ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}`);
   }
-  return { ...d, types };
 };
 
 /**
@@ -400,6 +421,8 @@ export const createSiteRequests = ({
     // `input`: the newer name of `data`.
     const data = raw.data ?? raw.input ?? '0x';
     if (!isHexString(data, true)) throw new ProviderError(-32602, 'The transaction’s data is not hex.');
+    // As in a batch (`callsOf`): with the smart account's code, the address would run it (`execute`), with calls that no line of the question names.
+    if (to === address && data !== '0x') throw new ProviderError(-32602, 'A call to the site’s own address is not possible.');
     const tx: TransactionRequest = { to, value: raw.value == null ? 0n : qty(raw.value, 'value'), data };
     if (raw.gas != null) tx.gasLimit = qty(raw.gas, 'gas');
     if (raw.gasPrice != null) tx.gasPrice = qty(raw.gasPrice, 'gas price');

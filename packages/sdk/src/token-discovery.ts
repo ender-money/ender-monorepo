@@ -13,8 +13,9 @@ import type { TokensService } from './tokens';
  * backend gave them from its feed of the user's transfers.
  *
  * Each address keeps, for each network, the last block read (wallet database, `meta`): a scan reads
- * from the oldest of the addresses' blocks (a first one, the last `windowBlocks`), and reads the
- * last `reorgBlocks` again, for a reorg or an RPC that was behind. What a log names (a contract, an
+ * from it (a first one, the last `windowBlocks`), and reads the last `reorgBlocks` again, for a reorg
+ * or an RPC that was behind. No request has more than one address, as for the public balances: the RPC
+ * is not told that the addresses are one wallet's. What a log names (a contract, an
  * NFT) waits in a list, saved with the blocks read in one write, until the list learns it or refuses
  * it (not a token, a name that is an ad); a read that fails leaves it for a later scan, at the end of
  * the list, so that what always fails does not hold up the rest. A refused one is kept with the
@@ -45,8 +46,8 @@ export type TokenDiscoveryService = Store<TokenDiscoveryState> &
 export type DiscoverySpec = {
   /** The `meta` keys' prefix: each discovery keeps its own blocks and lists. */
   name: string;
-  /** The topics of each `eth_getLogs` of a range, for the addresses (zero-padded to 32 bytes). */
-  filters(to: string[]): Array<Array<string | string[] | null>>;
+  /** The topics of each `eth_getLogs` of a range, for one address (zero-padded to 32 bytes). */
+  filters(to: string): Array<Array<string | string[] | null>>;
   /** What a log names, lower case (a token's contract; an NFT's `contract:id`). None: not for this list. */
   keys(log: Log): string[];
   /** On the network's list already, or not to be learned (hidden): such a key does not wait. */
@@ -146,13 +147,13 @@ export const createLogDiscovery = ({
   };
 
   /**
-   * Reads the new blocks of `n` for `to`; what each range names joins the waiting list, saved with
-   * the addresses' blocks in one write. The network's RPCs in turn (many free ones refuse a log
+   * Reads the new blocks of `n` for the address `a`, one of the wallet's (`all`); what each range names
+   * joins the waiting list, saved with the address's block in one write. The network's RPCs in turn (many free ones refuse a log
    * query with no contract in it, or a long range): the next one goes on from the blocks saved.
    * None that answers: the last one's error.
    */
-  const scanNetwork = async (d: SharedSql, n: NetworkInfo, to: string[], mine: number): Promise<void> => {
-    const filters = spec.filters(to.map((a) => zeroPadValue(a, 32)));
+  const scanNetwork = async (d: SharedSql, n: NetworkInfo, a: string, all: string[], mine: number): Promise<void> => {
+    const filters = spec.filters(zeroPadValue(a, 32));
     let last: unknown = new Error('The network has no RPC.');
     const chunk = Math.min(chunkBlocks, n.logBlocks ?? chunkBlocks);
     for (const url of n.rpcUrls) {
@@ -160,15 +161,14 @@ export const createLogDiscovery = ({
       const provider = new JsonRpcProvider(url, n.chainId, { staticNetwork: true, batchMaxCount: 1 });
       try {
         const latest = await provider.getBlockNumber();
-        // Each address from its own block, a few back (a reorg); a new one, or one too far behind, from the window.
-        const starts = await Promise.all(
-          to.map(async (a) => {
-            const saved = Number((await getMeta(d, cursorKey(n.chainId, a))) ?? NaN);
-            return Number.isFinite(saved) && latest - saved <= chunkBlocks * maxChunks ? Math.max(0, saved + 1 - reorgBlocks) : Math.max(0, latest - windowBlocks + 1);
-          }),
-        );
-        const start = Math.min(...starts);
-        let from = start;
+        // From the address's own block, a few back (a reorg); a new one, or one too far behind, from the window.
+        const startOf = async (x: string): Promise<number> => {
+          const saved = Number((await getMeta(d, cursorKey(n.chainId, x))) ?? NaN);
+          return Number.isFinite(saved) && latest - saved <= chunkBlocks * maxChunks ? Math.max(0, saved + 1 - reorgBlocks) : Math.max(0, latest - windowBlocks + 1);
+        };
+        // The first block that a scan of any address can still read.
+        const oldest = Math.min(...(await Promise.all(all.map(startOf))));
+        let from = await startOf(a);
         while (from <= latest) {
           if (mine !== generation || !shows(n)) return;
           const end = Math.min(latest, from + chunk - 1);
@@ -181,8 +181,8 @@ export const createLogDiscovery = ({
           for (const l of logs) for (const k of spec.keys(l)) if (!first.has(k)) first.set(k, l.blockNumber);
           if (mine !== generation) return;
           const waiting = await readList(d, waitingKey(n.chainId));
-          // Below the scan's first block, a refusal is not seen again (the blocks are read): it goes.
-          const refused = (await readList(d, refusedKey(n.chainId))).filter((r) => r.b >= start);
+          // Below the oldest block that a scan reads, a refusal is not seen again (the blocks are read): it goes.
+          const refused = (await readList(d, refusedKey(n.chainId))).filter((r) => r.b >= oldest);
           const skip = spec.known(n.chainId);
           for (const x of [...waiting, ...refused]) skip.add(x.a);
           // Not what waits, was refused, or is in the list already: those would fill the list again at each read.
@@ -195,11 +195,9 @@ export const createLogDiscovery = ({
           await d.transaction(async (tx) => {
             await setMeta(tx, waitingKey(n.chainId), JSON.stringify(waiting));
             await setMeta(tx, refusedKey(n.chainId), JSON.stringify(refused));
-            for (const a of to) {
-              const saved = Number((await getMeta(tx, cursorKey(n.chainId, a))) ?? NaN);
-              // Never back: an address that read further keeps its blocks.
-              if (done >= 0 && !(saved >= done)) await setMeta(tx, cursorKey(n.chainId, a), String(done));
-            }
+            const saved = Number((await getMeta(tx, cursorKey(n.chainId, a))) ?? NaN);
+            // Never back: an address that read further keeps its blocks.
+            if (done >= 0 && !(saved >= done)) await setMeta(tx, cursorKey(n.chainId, a), String(done));
           });
           if (unfit !== undefined) return;
           from = end + 1;
@@ -259,7 +257,10 @@ export const createLogDiscovery = ({
       shownNetworks(networks.getState()).map(async (n) => {
         scanned.add(n.key);
         try {
-          await scanNetwork(d, n, to, mine);
+          // One after the other: they share the waiting list. One that fails does not stop the next ones.
+          let failure: unknown = null;
+          for (const a of to) await scanNetwork(d, n, a, to, mine).catch((e: unknown) => void (failure ??= e ?? new Error('unknown')));
+          if (failure) throw failure;
         } catch (e) {
           // Many free RPCs refuse such a query: the user can add one that answers, or add the asset by its address.
           errors[n.key] = `No RPC of ${n.shortName} answered a log query for the wallet's addresses: ${(e instanceof Error ? e.message : String(e)).slice(0, 160)}`;

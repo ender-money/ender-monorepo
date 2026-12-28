@@ -34,7 +34,7 @@ import type { SiteQuestions } from '../core/site';
 import { withListing } from '../registry';
 import { NotYet, PRIVATE } from './index';
 import { SITE_NFT } from './nfts';
-import type { AccountsState, Activity, Blocked, Holding, Network, NetworkForm, Nft, NftSendDraft, NftsState, NetworksState, Pending, PortfolioState, Scan, SiteRequest, SitesState, TokenInfo, Transfer } from './index';
+import type { AccountsState, Activity, Blocked, Holding, Network, NetworkForm, Nft, NftSendDraft, NftsState, NetworksState, Pending, PortfolioState, Scan, SiteRequest, SitesState, TokenInfo, Transfer, TxPreview } from './index';
 
 /** RAILGUN's buckets of notes that wait on proof of innocence: they clear by themselves. */
 const WAITS = new Set(['ShieldPending', 'ProofSubmitted', 'MissingInternalPOI', 'MissingExternalPOI']);
@@ -169,6 +169,16 @@ export const requestOf = (r: SdkSiteRequest, networks: SdkNetworks | null = null
   if (r.method === 'personal_sign') return { ...base, kind: 'sign', message: r.message, typed: null };
   const d = JSON.parse(r.message) as { domain?: unknown; types?: Record<string, Array<{ type?: string }>>; message?: unknown; primaryType?: unknown };
   return { ...base, kind: 'sign', message: pretty(d.message), typed: { domain: pretty(d.domain), primaryType: primaryOf(d) } };
+};
+
+/**
+ * What needs a second step before the yes to a site's transaction: its check still runs, it has a
+ * warning with danger, or there was no check at all, as a site can make the check fail. Null: nothing.
+ */
+export const careOf = (preview: TxPreview): 'pending' | 'danger' | 'unchecked' | null => {
+  if (preview.status === 'pending') return 'pending';
+  if (preview.warnings.some((w) => w.danger)) return 'danger';
+  return preview.simulated ? null : 'unchecked';
 };
 
 export type SdkStates = {

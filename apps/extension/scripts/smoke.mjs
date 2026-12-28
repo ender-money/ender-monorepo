@@ -1155,13 +1155,28 @@ try {
   const helper = await browser.newPage();
   await helper.goto(`${origin}/gallery.html`);
   for (const kind of ['connect', 'sign']) await helper.evaluate((kind) => chrome.runtime.sendMessage({ type: 'mock-request-arrived', kind }), kind);
-  await helper.close();
   await page.bringToFront();
   await page.waitForSelector(`${sheet} [data-request="connect"]`);
   await page.keyboard.press('Escape');
   await page.waitForSelector(`${sheet} [data-request="sign"]`);
   await shoot('request-sheet');
   await click('Sign', 'button', sheet);
+  await sheetGone();
+  // Two questions, and quick clicks on the yes of the first one: only the first click answers. The
+  // second question comes to the same place, and takes a yes a moment later.
+  for (let i = 0; i < 2; i++) await helper.evaluate(() => chrome.runtime.sendMessage({ type: 'mock-request-arrived', kind: 'sign' }));
+  await helper.close();
+  await page.waitForSelector(`${sheet} .request .btn-primary:not([disabled])`, { timeout: 10_000 });
+  const yes = await page.$eval(`${sheet} .request .btn-primary`, (el) => {
+    const box = el.getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  });
+  for (let i = 0; i < 4; i++) {
+    await page.mouse.click(yes.x, yes.y);
+    await new Promise((done) => setTimeout(done, 100));
+  }
+  if (!(await page.$(`${sheet} [data-request="sign"]`))) errors.push('a double-click on the yes of a question answered the next question too');
+  else await click('Sign', 'button', sheet);
   await sheetGone();
   if ((await page.$$('[data-screen="sites"] .row')).length !== 2) errors.push('the connect request that Escape refused changed the connected sites');
 

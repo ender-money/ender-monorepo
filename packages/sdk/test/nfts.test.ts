@@ -416,3 +416,36 @@ it('nfts: metadata retries skip a network that left the list, and a read that fa
   expect(nfts.getState().nfts.find((x) => x.chainId === 31337)?.name).toBe('Far #5');
   await nfts.close();
 }, 30_000);
+
+it("nfts: an ERC-1155 that two of the wallet's addresses hold; no request has both addresses", async () => {
+  const w = await setup();
+  await w.accounts.create({ label: 'one' });
+  const other = (await w.accounts.create({ label: 'two' })).address.toLowerCase();
+  const me = w.me.toLowerCase();
+  const items = await w.deploy(NFT1155_CODE, json({ name: 'Item' }));
+  await w.mint1155(items, 5n, 3n);
+  await w.tx(items, NFT.encodeFunctionData('mint(address,uint256,uint256)', [other, 5n, 1n]));
+  const bodies: string[] = [];
+  const proxy = Bun.serve({
+    port: 0,
+    fetch: async (req) => {
+      const body = await req.text();
+      bodies.push(body.toLowerCase());
+      return new Response(await (await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body })).text(), { headers: { 'content-type': 'application/json' } });
+    },
+  });
+  try {
+    const net = { ...LOCAL, rpcUrls: [`http://127.0.0.1:${proxy.port}`] };
+    const nfts = createNfts({ networks: store<NetworksState>({ phase: 'ready', networks: [net], active: net, showTestnets: true, error: null }), accounts: w.accounts, send: noSends, transport: server({}).transport });
+    await nfts.open(w.db, w.words);
+    await nfts.add(31337, items, '5');
+    expect(nfts.getState().nfts.map((x) => [x.owner, x.balance]).sort()).toEqual([[me, '3'], [other, '1']].sort());
+    const has = (a: string) => bodies.filter((b) => b.includes(a.slice(2)));
+    expect(has(me).length).toBeGreaterThan(0);
+    expect(has(other).length).toBeGreaterThan(0);
+    expect(has(me).filter((b) => b.includes(other.slice(2)))).toEqual([]);
+    await nfts.close();
+  } finally {
+    proxy.stop(true);
+  }
+});
