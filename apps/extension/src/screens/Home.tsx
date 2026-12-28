@@ -442,7 +442,7 @@ export const Home = ({
           <Button variant="secondary" icon="swap" className="stag" style={nth(2)} onClick={() => nav.go({ name: 'swap' })}>
             Swap
           </Button>
-          {/* Endy stands on the last button. While the balances are hidden he does not look either. */}
+          {/* Endy stands on the shore, above the last button. While the balances are hidden he does not look either. */}
           {__WEB__ ? <WebEndy sleeping={hidden} /> : <button type="button" className={hidden ? 'endy asleep' : 'endy'} aria-label="Say hello to Endy" onClick={(event) => {
             if (!lessMotion()) event.currentTarget.animate(
               [{ transform: 'none' }, { transform: 'translateY(-9px) rotate(-10deg)' }, { transform: 'rotate(5deg)' }, { transform: 'none' }],

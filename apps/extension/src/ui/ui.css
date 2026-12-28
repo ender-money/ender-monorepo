@@ -280,7 +280,7 @@ button { cursor: pointer; }
   /* The home opens from Endy as a circle: the two pictures never show one through the other. */
   @keyframes open-valley { from { --hole: 0px; } }
   @keyframes settle-endy {
-    from { transform: translate(calc(-50cqw + 50%), calc(var(--valley-height) * .44 - var(--hero) + 28px + 50%)) scale(1.05); }
+    from { transform: translate(calc(-50cqw + 50% + 6px), calc(var(--valley-height) * .44 - var(--hero) + 20px + 50%)) scale(1.05); }
     64% { transform: translate(-6%, -6%) rotate(5deg); }
   }
   .layer[data-motion="left"] .view { --direction: -1; }
@@ -542,8 +542,8 @@ button { cursor: pointer; }
   :root:not([data-theme]) .landscape { background-image: var(--landscape-night); }
 }
 .address-cover { height: clamp(60px, 10vh, 84px); margin: 0 20px 6px; border-radius: 14px; background-size: 100% 100%; }
-/* The top of home: the picture under the bar, and the three buttons over its lower edge. */
-.home-top { --hero: 336px; --endy: min(41cqw, 160px); position: relative; container-type: inline-size; margin-top: -60px; }
+/* The top of home: the picture under the bar, and the three buttons below it. */
+.home-top { --hero: 312px; --endy: min(41cqw, 160px); position: relative; container-type: inline-size; margin-top: -60px; }
 .scenery {
   --art: calc(var(--hero) - 18px); --ground: light-dark(var(--ground-day), var(--ground-night));
   position: relative; overflow: clip;
@@ -553,7 +553,7 @@ button { cursor: pointer; }
   /* The picture keeps its shape, and a narrow page cuts its sides. Below it, its own ground goes on. */
   background-color: var(--ground); background-position: top; background-size: max(100%, var(--art) * 180 / 132) var(--art);
 }
-/* The page starts behind the buttons, with an edge that is almost straight. */
+/* The page starts above the buttons, with an edge that is almost straight. */
 .scenery::after {
   content: ''; position: absolute; inset: auto 0 -1px; height: 24px; pointer-events: none; background: var(--bg);
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 390 24' preserveAspectRatio='none'%3E%3Cpath d='M0 12Q205 23 390 7V24H0Z'/%3E%3C/svg%3E") 0 0 / 100% 100%;
@@ -565,8 +565,8 @@ button { cursor: pointer; }
 .base:not(.scrolled):has([data-screen=home]:not([hidden])) .bar-top,
 .bar-top .icon-btn { color: var(--sky-ink); }
 .scrolled .bar-top .icon-btn, .base:has([data-screen=home][hidden]) .bar-top .icon-btn { color: var(--fg); }
-/* He stands on the last button. The box ends at his feet, so that the button gets its own taps. */
-.endy { position: absolute; z-index: 1; right: 0; bottom: 100%; width: var(--endy); height: calc(var(--endy) * .944); border: 0; padding: 0; background: none; border-radius: 50%; }
+/* He stands on the shore, above the last button. The box ends at his feet. */
+.endy { position: absolute; z-index: 1; right: 6px; bottom: calc(100% + 20px); width: var(--endy); height: calc(var(--endy) * .944); border: 0; padding: 0; background: none; border-radius: 50%; }
 .valley-endy { display: block; filter: drop-shadow(0 8px 8px #07181745); }
 .endy::before { display: block; pointer-events: none; filter: drop-shadow(0 2px 3px #07181738); }
 .endy.asleep::before { background-image: url('art/endy.svg#sleep'); }
@@ -585,11 +585,13 @@ button { cursor: pointer; }
 /* Price coverage stays beside the total. */
 .total-wrap { position: relative; display: inline-block; }
 .total-note { position: absolute; left: 100%; top: 50%; translate: 2px -50%; }
-.acts { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: -28px; padding: 0 16px; }
+.acts { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0 16px; }
 .acts .btn { flex-direction: column; gap: 4px; min-width: 0; height: 60px; padding: 0 6px; border-radius: 19px; font-size: var(--size-label); line-height: 16px; }
 .acts .btn .icon { width: 20px; height: 20px; }
 /* A short panel, and the pop-up: less picture, so that the list starts in view. */
-@media (max-height: 680px) { .home-top { --hero: 268px; --endy: min(33cqw, 122px); } }
+@media (max-height: 680px) { .home-top { --hero: 250px; --endy: min(33cqw, 122px); } }
+/* There, and on a narrow page, a smaller total stays clear of what stands in the picture. */
+@media (max-height: 680px) or (max-width: 360px) { .total { font-size: clamp(30px, 9cqw, 42px); } }
 /* The tabs and the network selector: they stay in view when the list moves. */
 .tabrow { position: sticky; top: 60px; z-index: 4; display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 0 16px; background: color-mix(in srgb, var(--bg) 76%, transparent); backdrop-filter: blur(16px); }
 .home .tabrow .seg { height: 44px; }
@@ -1191,9 +1193,9 @@ html.web .unlock-card .btn-primary:disabled { opacity: .65; }
   html.web .scenery::after { content: none; }
   html.web .balance-toggle { font-size: var(--size-button); }
   html.web .total { font-size: clamp(38px, 6.3cqw, 53px); line-height: 1.16; }
-  html.web .home .acts { margin-top: -30px; gap: 12px; padding: 0 24px; }
+  html.web .home .acts { margin-top: 12px; gap: 12px; padding: 0; }
   html.web .home .acts .btn { font-size: var(--size-body); }
-  html.web .endy { right: 5%; }
+  html.web .endy { right: 5%; bottom: calc(100% + 24px); }
   html.web .home .tabrow { padding-inline: 0; margin-top: 18px; }
   html.web .home :is(.next-card, .get-started) { margin-inline: 0; }
   html.web .home .tabrow .seg { max-width: 240px; }

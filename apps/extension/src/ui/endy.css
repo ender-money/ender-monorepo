@@ -20,7 +20,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .valley-endy.endy-play > svg { animation: hover-endy 4s ease-in-out infinite; }
-  /* On home he stands on a button: he breathes, and his feet stay where they are. */
+  /* On home he stands on the shore: he breathes, and his feet stay where they are. */
   .endy.endy-play > svg { animation: endy-breathes 4.6s ease-in-out infinite; }
   .endy-play:active > svg { scale: .96; }
   .endy-play [data-trick] :is(.endy-actor, .endy-wing, .endy-eye, .endy-lid, .endy-heart, .endy-blush) {

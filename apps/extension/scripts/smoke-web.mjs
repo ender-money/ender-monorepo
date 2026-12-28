@@ -667,12 +667,12 @@ try {
     check(!(await visible('.side')) && (await visible('.dock')), `${theme}: a narrow window has the sidebar, or no dock`);
     check(await page.$eval('.bar-top .sigil', (el) => el.innerHTML) === chosen, `${theme}: narrow Home lost the chosen palette`);
     await shoot('narrow-home');
-    // Endy stands on the Swap button, and the button gets its own taps, up to its edge.
+    // The buttons are below the picture, Endy stands in it, and the Swap button gets its own taps, up to its edge.
     const stands = await page.evaluate(() => {
-      const [endy, swap] = [document.querySelector('.endy'), document.querySelector('.acts .btn:nth-of-type(3)')].map((el) => el.getBoundingClientRect());
-      return { gap: Math.round(swap.top - endy.bottom), hit: document.elementFromPoint(swap.left + swap.width / 2, swap.top + 2)?.closest('.btn, .endy')?.className ?? null };
+      const [endy, swap, picture] = [document.querySelector('.endy'), document.querySelector('.acts .btn:nth-of-type(3)'), document.querySelector('.scenery')].map((el) => el.getBoundingClientRect());
+      return { below: Math.round(swap.top - picture.bottom), inside: Math.round(picture.bottom - endy.bottom), hit: document.elementFromPoint(swap.left + swap.width / 2, swap.top + 2)?.closest('.btn, .endy')?.className ?? null };
     });
-    check(stands.gap === 0 && stands.hit?.includes('btn'), `${theme}: Endy and the Swap button: ${JSON.stringify(stands)}`);
+    check(stands.below >= 0 && stands.inside > 0 && stands.hit?.includes('btn'), `${theme}: Endy and the Swap button: ${JSON.stringify(stands)}`);
     // The bar has the total when home's own is behind it.
     const barShows = (total) => page.waitForFunction((total) => getComputedStyle(document.querySelector('.bar-total')).opacity === (total ? '1' : '0'), { timeout: 2000 }, total).then(() => true, () => false);
     check(await barShows(false), `${theme}: the bar shows the total at the top of home`);
