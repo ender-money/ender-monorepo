@@ -792,7 +792,7 @@ try {
   await click('Uniswap', 'button', '[data-list="activity"]');
   await sheetIs('activity');
   const siteSheet = await text('dialog[open]');
-  for (const part of ['Sent for a site', 'SiteUniswap · app.uniswap.org', 'AddressUniswap', 'To0x', 'Amount0.02 ETH', 'NetworkEthereum Mainnet'])
+  for (const part of ['Sent for a site', 'SiteUniswap · app.uniswap.org', 'AddressUniswap', 'To0x', 'Amount0.02 ETH', 'NetworkEthereum'])
     if (!siteSheet.includes(part)) errors.push(`the details of a site's transaction do not show "${part}": ${siteSheet}`);
   // A confirmed transaction is the usual case: only another state has a line.
   if (siteSheet.includes('Status')) errors.push("the details of a confirmed transaction have a line \"Status\"");
@@ -852,7 +852,7 @@ try {
   // one: here, home's lists on one network.
   await searchOpen();
   await find('eth');
-  if ((await results()).join() !== '>Ether,Ethereum Mainnet,Wrapped Ether') errors.push(`"eth" finds ${await results()}`);
+  if ((await results()).join() !== '>Ether,Ethereum,Wrapped Ether') errors.push(`"eth" finds ${await results()}`);
   await shoot('search-results');
   await page.keyboard.press('ArrowUp');
   await page.waitForFunction(() => document.querySelectorAll('[role="option"]')[1]?.getAttribute('aria-selected') === 'true');
@@ -1018,11 +1018,11 @@ try {
   await screen('networks');
   if ((await page.$eval(testnets, (el) => el.getAttribute('aria-checked'))) !== 'false') errors.push('a new wallet has the test networks on');
   const mainnets = await page.$$eval('[data-screen="networks"] .row .row-title', (titles) => titles.map((el) => el.textContent));
-  if (mainnets.join() !== 'Ethereum Mainnet,Arbitrum One,Polygon,BNB Smart Chain') errors.push(`with the test networks off, the networks are ${mainnets}`);
+  if (mainnets.join() !== 'Ethereum,Arbitrum,Polygon,BSC') errors.push(`with the test networks off, the networks are ${mainnets}`);
   await page.locator(testnets).click();
   await page.waitForSelector(`${testnets}[aria-checked="true"]`);
   const nets = await page.$$eval('[data-screen="networks"] .row', (rows) => rows.map((row) => row.textContent));
-  if (nets.length !== 5 || !/^Ethereum MainnetChain 1 · eth\.drpc\.org\$[\d,]+\.\d\d$/.test(nets[0]) || !nets[4].endsWith('$0.00')) errors.push('the networks are ' + nets.join(' | '));
+  if (nets.length !== 5 || !/^EthereumChain 1 · eth\.drpc\.org\$[\d,]+\.\d\d$/.test(nets[0]) || !nets[4].endsWith('$0.00')) errors.push('the networks are ' + nets.join(' | '));
   if ((await page.$$('.net-configured button.row')).length !== 5) errors.push('a pre-added network cannot be opened');
   await shoot('networks');
   await back('settings');
@@ -1112,7 +1112,7 @@ try {
         return rect.height > 0 && rect.top >= 0 && rect.bottom <= innerHeight;
       };
       const network = box.querySelector('.request-site .request-network');
-      if (!network?.textContent.includes('Ethereum Mainnet · Chain ID 1') || !network.querySelector('.network-icon') || !visible(network))
+      if (!network?.textContent.includes('Ethereum · Chain ID 1') || !network.querySelector('.network-icon') || !visible(network))
         return 'the approval does not show the requested network under the origin';
       const actions = box.querySelector('.request-actions');
       if (!visible(actions) || Math.abs(actions.getBoundingClientRect().bottom - innerHeight) > 1)
@@ -1522,7 +1522,7 @@ try {
     return ended === 'refused' ? text('[data-screen="add-network"] [data-problem]') : null;
   };
   for (const [chainId, url, said] of [
-    ['1', `http://127.0.0.1:8545/${KEY_IN_URL}`, 'Chain ID 1 is already in the list: Ethereum Mainnet.'],
+    ['1', `http://127.0.0.1:8545/${KEY_IN_URL}`, 'Chain ID 1 is already in the list: Ethereum.'],
     ['31337', `http://rpc.example.com/${KEY_IN_URL}`, 'Not an HTTPS URL: rpc.example.com'],
     ['31337', `https://dead.example.com/${KEY_IN_URL}`, 'dead.example.com did not answer: no answer in 8 s'],
   ]) {
@@ -1717,7 +1717,7 @@ try {
   await nftClick('Harbor Day Ticket');
   await sheetIs('nft');
   const nftSheet = await text(sheet);
-  for (const part of ['Harbor Day Ticket', 'Harbor Tickets', 'NetworkArbitrum One', 'Held byNFT drops · 0x9e3c…b0d4', 'StandardERC-1155', 'How many5', 'Token ID1', 'Contract0x', 'The wallet does not know this NFT', 'Do not open a site that an NFT names'])
+  for (const part of ['Harbor Day Ticket', 'Harbor Tickets', 'NetworkArbitrum', 'Held byNFT drops · 0x9e3c…b0d4', 'StandardERC-1155', 'How many5', 'Token ID1', 'Contract0x', 'The wallet does not know this NFT', 'Do not open a site that an NFT names'])
     if (!nftSheet.includes(part)) errors.push(`the sheet of an NFT does not show "${part}": ${nftSheet}`);
   if (nftSheet.includes('NameHarbor') || nftSheet.includes('CollectionHarbor')) errors.push(`the sheet of an NFT repeats its head in rows: ${nftSheet}`);
   if (/\bsafe\b/i.test(nftSheet) || dollarValue.test(nftSheet)) errors.push(`the sheet of an NFT says "safe" or has a dollar value: ${nftSheet}`);
@@ -1803,7 +1803,7 @@ try {
   await click('Read the NFT');
   await page.waitForSelector('[data-added]', { visible: true });
   const readNft = await text('[data-added]');
-  for (const part of ['Added Art #9', 'Added Art', 'NetworkEthereum Mainnet', 'Held byAccount 1', 'StandardERC-721', 'Token ID9', ART, 'The wallet does not know this NFT']) if (!readNft.includes(part)) errors.push(`what the wallet read of the NFT does not have "${part}": ${readNft}`);
+  for (const part of ['Added Art #9', 'Added Art', 'NetworkEthereum', 'Held byAccount 1', 'StandardERC-721', 'Token ID9', ART, 'The wallet does not know this NFT']) if (!readNft.includes(part)) errors.push(`what the wallet read of the NFT does not have "${part}": ${readNft}`);
   await shoot('add-nft-read');
   await click('Hide it');
   await page.waitForFunction(() => !document.querySelector('[data-added]'));

@@ -136,7 +136,7 @@ export const AddToken = ({ network: first }: { network?: string }) => {
             <div>
               <KeyValue label="Symbol">{added.symbol}</KeyValue>
               <KeyValue label="Decimals">{added.decimals}</KeyValue>
-              <KeyValue label="Network">{networks.find((n) => n.key === added.network)?.name ?? added.network}</KeyValue>
+              <KeyValue label="Network">{networks.find((n) => n.key === added.network)?.shortName ?? added.network}</KeyValue>
             </div>
             <div className="fact">
               <span>Contract</span>
@@ -176,7 +176,7 @@ export const AddToken = ({ network: first }: { network?: string }) => {
       >
         <h2 className="send-label">Network</h2>
         <div className="send-card">
-          {chosen && <Pick name="network" picture={<NetworkIcon network={chosen} size={30} />} title={chosen.name} onClick={() => setChoosing(true)} />}
+          {chosen && <Pick name="network" picture={<NetworkIcon network={chosen} size={30} />} title={chosen.shortName} onClick={() => setChoosing(true)} />}
         </div>
         <form id="add-token" className="sheet-pad" style={{ paddingTop: 12 }} onSubmit={read}>
           <Field
@@ -206,7 +206,7 @@ export const AddToken = ({ network: first }: { network?: string }) => {
             <Row
               key={n.key}
               leading={<NetworkIcon network={n} size={32} />}
-              title={n.name}
+              title={n.shortName}
               meta={`Chain ${n.chainId}`}
               end={n.key === chosen?.key ? chosenMark : undefined}
               onClick={() => {

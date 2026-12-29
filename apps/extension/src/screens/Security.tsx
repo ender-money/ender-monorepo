@@ -221,7 +221,7 @@ export const Security = ({ phrase }: { phrase?: true }) => {
       <SectionHeader title="Recovery" />
       <Row title="Show the recovery phrase" meta={vault.passkey ? `${vault.passkey.saved ? '' : 'Not saved yet. '}The way back if you lose your passkey` : 'The only way to get the wallet back'} onClick={() => open('phrase')} />
       <div className="body" aria-live="polite">
-        {note && <Notice>{note}</Notice>}
+        {note && <Notice tone="success">{note}</Notice>}
         {error && <Notice tone="negative">{error}</Notice>}
         <Button variant="danger" size="lg" block onClick={() => open('delete')}>
           Delete the wallet from this browser

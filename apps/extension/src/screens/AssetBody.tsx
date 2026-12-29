@@ -1,10 +1,10 @@
-/** What the sheet of a token and the sheet of a group have the same: the words about it, then its balances or its activity. */
+/** What the sheet of a token and the sheet of a group have the same: the headline, the words about it, then its balances or its activity. */
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { useStore } from '@ender/react';
 
 import { useNav } from '../nav';
-import { Segmented } from '../ui';
+import { IconButton, Segmented, Signed, Usd, Veiled } from '../ui';
 import { useWallet } from '../wallet';
 import type { TokenInfo } from '../wallet';
 import { UnreadHistory } from './parts';
@@ -14,6 +14,42 @@ const TABS = [
   { value: 'balances', label: 'Balances' },
   { value: 'activity', label: 'Activity' },
 ] as const;
+
+/**
+ * The headline: the mark and the name, then the value on its own line, and the amount below it. The
+ * amount is exact, as the large one of a review, and it never breaks inside the number while it fits
+ * a line. `value`: none for a token with no price. `price`: of one. `note`: more on the last line.
+ */
+export const AssetHead = ({ mark, name, value, amount, symbol, price, note, onClose }: { mark: ReactNode; name: string; value: ReactNode; amount: string; symbol: string; price?: number | null; note?: ReactNode; onClose: () => void }) => (
+  <div className="sheet-top asset-top">
+    <div className="asset-name">
+      {mark}
+      <h2 className="row-title">{name}</h2>
+      <IconButton icon="close" label="Close" onClick={onClose} />
+    </div>
+    {value != null && (
+      <p className="asset-value">
+        <Veiled>{value}</Veiled>
+      </p>
+    )}
+    <p className="asset-amount" data-alone={value == null || undefined}>
+      <span>
+        <Veiled unit={symbol}>
+          <Signed value={amount} />
+        </Veiled>
+      </span>
+      {price != null && (
+        <>
+          {' '}
+          <span>
+            at <Usd value={price} /> each
+          </span>
+        </>
+      )}
+      {note}
+    </p>
+  </div>
+);
 
 /**
  * `of`: true for a token that the sheet is about. `note`: what the total in the header does not

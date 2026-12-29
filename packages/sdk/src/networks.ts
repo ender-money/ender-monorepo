@@ -546,7 +546,7 @@ export const createNetworks = ({
     const checkList = () => {
       if (previous && !state.networks.includes(previous)) throw new Error('The network changed. Open it again.');
       const taken = state.networks.find((m) => m !== previous && m.chainId === n.chainId);
-      if (taken) throw new Error(`Chain ID ${n.chainId} is already in the list: ${taken.name}.`);
+      if (taken) throw new Error(`Chain ID ${n.chainId} is already in the list: ${taken.shortName}.`);
     };
     checkList();
     if (!keep) for (const url of n.rpcUrls) await probe(url, n.chainId);

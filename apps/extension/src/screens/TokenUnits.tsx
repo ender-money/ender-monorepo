@@ -14,7 +14,7 @@ export function TokenUnits({ choices }: { choices: TokenInfo[] }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const name = (token: TokenInfo) => networks.find((n) => n.key === token.network)?.name ?? token.network;
+  const name = (token: TokenInfo) => networks.find((n) => n.key === token.network)?.shortName ?? token.network;
   const next = /^\d{1,2}$/.test(value) ? Number(value) : NaN;
   const chainId = networks.find((n) => n.key === editing?.network)?.chainId;
   const reference = editing && chainId ? BUILT_IN_TOKENS[chainId]?.find((t) => t.address === editing.address)?.decimals : undefined;

@@ -83,7 +83,7 @@ const NftFacts = ({ nft, holders }: { nft: Nft; holders: Array<{ address: string
   const { networks } = useStore(useWallet().networks);
   return (
     <>
-      <KeyValue label="Network">{networks.find((n) => n.key === nft.network)?.name ?? nft.network}</KeyValue>
+      <KeyValue label="Network">{networks.find((n) => n.key === nft.network)?.shortName ?? nft.network}</KeyValue>
       {holders.map((h) => (
         <KeyValue key={h.address} label="Held by">
           {h.label} · <span className="mono">{short(h.address)}</span>
@@ -290,7 +290,7 @@ export const AddNft = ({ network: first }: { network?: string }) => {
       >
         <h2 className="send-label">Network</h2>
         <div className="send-card">
-          {chosen && <Pick name="network" picture={<NetworkIcon network={chosen} size={30} />} title={chosen.name} onClick={() => setChoosing(true)} />}
+          {chosen && <Pick name="network" picture={<NetworkIcon network={chosen} size={30} />} title={chosen.shortName} onClick={() => setChoosing(true)} />}
         </div>
         <form id="add-nft" className="sheet-pad" style={{ paddingTop: 12 }} onSubmit={read}>
           <Field label="Contract address" name="contract" placeholder="0x…" autoComplete="off" spellCheck={false} className="mono" value={contract} onText={typed(setContract)} autoFocus />
@@ -318,7 +318,7 @@ export const AddNft = ({ network: first }: { network?: string }) => {
             <Row
               key={n.key}
               leading={<NetworkIcon network={n} size={32} />}
-              title={n.name}
+              title={n.shortName}
               meta={`Chain ${n.chainId}`}
               end={n.key === chosen?.key ? chosenMark : undefined}
               onClick={() => {

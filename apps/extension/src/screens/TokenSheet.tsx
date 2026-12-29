@@ -6,13 +6,13 @@ import { etaText } from '@ender/sdk';
 
 import { useNav } from '../nav';
 import type { Route } from '../nav';
-import { Button, Icon, Sheet, SheetTop, Signed, TokenMark, Usd, Veiled, useFail } from '../ui';
+import { Button, Icon, Sheet, TokenMark, Usd, Veiled, useFail } from '../ui';
 import { groupOf } from '../registry';
 import { PRIVATE, hasPrivate, useWallet } from '../wallet';
 import { publicAddresses } from '../wallet/addresses';
 import { amountOf, assetKey, byOwner, holdingsOf, tokenAt, worthOf } from '../wallet/holdings';
 import type { Where } from '../wallet/holdings';
-import { AssetBody } from './AssetBody';
+import { AssetBody, AssetHead } from './AssetBody';
 import { BlockedHelp, Part, TokenNote } from './parts';
 import { WalletBranch } from './WalletBranch';
 
@@ -85,37 +85,21 @@ export const TokenSheet = ({ asset, onClose }: { asset: string | null; onClose: 
       open
       onClose={onClose}
       head={
-        <SheetTop
-          leading={<TokenMark token={token} size={44} />}
-          title={token.name}
-          meta={
-            <>
-              {/* The headline: exact, as the large amount of a review. A list rounds it; this sheet does not. */}
-              <Veiled unit={token.symbol}>
-                <Signed value={count()} />
-              </Veiled>
-              {token.price !== null && (
-                <>
-                  {' · '}
-                  <span className="each">
-                    <Usd value={token.price} /> each
-                  </span>
-                </>
-              )}
-              {!token.builtIn && !token.listed && (
-                <>
-                  {' · '}
-                  <TokenNote token={token} />
-                </>
-              )}
-            </>
-          }
-          value={
-            priced ? (
-              <Veiled>
-                <Usd value={worth()} round="down" />
-              </Veiled>
-            ) : undefined
+        <AssetHead
+          mark={<TokenMark token={token} size={44} />}
+          name={token.name}
+          value={priced ? <Usd value={worth()} round="down" /> : null}
+          amount={count()}
+          symbol={token.symbol}
+          price={token.price}
+          note={
+            !token.builtIn &&
+            !token.listed && (
+              <>
+                {' '}
+                <TokenNote token={token} />
+              </>
+            )
           }
           onClose={onClose}
         />

@@ -47,7 +47,7 @@ export const Networks = () => {
               const worth = n.isTestnet || n.builtIn ? worthText(holdings, tokens, { network: n.key }) : null;
               const waiting = loading && !holdings.some((h) => h.network === n.key);
               return (
-                <Row key={n.key} leading={<NetworkIcon network={n} />} title={n.name}
+                <Row key={n.key} leading={<NetworkIcon network={n} />} title={n.shortName}
                   meta={`Chain ${n.chainId} · ${n.isTestnet ? 'Testnet' : n.rpcHost ?? networkLabel(n)}`}
                   end={<><span className="row-value"><Veiled>{waiting ? '…' : worth ?? '—'}</Veiled></span>{chevron}</>}
                   onClick={() => setOpen(n.key)} />
@@ -72,7 +72,7 @@ export const Networks = () => {
           {!!removed.length && <>
             <h2>Restore networks</h2>
             <div className="net-group net-restore">
-              {removed.map((n) => <Row key={n.key} leading={<NetworkIcon network={n} />} title={n.name}
+              {removed.map((n) => <Row key={n.key} leading={<NetworkIcon network={n} />} title={n.shortName}
                 meta={`Chain ${n.chainId}`} end={<span className="net-link">Restore</span>}
                 onClick={() => void wallet.networks.restore(n.key).catch(fail)} />)}
             </div>
@@ -85,8 +85,8 @@ export const Networks = () => {
           nav.go({ name: 'add-network', preset });
         }} />
       </Sheet>
-      <Sheet title={chosen?.name ?? ''} open={!!chosen} onClose={close}
-        head={chosen && <SheetTop leading={<NetworkIcon network={chosen} />} title={chosen.name} meta={networkLabel(chosen)} value={null} onClose={close} />}>
+      <Sheet title={chosen?.shortName ?? ''} open={!!chosen} onClose={close}
+        head={chosen && <SheetTop leading={<NetworkIcon network={chosen} />} title={chosen.shortName} meta={networkLabel(chosen)} value={null} onClose={close} />}>
         {chosen && <NetworkDetails network={chosen} onClose={close} />}
       </Sheet>
     </>
@@ -198,7 +198,7 @@ const NetworkDetails = ({ network: n, onClose }: { network: Network; onClose: ()
         <ConfirmChange title={confirm === 'remove' ? 'Remove network?' : 'Reset network?'} busy={busy}
           action={confirm === 'remove' ? 'Remove' : 'Reset'} danger={confirm === 'remove'}
           onConfirm={() => change(confirm)} onCancel={() => setConfirm(null)}>
-          <KeyValue label="Network">{n.name} · {n.chainId}</KeyValue>
+          <KeyValue label="Network">{n.shortName} · {n.chainId}</KeyValue>
           <p className="caption">{confirm === 'remove'
             ? 'Balances, tokens and activity will be hidden until you add this network again. Your funds stay on the chain.'
             : 'Ender will restore the original name, currency, decimals, explorer, network type and RPC providers.'}</p>
@@ -238,7 +238,12 @@ export const AddNetwork = ({ preset, edit }: { preset?: DirectoryNetwork; edit?:
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (key: keyof typeof form) => (value: string) => {
-    setForm((f) => ({ ...f, [key]: value }));
+    setForm((f) => ({
+      ...f,
+      [key]: value,
+      // The wallet shows the short name. One that the user did not write goes with the name: empty, it is the name.
+      ...(key === 'name' && edit && ['', edit.shortName].includes(f.shortName) && { shortName: value === edit.name ? edit.shortName : '' }),
+    }));
     setError(null);
     if (key === 'chainId') setProvider('');
   };
@@ -367,7 +372,7 @@ export const AddNetwork = ({ preset, edit }: { preset?: DirectoryNetwork; edit?:
           <KeyValue label="Network">{review.draft.name} · {review.draft.chainId}</KeyValue>
           {review.previous !== review.draft.decimals && <DecimalWarning previous={review.previous} reference={defaultDecimals} next={review.draft.decimals} symbol={review.draft.symbol} />}
           {typeChanged(review.draft.isTestnet) && <TypeChange testnet={review.draft.isTestnet} />}
-          {changedChain && <Notice tone="negative">This replaces {edit?.name} and its RPC settings. Funds and activity stay on the original chain.</Notice>}
+          {changedChain && <Notice tone="negative">This replaces {edit?.shortName} and its RPC settings. Funds and activity stay on the original chain.</Notice>}
           {review.scanFailed && <Notice tone="negative">Ender couldn't verify private scanning on {hostOf(review.draft.rpcUrl)}. Private balances may stop updating. Choose another RPC or save anyway.</Notice>}
           {review.draft.isTestnet && !showTestnets && <p className="caption">This network will be hidden. Turn on Show testnets in Networks to see it.</p>}
         </ConfirmChange>

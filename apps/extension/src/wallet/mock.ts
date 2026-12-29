@@ -549,7 +549,7 @@ export const createMockWallet = (pace = 1): Wallet => {
     if (!symbol.trim() || symbol.trim().length > 12) throw new Error('The currency symbol must have 1 to 12 characters.');
     if (!Number.isInteger(decimals) || decimals < 0 || decimals > 36) throw new Error('Use 0 to 36 decimals.');
     const taken = configured().find((n) => n.key !== key && n.chainId === chainId);
-    if (taken) throw new Error(`Chain ID ${chainId} is already in the list: ${taken.name}.`);
+    if (taken) throw new Error(`Chain ID ${chainId} is already in the list: ${taken.shortName}.`);
     let host = before?.chainId === chainId ? before.rpcHost : null;
     if (rpcUrl.trim()) {
       const m = /^(https?):\/\/([^/?#\s@]+)(?:[/?#]\S*)?$/i.exec(rpcUrl.trim());

@@ -1,5 +1,5 @@
 /** Home: Endy, the total, the three actions, and the lists with the network selector. */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { motion, usd, type WalletPalette } from '@ender/design';
 import { useStore } from '@ender/react';
@@ -8,7 +8,7 @@ import { etaText } from '@ender/sdk';
 import { keepPublic, useKeepPublic } from '../keep-public';
 import { useNav } from '../nav';
 import { WebEndy } from './WebEndy';
-import { Amount, Button, Disc, FADE, Help, Icon, Menu, Notice, Num, Ring, Row, Segmented, Stages, TokenMark, Trace, Usd, Veiled, lessMotion, useCount, useFail, useLandscape, useWide } from '../ui';
+import { Amount, Button, Disc, FADE, Help, Icon, Menu, Notice, Num, Ring, Row, Segmented, Stages, TokenMark, Trace, Usd, Veiled, lessMotion, useCount, useFail, useLandscape, useWide, wide } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
 import { PRIVATE, useWallet } from '../wallet';
 import type { Activity, Holding, TokenInfo, TransferState } from '../wallet';
@@ -17,6 +17,7 @@ import { amountOf, assetKey, firstPublic, holdingsOf, networksUsed, notCounted, 
 import { entryKey } from '../wallet/nfts';
 import { NftRow } from './Nfts';
 import { BlockedHelp, HoldingKind, OldMark, TokenNote, UnreadHistory, labelIn, stagesOf, transferParts } from './parts';
+import { LockLandscape, takeEndy } from './Unlock';
 import { Way } from './Receive';
 import { ActivityRow, claimed, dayOf } from './rows';
 
@@ -199,6 +200,31 @@ export const Home = ({
     const timers = [setTimeout(() => setStep('show'), REST_COMES), setTimeout(() => setStep('settled'), SETTLED)];
     return () => timers.forEach(clearTimeout);
     // Once, at the first show.
+  }, []);
+
+  // After the lock page, Endy goes from his place there to his place here, and on the web that page's picture opens around him.
+  const top = useRef<HTMLDivElement>(null);
+  const [opens, setOpens] = useState(false);
+  useLayoutEffect(() => {
+    const from = takeEndy();
+    const endy = top.current?.querySelector<HTMLElement>('.endy');
+    // A wide screen has a motion of its own (`ui.css`).
+    if (!from || !endy || lessMotion() || wide()) return;
+    // His place here without the motion, which has started already.
+    endy.style.animation = 'none';
+    const to = endy.getBoundingClientRect();
+    endy.style.animation = '';
+    const scale = from.width / to.width;
+    // The drawing is a square at the top of its box, and the box of home is lower than that.
+    const [x, y] = [from.left + from.width / 2, from.top + from.width / 2];
+    endy.style.setProperty('--from', `translate(${x - (to.left + to.width / 2)}px, ${y - (to.top + to.height / 2) - (scale * (to.width - to.height)) / 2}px) scale(${scale})`);
+    if (!__WEB__) return;
+    // The circle ends at the corner of the page that is the furthest from him.
+    const page = top.current!.getBoundingClientRect();
+    const [at, down] = [x - page.left, y - page.top];
+    top.current!.style.setProperty('--eye', `${at}px ${down}px`);
+    top.current!.style.setProperty('--reach', `${Math.hypot(Math.max(at, page.width - at), Math.max(down, innerHeight - down))}px`);
+    setOpens(true);
   }, []);
 
   // The list of a tab comes in from the side of its tab.
@@ -409,7 +435,8 @@ export const Home = ({
 
   return (
     <div className={`home${step === 'pre' ? ' pre' : ''}${step === 'settled' ? ' settled' : ''}`}>
-      <div className="home-top">
+      <div ref={top} className={opens && step !== 'settled' ? 'home-top opened' : 'home-top'}>
+        {opens && step !== 'settled' && <LockLandscape palette={palette} opens />}
         <div className="scenery landscape" style={landscape}>
           <button type="button" className="balance-toggle" aria-pressed={hidden} aria-label={hidden ? 'Show the balances' : 'Hide the balances'} onClick={onHide}>
             Total balance <Icon name="show" size={16} />

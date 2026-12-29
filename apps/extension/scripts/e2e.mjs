@@ -594,7 +594,7 @@ try {
   // 2. The refusals: each one shows its reason, and the list does not change. No RPC of a real
   // network is asked: an URL that is not https is refused before any request.
   for (const [chainId, rpcUrl, said] of [
-    [1, ANVIL_RPC, 'Chain ID 1 is already in the list: Ethereum Mainnet.'],
+    [1, ANVIL_RPC, 'Chain ID 1 is already in the list: Ethereum.'],
     [5, ANVIL_RPC, '127.0.0.1:18545 is an RPC of chain ID 31337, not 5.'],
     [31337, 'http://rpc.example.com:18545/', 'Not an HTTPS URL: rpc.example.com:18545'],
     [31337, 'http://127.0.0.1:18599/', '127.0.0.1:18599 did not answer'],

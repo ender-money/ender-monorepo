@@ -61,7 +61,7 @@ export const Receive = ({ address: first }: { address?: string }) => {
   const entry = publicAddresses(accounts, sites).find((a) => a.address === chosen);
   const address = entry?.address ?? privateAddress;
   // Where a deposit can become private: the networks to name to an exchange.
-  const mains = networks.filter((n) => !n.isTestnet && hasPrivate(networks, n.key)).map((n) => n.name);
+  const mains = networks.filter((n) => !n.isTestnet && hasPrivate(networks, n.key)).map((n) => n.shortName);
   const publicFirst = accounts.find((a) => !a.archived)?.address;
   const choose = (next: string): void => {
     setChosen(next);
