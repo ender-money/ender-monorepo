@@ -125,7 +125,7 @@ test('a token with no price: no "$0.00" where it is alone, and a total that says
   // A source with only such tokens has no dollar value in the list of what pays.
   const sources = sourcesOf(holdings, TOKENS, [{ address: ME, label: 'Account 1' }] as never);
   expect(sources.map((s) => [s.label, s.worth])).toEqual([
-    ['Private balance', '$2,000.00'],
+    ['Railgun', '$2,000.00'],
     ['Account 1', null],
   ]);
 });

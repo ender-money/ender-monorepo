@@ -1,16 +1,15 @@
-/** The addresses of the wallet, each as a code to scan and as text to copy: the private one, and each public one. */
+/** The address of one account, as a code to scan and as text to copy. The account's row is the way to another one. */
 import { useState } from 'react';
-import { short, type IconName } from '@ender/design';
+import type { IconName, Side } from '@ender/design';
 import { useStore } from '@ender/react';
 
 import { useNav } from '../nav';
-import { Card, Disc, Icon, LinkButton, Qr, Row, SectionHeader, Sheet } from '../ui';
+import { Card, Disc, Eye, Icon, LinkButton, Qr, Sheet, Veiled, useLandscape } from '../ui';
 import { PRIVATE, hasPrivate, useWallet } from '../wallet';
-import { listedAddresses, publicAddresses } from '../wallet/addresses';
-import { Pick, SourcePicture, chosenMark } from './form';
-import { CopyButton, Screen } from './parts';
+import { AccountList, SourcePicture, useSources } from './form';
+import { AccountLine, CopyButton, Screen, usePrivateAccount } from './parts';
 
-const OR = new Intl.ListFormat('en', { type: 'disjunction' });
+const AND = new Intl.ListFormat('en', { type: 'conjunction' });
 
 /** The first deposit: most senders, an exchange too, cannot pay a private address, so the wallet asks before it shows one. */
 export const AddFunds = () => {
@@ -45,21 +44,30 @@ export const Way = ({ icon, title, tag, meta, busy, disabled, onClick }: { icon:
   </button>
 );
 
-/** `address`: the public address that shows first. Without it: the private address. */
+/** The address in full. Its first and last characters stand out: they are the ones that people compare. */
+const Address = ({ address, side }: { address: string; side: Side }) => (
+  <code className="address" data-address={side}>
+    <b>{address.slice(0, 7)}</b>
+    {address.slice(7, -5)}
+    <b>{address.slice(-5)}</b>
+  </code>
+);
+
+/** `address`: the public address that shows first. Without it: the Railgun account. */
 export const Receive = ({ address: first }: { address?: string }) => {
-  const wallet = useWallet();
-  const { accounts, privateAddress } = useStore(wallet.accounts);
-  const { sites } = useStore(wallet.sites);
-  const { holdings } = useStore(wallet.portfolio);
-  const { networks } = useStore(wallet.networks);
+  const { sources, addressOf, networks, privateLabel } = useSources();
+  const { accounts } = useStore(useWallet().accounts);
+  const railgun = usePrivateAccount();
   // `PRIVATE`, or one public address.
   const [chosen, setChosen] = useState(first ?? PRIVATE);
   const [choosing, setChoosing] = useState(false);
 
-  const addresses = listedAddresses(accounts, sites, holdings);
   // The address stays the choice when the list has it no more: its last funds went while this screen was open.
-  const entry = publicAddresses(accounts, sites).find((a) => a.address === chosen);
-  const address = entry?.address ?? privateAddress;
+  const entry = addressOf(chosen);
+  const owner = entry?.address ?? PRIVATE;
+  const side: Side = entry ? 'public' : 'private';
+  const address = entry?.address ?? railgun.address;
+  const landscape = useLandscape(address, 'banner', entry ? undefined : railgun.palette);
   // Where a deposit can become private: the networks to name to an exchange.
   const mains = networks.filter((n) => !n.isTestnet && hasPrivate(networks, n.key)).map((n) => n.shortName);
   const publicFirst = accounts.find((a) => !a.archived)?.address;
@@ -80,62 +88,60 @@ export const Receive = ({ address: first }: { address?: string }) => {
           </CopyButton>
         }
       >
-        <SectionHeader title="Into" />
-        <Card list>
-          <Pick
-            name="address"
-            picture={<SourcePicture owner={entry ? entry.address : PRIVATE} />}
-            title={entry ? entry.label : 'Private balance'}
-            meta={entry ? <span className="mono">{short(entry.address)}</span> : undefined}
-            onClick={() => setChoosing(true)}
-          />
-        </Card>
-        <div className="body" style={{ justifyItems: 'center', paddingTop: 18 }}>
+        <Card className="share">
+          {/* Night for the private account, day for a public one, in both themes: the difference shows before a word is read. */}
+          <div className="share-art" data-sky={entry ? 'day' : 'night'} style={address ? landscape : undefined} aria-hidden="true" />
+          <button type="button" className="share-who" data-pick="address" aria-haspopup="dialog" onClick={() => setChoosing(true)}>
+            <SourcePicture owner={owner} size={44} />
+            <span className="row-main">
+              <span className="row-title">{entry ? entry.label : privateLabel}</span>
+              <span className="row-meta">
+                <AccountLine owner={owner} />
+              </span>
+            </span>
+            <span className="share-more">
+              <Icon name="chevronDown" size={18} />
+            </span>
+          </button>
           {address ? (
             <>
-              <Qr text={address} size={208} label={entry ? `A code of the address of ${entry.label}` : 'A code of your private address'} />
-              <code className="address" data-address={entry ? 'public' : 'private'}>
-                {address}
-              </code>
+              <Qr text={address} size={184} label={`A code of the address of ${entry ? entry.label : privateLabel}`} />
+              <Address address={address} side={side} />
             </>
           ) : (
             // The private address comes from RAILGUN's engine, which starts after the unlock.
             <div className="ghost qr-wait" data-address="coming">
               <i />
-              Your private address comes when the private balance opens.
+              The address comes when Railgun opens.
             </div>
           )}
-          <p className="caption center" style={{ maxWidth: 300 }}>
-            {/* "Into" names where it goes: the line says only what is not plain from that. */}
-            {!entry
-              ? 'The sender needs a wallet that knows RAILGUN addresses. An exchange does not.'
-              : entry.site
-                ? `Public. Only ${entry.label} uses this address.`
-                : entry.account?.autoShield
-                  ? 'Public when it arrives. Then the wallet makes it private.'
-                  : `${mains.length > 1 ? `Send on ${OR.format(mains)}: the address is the same on each. ` : ''}Anyone can see the deposit until you make it private.`}
-          </p>
-          {!entry && publicFirst && (
+        </Card>
+        <ul className="share-facts">
+          <li>
+            <Icon name="check" size={16} />
+            {!entry ? 'Only a RAILGUN wallet can pay it' : entry.site ? `Only ${entry.label} uses this address` : 'Any wallet or exchange can pay it'}
+          </li>
+          {entry && !entry.site && mains.length > 1 && (
+            <li>
+              <Icon name="nodes" size={16} />
+              The same address on {AND.format(mains)}
+            </li>
+          )}
+          <li>
+            <Eye size={16} still shut={!entry} />
+            {!entry ? 'The chain hides who pays, and how much' : entry.account?.autoShield ? 'Anyone can see it arrive. Then the wallet makes it private' : 'Anyone can see who pays, and how much'}
+          </li>
+        </ul>
+        {!entry && publicFirst && (
+          <p className="share-other">
             <LinkButton onClick={() => choose(publicFirst)}>
               Receive from an exchange
             </LinkButton>
-          )}
-        </div>
+          </p>
+        )}
       </Screen>
       <Sheet title="Receive into" open={choosing} onClose={() => setChoosing(false)}>
-        <div data-sheet="receive-into">
-          <Row leading={<SourcePicture owner={PRIVATE} size={40} />} title="Private balance" end={entry ? undefined : chosenMark} onClick={() => choose(PRIVATE)} />
-          {addresses.map((a) => (
-            <Row
-              key={a.address}
-              leading={<SourcePicture owner={a.address} size={40} />}
-              title={a.label}
-              meta={<span className="mono">{short(a.address)}</span>}
-              end={a.address === entry?.address ? chosenMark : undefined}
-              onClick={() => choose(a.address)}
-            />
-          ))}
-        </div>
+        <AccountList name="receive-into" accounts={sources.map((s) => ({ ...s, note: s.worth && <Veiled>{s.worth}</Veiled> }))} chosen={owner} onPick={choose} />
       </Sheet>
     </>
   );

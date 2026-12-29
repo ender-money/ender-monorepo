@@ -157,6 +157,7 @@ export const createRemoteWallet = (): Wallet => {
     ...derive([book, balances], () => accountsOf(book.getState(), balances.getState())),
     create: ({ label, autoShield }) => (autoShield ? Promise.reject(new Error(NO_AUTO_SHIELD)) : book.call('create', label)),
     rename: (index, label) => book.call('rename', index, label),
+    renamePrivate: (label) => book.call('renamePrivate', label),
     setArchived: (index, archived) => book.call('setArchived', index, archived),
     setAutoShield: (_index, on) => (on ? Promise.reject(new Error(NO_AUTO_SHIELD)) : Promise.resolve()),
   };

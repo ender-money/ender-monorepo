@@ -44,6 +44,11 @@ export const icons = {
     ['circle', 12, 12, 9],
     ['path', 'M12 3v9h9'],
   ],
+  /** The accounts of the wallet: a card on the ones behind it. */
+  accounts: [
+    ['rect', 3, 9, 18, 11, 2.5],
+    ['path', 'M5.5 6.2h13M8 3.4h8'],
+  ],
   swap: [['path', 'M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4']],
   flip: [['path', 'M8 4v15M4 15l4 4 4-4M16 20V5M12 9l4-4 4 4']],
   /** The private mark. */

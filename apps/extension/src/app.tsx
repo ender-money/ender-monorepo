@@ -7,14 +7,14 @@ import { useBrowserBack } from './back';
 import { useForgetKeepPublic } from './keep-public';
 import { NavContext } from './nav';
 import type { Nav, Route, Target, View } from './nav';
+import { Accounts } from './screens/Accounts';
+import type { AccountSheet } from './screens/Accounts';
 import { ActivitySheet } from './screens/ActivitySheet';
 import { LockButton, LockSheet } from './screens/LockSheet';
 import { Home } from './screens/Home';
 import type { HomeTab } from './screens/Home';
 import { Move } from './screens/Move';
 import { Onboarding } from './screens/Onboarding';
-import { Public } from './screens/Public';
-import type { PublicSheet } from './screens/Public';
 import { Security } from './screens/Security';
 import { NO_NAME, Settings, Sites } from './screens/Settings';
 import { AddNetwork, Networks } from './screens/Networks';
@@ -72,7 +72,7 @@ const screenOf = (route: Route) => {
 /** The views that the dock goes between, in the dock's order. */
 const VIEWS = [
   { name: 'home', label: 'Home', icon: 'home' },
-  { name: 'public', label: 'Public addresses', icon: 'globe' },
+  { name: 'accounts', label: 'Accounts', icon: 'accounts' },
   { name: 'settings', label: 'Settings', icon: 'settings' },
 ] as const satisfies readonly { name: View; label: string; icon: IconName }[];
 const place = (view: View): number => VIEWS.findIndex((v) => v.name === view);
@@ -120,12 +120,12 @@ const Wallet = ({ privateAddress, palette, first }: { privateAddress: string; pa
   const [past, setPast] = useState(false);
   const scroller = useRef<HTMLElement>(null);
   // What the views show, and the search can change: home's list and its network (none: all of them),
-  // the token whose sheet is open and the group below it, and the sheet of the public addresses.
+  // the token whose sheet is open and the group below it, and the sheet of the accounts.
   const [tab, setTab] = useState<HomeTab>('tokens');
   const [network, setNetwork] = useState('');
   const [token, setToken] = useState<string | null>(null);
   const [group, setGroup] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<PublicSheet>(null);
+  const [sheet, setSheet] = useState<AccountSheet>(null);
   // The activity whose details are open, and the NFT whose sheet is open.
   const [activity, setActivity] = useState<string | null>(null);
   const [nft, setNft] = useState<string | null>(null);
@@ -181,9 +181,9 @@ const Wallet = ({ privateAddress, palette, first }: { privateAddress: string; pa
     else if ('group' in to) setGroup(to.group);
     else if ('activity' in to) setActivity(to.activity);
     else if ('nft' in to) setNft(to.nft);
-    else if ('address' in to) {
-      show('public');
-      setSheet({ kind: 'address', address: to.address });
+    else if ('account' in to) {
+      show('accounts');
+      setSheet({ kind: 'account', owner: to.account });
     } else if ('network' in to) {
       show('home');
       setTab('tokens');
@@ -257,8 +257,8 @@ const Wallet = ({ privateAddress, palette, first }: { privateAddress: string; pa
               <section key={v.name} className="view" data-screen={v.name} aria-label={v.label} hidden={v.name !== view}>
                 {v.name === 'home' ? (
                   <Home palette={palette} hidden={hidden} onHide={hide} tab={tab} onTab={setTab} network={network} onNetwork={setNetwork} />
-                ) : v.name === 'public' ? (
-                  <Public open={sheet} onOpen={setSheet} />
+                ) : v.name === 'accounts' ? (
+                  <Accounts open={sheet} onOpen={setSheet} />
                 ) : (
                   <Settings />
                 )}
@@ -272,7 +272,7 @@ const Wallet = ({ privateAddress, palette, first }: { privateAddress: string; pa
               {VIEWS.map((v) => (
                 <button key={v.name} type="button" aria-label={v.label} title={v.label} aria-current={v.name === view ? 'page' : undefined} onClick={() => show(v.name)}>
                   <Icon name={v.icon} size={20} />
-                  {view === v.name && <span>{v.name === 'public' ? 'Public' : v.label}</span>}
+                  {view === v.name && <span>{v.label}</span>}
                 </button>
               ))}
             </div>

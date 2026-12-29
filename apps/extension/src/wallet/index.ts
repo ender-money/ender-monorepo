@@ -20,14 +20,18 @@ export type AccountsState = {
   accounts: Account[];
   /** The `index` of the address in use: the first choice where a form needs one public address. No screen changes it. */
   active: number;
-  /** The wallet's one private address (`0zk…`). Empty until the private balance's engine has the wallet. */
+  /** The address of the wallet's Railgun account (`0zk…`). Empty until RAILGUN's engine has the wallet. */
   privateAddress: string;
+  /** The name of the Railgun account: the user's, else `RAILGUN`. */
+  privateLabel: string;
 };
 
 export type Accounts = Store<AccountsState> & {
   /** Adds the next public address. An empty label gives "Account n". */
   create(draft: { label: string; autoShield?: boolean }): Promise<Account>;
   rename(index: number, label: string): Promise<void>;
+  /** Names the Railgun account. */
+  renamePrivate(label: string): Promise<void>;
   /** An archived address stays in the book and keeps its index. The wallet keeps one address that is not archived. */
   setArchived(index: number, archived: boolean): Promise<void>;
   /** With it, what arrives at the address goes into the private balance. */
@@ -218,6 +222,9 @@ export type TokenInfo = {
 
 /** The `owner` of a holding that is in the private balance. Each other owner is a public address. */
 export const PRIVATE = 'private';
+
+/** What the private account is, and its name until the user gives one. */
+export const RAILGUN = 'Railgun';
 
 /** What the wallet has of one token, on one network, in one place. */
 export type Holding = {

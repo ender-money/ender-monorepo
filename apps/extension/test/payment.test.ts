@@ -23,6 +23,7 @@ const book: AccountsState = {
     { index: 3, address: SECOND, label: 'Savings', autoShield: false, createdAt: 2, archived: true },
     { index: 0, address: ME, label: 'Account 1', autoShield: false, createdAt: 1, archived: false },
   ],
+  privateLabel: null,
   next: null,
   error: null,
 };
@@ -99,9 +100,9 @@ const ZK = '0zk1qyk9nn28x0u3rwn5pknglda68wrn7gw6anjw8gg94mcj6eq5u48tlrv7j6fe3z53
 test('the end of a start: a hash waits; a sponsor with no clear answer can still arrive; any other error sent nothing', () => {
   expect(outcomeOf(new SendError('The network did not answer.', 'network', '0xaa'))).toEqual({ hash: '0xaa', error: null, unclear: false });
   // The SDK's words, as `spend.ts` throws them.
-  const lost = "Ender's sponsor gave no clear answer. The spend may still arrive: the private balance shows it after the next scan.";
+  const lost = "Ender's sponsor gave no clear answer. The spend may still arrive: the Railgun account shows it after the next scan.";
   expect(outcomeOf(new SendError(lost, 'network'))).toEqual({ hash: null, error: lost, unclear: true });
-  expect(outcomeOf(new SendError("Ender's sponsor did not answer. The spend may still arrive: the private balance shows it after the next scan.", 'network')).unclear).toBe(true);
+  expect(outcomeOf(new SendError("Ender's sponsor did not answer. The spend may still arrive: the Railgun account shows it after the next scan.", 'network')).unclear).toBe(true);
   expect(outcomeOf(new SendError("Ender's sponsor did not send the spend (busy). Nothing was sent.", 'network')).unclear).toBe(false);
   expect(outcomeOf(new SendError('The wallet was locked. Nothing was sent.', 'invalid'))).toEqual({ hash: null, error: 'The wallet was locked. Nothing was sent.', unclear: false });
   expect(outcomeOf(new Error('x'))).toEqual({ hash: null, error: 'x', unclear: false });

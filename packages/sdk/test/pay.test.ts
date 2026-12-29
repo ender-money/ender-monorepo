@@ -67,14 +67,14 @@ test('the transaction of a request: from where, to where, and what arrives', () 
 
 test('where money cannot go: public money to another 0zk address, its own place, a private balance on another network', () => {
   const route = (r: PayRequest, own: string | null = ZK) => () => routeOf(r, own);
-  expect(route(ask(0, OTHER_ZK))).toThrow('Public money can go to your own private balance only.');
+  expect(route(ask(0, OTHER_ZK))).toThrow('Public money can go to your own Railgun account only.');
   // With the private balance not open, no 0zk address is known as the wallet's: the refusal says that.
-  expect(route(ask(0, ZK), null)).toThrow('The private balance is not open yet.');
-  expect(route(ask('private', 'private'))).toThrow('the same private balance');
-  expect(route(ask('private', ZK))).toThrow('the same private balance');
+  expect(route(ask(0, ZK), null)).toThrow('The Railgun account is not open yet.');
+  expect(route(ask('private', 'private'))).toThrow('the same Railgun account');
+  expect(route(ask('private', ZK))).toThrow('the same Railgun account');
   for (const from of [0, 'private'] as const) for (const at of ['private', ZK, OTHER_ZK]) expect(route({ ...ask(from, TO), to: { network: 'ethereum', at } })).toThrow('arrives at a public address');
-  for (const to of [1, TO, OTHER_ZK]) expect(route(ask(0, to, { buy: USDC }))).toThrow('gives to the same address, or to your own private balance');
-  expect(route(ask('private', OTHER_ZK, { buy: USDC }))).toThrow('cannot give to the private balance of someone else');
+  for (const to of [1, TO, OTHER_ZK]) expect(route(ask(0, to, { buy: USDC }))).toThrow('gives to the same address, or to your own Railgun account');
+  expect(route(ask('private', OTHER_ZK, { buy: USDC }))).toThrow('cannot give to the Railgun account of someone else');
 });
 
 test('"Max" of the native currency is the balance less the most fee, to the last unit', () => {

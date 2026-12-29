@@ -428,7 +428,7 @@ export const createEngineHost = (
     for (let index = await wallet.getEphemeralKeyIndex(chainId); ; index = await wallet.incrementEphemeralKeyIndex(chainId)) {
       const signer = o.key(index);
       if ((await provider.getTransactionCount(signer.address, 'latest')) !== 0) continue;
-      if (!isFound((await historyOf(network, walletId)).used, index)) throw new Error('Too many payments in a row failed on chain. Wait until the private balance is read, then try again.');
+      if (!isFound((await historyOf(network, walletId)).used, index)) throw new Error('Too many payments in a row failed on chain. Wait until the Railgun account is read, then try again.');
       return { index, signer };
     }
   };

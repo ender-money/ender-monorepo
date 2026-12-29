@@ -32,7 +32,7 @@ import type {
 
 import type { SiteQuestions } from '../core/site';
 import { withListing } from '../registry';
-import { NotYet, PRIVATE } from './index';
+import { NotYet, PRIVATE, RAILGUN } from './index';
 import { SITE_NFT } from './nfts';
 import type { AccountsState, Activity, Blocked, Holding, Network, NetworkForm, Nft, NftSendDraft, NftsState, NetworksState, Pending, PortfolioState, Scan, SiteRequest, SitesState, TokenInfo, Transfer } from './index';
 
@@ -50,6 +50,7 @@ export const accountsOf = (book: SdkAccounts | null, balances: BalancesState | n
     accounts,
     active: accounts.find((a) => !a.archived)?.index ?? 0,
     privateAddress: (balances?.phase !== 'locked' && balances?.railgunAddress) || '',
+    privateLabel: book?.privateLabel ?? RAILGUN,
   };
 };
 

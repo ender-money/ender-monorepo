@@ -74,7 +74,7 @@ export const createShield = ({
     const networkName = n.builtIn ? RAILGUN_NETWORKS[n.key] : undefined;
     if (!networkName) throw new SendError('RAILGUN does not run on that network.', 'invalid');
     const { phase, railgunAddress } = balances.getState();
-    if (!railgunAddress || (phase !== 'syncing' && phase !== 'ready')) throw new SendError('The private balance is not open yet.', 'invalid');
+    if (!railgunAddress || (phase !== 'syncing' && phase !== 'ready')) throw new SendError('The Railgun account is not open yet.', 'invalid');
     return { n, networkName, railgunAddress };
   };
   const populate = async (key: string, from: number, token: string | null, amount: bigint): Promise<ShieldCall> => {

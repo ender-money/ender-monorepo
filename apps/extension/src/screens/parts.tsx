@@ -1,13 +1,14 @@
 /** The parts that the screens of the open wallet share: the frame, a copy button, and what a transaction says of itself. */
 import { useEffect, useState } from 'react';
-import type { ComponentProps, ReactNode } from 'react';
+import type { ComponentProps, CSSProperties, FormEvent, ReactNode } from 'react';
 import { short } from '@ender/design';
 import type { ChainFacts, IconName } from '@ender/design';
 import { useStore } from '@ender/react';
 
 import { useNav } from '../nav';
-import { Button, Disclosure, Help, Icon, IconButton, LinkButton, Notice, Num, Ring, Sigil, useFail } from '../ui';
-import { useWallet } from '../wallet';
+import { homePalette, useHomePalette } from '../theme';
+import { Button, Disc, Disclosure, Field, Help, Icon, IconButton, LinkButton, Notice, Num, Ring, Sigil, useFail } from '../ui';
+import { PRIVATE, RAILGUN, useWallet } from '../wallet';
 import type { Holding, Place, Scan, Site, TokenInfo, Transfer, TransferState } from '../wallet';
 import type { PublicAddress } from '../wallet/addresses';
 import { amountOf, privatePart, tokenAt } from '../wallet/holdings';
@@ -131,6 +132,65 @@ export const SiteMark = ({ site, size = 40 }: { site: Pick<Site, 'origin' | 'add
 /** The picture of one of the wallet's public addresses: the icon of its site when it is a site's, else its sigil. */
 export const AddressMark = ({ entry, size }: { entry: Pick<PublicAddress, 'address' | 'site'>; size?: number }) => (entry.site ? <SiteMark site={entry.site} size={size} /> : <Sigil seed={entry.address} size={size} />);
 
+/** The wallet's Railgun account: its address (empty until RAILGUN's engine has it), its name, and its colours, which are home's. */
+export const usePrivateAccount = () => {
+  const { privateAddress: address, privateLabel: label } = useStore(useWallet().accounts);
+  return { address, label, palette: homePalette(address, useHomePalette()) };
+};
+
+/** The picture of the Railgun account: its own, as an address has one, with the shield that says that it is private. Only the shield until its address is there. */
+export const PrivateMark = ({ size = 40 }: { size?: number }) => {
+  const { address, palette } = usePrivateAccount();
+  if (!address) return <Disc icon="shield" size={size} />;
+  return (
+    <span className="private-mark" style={{ '--mark': `${size}px` } as CSSProperties}>
+      <Sigil seed={address} palette={palette} size={size} />
+      <i role="img" aria-label="Private">
+        <Icon name="shield" size={12} />
+      </i>
+    </span>
+  );
+};
+
+/** The line below the name of an account: its address. A Railgun account with a name of the user's says first what it is. */
+export const AccountLine = ({ owner }: { owner: string }) => {
+  const { address, label } = usePrivateAccount();
+  if (owner !== PRIVATE) return <span className="mono">{short(owner)}</span>;
+  return (
+    <>
+      {label !== RAILGUN && `${RAILGUN} · `}
+      {address ? <span className="mono">{short(address)}</span> : 'Private'}
+    </>
+  );
+};
+
+/** The name of an account: a field that saves. It is for the user only. `focus`: the sheet is for this field. */
+export const Rename = ({ label, focus, onSave }: { label: string; focus?: boolean; onSave: (next: string) => Promise<void> }) => {
+  const fail = useFail();
+  const [text, setText] = useState(label);
+  const save = (e: FormEvent): void => {
+    e.preventDefault();
+    if (text.trim()) void onSave(text).catch(fail);
+  };
+  return (
+    <form className="part" data-part="name" onSubmit={save}>
+      <Field
+        label="Name"
+        value={text}
+        onText={setText}
+        maxLength={32}
+        data-autofocus={focus || undefined}
+        hint="For you only. Not on the chain."
+        trailing={
+          <Button type="submit" variant="secondary" disabled={!text.trim() || text.trim() === label}>
+            Save
+          </Button>
+        }
+      />
+    </form>
+  );
+};
+
 /** The networks whose private activity did not load (`Scan.history`), each with a way to read it again: the rows of a list can be old or missing. */
 export const UnreadHistory = ({ scans }: { scans: Scan[] }) => {
   const wallet = useWallet();
@@ -153,7 +213,7 @@ export const UnreadHistory = ({ scans }: { scans: Scan[] }) => {
 /** What blocked private funds are, behind a "?" (or `label`): the same words on home and in a token's sheet. */
 export const BlockedHelp = ({ label }: { label?: string }) => (
   <Help label={label} name="What blocked funds are">
-    Proof of innocence refused these funds. The private balance cannot spend them. They can only go back to the public address that made them private. Ender cannot do that yet.
+    Proof of innocence refused these funds. Railgun cannot spend them. They can only go back to the public address that made them private. Ender cannot do that yet.
   </Help>
 );
 

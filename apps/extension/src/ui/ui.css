@@ -628,7 +628,7 @@ button { cursor: pointer; }
 /* The empty lists of home. */
 [data-list] > .list-note { padding-block: 20px 10px; text-align: center; }
 .ghost { display: flex; align-items: center; gap: 12px; height: 54px; margin: 6px 24px 0; padding: 0 12px; border: 1px dashed var(--line-2); border-radius: var(--radius-control); color: var(--fg-3); font: 400 var(--size-label)/18px var(--font-ui); }
-.qr-wait { flex-direction: column; justify-content: center; width: 208px; height: 208px; margin: 0; padding: 20px; border-radius: var(--radius-control); text-align: center; }
+.qr-wait { flex-direction: column; justify-content: center; width: 184px; height: 184px; margin: 0; padding: 20px; border-radius: var(--radius-control); text-align: center; }
 /* A transaction that runs, at the top of the activity. */
 .prog { margin: 4px 16px 0; padding: 6px 6px 16px; }
 .prog.bad { border-color: color-mix(in srgb, var(--negative) 45%, transparent); }
@@ -639,14 +639,52 @@ button { cursor: pointer; }
 .pre .stag, .pre .row { opacity: 0; translate: 0 10px; }
 .settled .stag, .settled .row { --d: 0ms; }
 
-/* The public addresses. */
-.sum { display: flex; align-items: center; gap: 12px; margin: 10px 16px 12px; padding: 14px 18px; }
-.sum-value { font: 600 var(--size-heading)/24px var(--font-ui); }
-.sum p { margin-top: 2px; color: var(--fg-2); font: 400 var(--size-label)/17px var(--font-ui); }
-.sum-eye { display: flex; align-items: center; gap: 6px; }
-/* The way out of the public balance: the accent, as a line. */
-.sum .btn { flex: none; height: 36px; padding: 0 15px; font-size: var(--size-label); background: none; border-color: color-mix(in srgb, var(--accent) 45%, transparent); box-shadow: none; color: var(--accent); }
-@media (hover: hover) { .sum .btn:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 12%, transparent); } }
+/* The accounts. */
+[data-screen=accounts] > .card { margin-top: 12px; }
+[data-screen=ready] > .card { margin: 16px 0 0; }
+.works-on { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
+.works-on > * { display: inline-flex; }
+/* The picture of the Railgun account: a shield on its edge. The picture is cut around it, so that it needs no ring in the colour of what is below. */
+.private-mark { --badge: max(16px, calc(var(--mark) * .42)); position: relative; display: inline-grid; flex: none; }
+.private-mark > .sigil {
+  --x: calc(100% + 4px - var(--badge) / 2); --y: calc(100% + 3px - var(--badge) / 2); --r: calc(var(--badge) / 2 + 2px);
+  mask: radial-gradient(circle at var(--x) var(--y), transparent calc(var(--r) - .5px), #000 var(--r)) no-clip;
+}
+.private-mark > i { position: absolute; right: -4px; bottom: -3px; display: grid; place-items: center; width: var(--badge); height: var(--badge); border-radius: 50%; background: var(--fg); color: var(--bg); }
+.private-mark > i > .icon { width: 68%; height: 68%; fill: currentColor; }
+
+/* The list that chooses an account. */
+.account-search { padding: 2px 16px 8px; }
+.account-list { min-height: calc(var(--rows) * 62px); }
+.account-list > .list-note { text-align: center; }
+
+/* Receive: one account's picture, code and address on one card. */
+.share { display: grid; justify-items: center; overflow: hidden; margin: 0 16px; padding: 0 0 14px; }
+.share-art { width: 100%; aspect-ratio: 328 / 76; background-size: 100% 100%; }
+[data-sky=day] { background-image: var(--landscape-day); }
+[data-sky=night] { background-image: var(--landscape-night); }
+.share-who { display: flex; align-items: center; gap: 14px; width: 100%; padding: 8px 14px 12px 16px; border: 0; background: none; text-align: left; }
+/* The picture stands on the edge of the landscape. */
+.share-who > :first-child { margin-top: -20px; }
+.share-who .sigil { box-shadow: 0 0 0 3px var(--surface); }
+.share-who .row-title { font-size: var(--size-title); line-height: 22px; }
+.share-more { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--surface-2); transition: background-color var(--time-quick), transform var(--time-state) var(--ease); }
+.share-who:active .share-more { transform: scale(0.94); }
+@media (hover: hover) { .share-who:hover .share-more { background: color-mix(in srgb, var(--fg) 12%, var(--surface-2)); } }
+.share .qr { border-radius: var(--radius-small); }
+/* A 0zk address has four lines, and its last characters do not stand alone. */
+.share .address { max-width: calc(34ch + 2px); padding: 12px 0 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--fg-2); font-size: var(--size-small); line-height: 17px; text-align: center; }
+.share .address[data-address=public] { max-width: 100%; }
+.share .address b { color: var(--fg); font-weight: 600; }
+.share-facts { display: grid; gap: 8px; margin: 0; padding: 14px 24px 0; list-style: none; }
+.share-facts li { display: flex; align-items: flex-start; gap: 10px; font: 500 var(--size-label)/18px var(--font-ui); }
+.share-facts :is(.icon, .eye) { flex: none; margin-top: 1px; color: var(--fg-2); }
+/* A short window, as the browser's popup: what the chain shows stays in view. */
+@media (max-height: 640px) {
+  .share-art { aspect-ratio: auto; height: 52px; }
+  .share .qr { width: 156px; height: 156px; }
+}
+.share-other { padding: 14px 24px 0; text-align: center; }
 
 /* ---------- pages of a flow ---------- */
 /* A page of a flow: its content from the top, and its actions at the bottom of the screen. When
@@ -696,7 +734,7 @@ button { cursor: pointer; }
 .get-started .ways { margin-top: 10px; gap: 8px; }
 .get-started .way { padding: 11px 14px; }
 .ready { padding-top: 0; }
-.ready-landscape { position: relative; flex: none; height: clamp(220px, 48vh, 360px); margin: 0 -20px 26px; background-size: cover; background-position: center; }
+.ready-landscape { position: relative; flex: none; height: clamp(170px, 38vh, 320px); margin: 0 -20px 22px; background-size: cover; background-position: center; }
 .ready-landscape .valley-endy { left: 72%; top: 52%; width: min(34%, 18vh, 130px); }
 @media (prefers-reduced-motion: no-preference) {
   .run:is([data-phase=proving],[data-phase=sending]) .run-eye img { animation: hover-endy 1.8s ease-in-out infinite; }
@@ -909,9 +947,9 @@ button { cursor: pointer; }
 .swap-info { display: flex; gap: 10px; margin: 18px 16px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-control); color: var(--fg-2); font-size: var(--size-label); }
 .swap-info strong { display: block; color: var(--fg); margin-bottom: 2px; }
 .swap-info .icon { flex: none; color: var(--accent); }
-.sheet-body:has([data-sheet=token]) { scroll-padding-bottom: 80px; }
+.sheet-body:has([data-sheet=token], [data-sheet=railgun]) { scroll-padding-bottom: 80px; }
 .versions .row { width: calc(100% - 16px); min-height: 70px; margin-inline: 8px; }
-.sheet-body:has([data-sheet=token]) .sheet-acts { position: sticky; z-index: 2; bottom: -14px; padding-block: 12px; border-top: 1px solid var(--line); background: var(--sheet); }
+.sheet-body:has([data-sheet=token], [data-sheet=railgun]) .sheet-acts { position: sticky; z-index: 2; bottom: -14px; padding-block: 12px; border-top: 1px solid var(--line); background: var(--sheet); }
 .to-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 10px 0 14px; }
 .to-row:has(.to-input) { padding-left: 18px; }
 .to-input { flex: 1; min-width: 0; height: 44px; padding: 0; border: 0; outline: 0; background: none; font: 500 var(--size-label)/20px var(--font-mono); text-overflow: ellipsis; }
@@ -1027,7 +1065,7 @@ button { cursor: pointer; }
   .seg span { font-size: var(--size-label); }
   .menu-btn { padding: 0 9px 0 11px; gap: 5px; }
   .view-head h1 { font-size: var(--size-heading); }
-  [data-screen=public] .card-list .chev { display: none; }
+  [data-screen=accounts] .card-list .chev { display: none; }
   .sheet-acts .icon { display: none; }
   .amt-line { font-size: 48px; line-height: 54px; }
   .amt-line[data-len='m'] { font-size: 38px; line-height: 46px; }

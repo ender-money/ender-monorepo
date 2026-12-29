@@ -517,6 +517,7 @@ const registry = (page: Port) => ({
   accounts: expose(accounts, {
     create: (label: string) => accounts.create({ label }),
     rename: (index: number, label: string) => accounts.rename(index, label),
+    renamePrivate: (label: string) => accounts.renamePrivate(label),
     setArchived: (index: number, archived: boolean) => accounts.setArchived(index, archived),
   }),
   // The networks with no RPC URL: the host of a user's network only, which the core makes. The add

@@ -145,7 +145,7 @@ const RequestDetails = ({ request, error }: { request: SiteRequest; error: strin
             <span className="mono">{short(request.address)}</span>
           </KeyValue>
           <KeyValue label="It sees">This address and its funds</KeyValue>
-          <KeyValue label="Hidden">Private balance · Other addresses</KeyValue>
+          <KeyValue label="Hidden">Railgun · Other accounts</KeyValue>
         </Card>
       ) : request.kind === 'sign' ? (
         <>
@@ -264,7 +264,7 @@ const TransactionPart = ({ request, symbol: currency }: { request: Transaction; 
               {short(request.address)}
             </span>
           </KeyValue>
-          <KeyValue stack label="Who pays">The address of this site pays the amount and the network fee. Your accounts and your private balance do not pay.</KeyValue>
+          <KeyValue stack label="Who pays">The address of this site pays the amount and the network fee. Your other accounts do not pay.</KeyValue>
           {request.kind === 'transaction' && (
             <>
               <KeyValue label="To">{request.to ? <span className="mono" data-part="to">{short(request.to)}</span> : <span data-part="to">A new contract</span>}</KeyValue>

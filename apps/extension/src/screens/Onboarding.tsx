@@ -10,8 +10,9 @@ import type { FormEvent, ReactNode } from 'react';
 import { short } from '@ender/design';
 import { useStore } from '@ender/react';
 import { isAcceptablePassword, scorePassword } from '@ender/sdk';
+import type { Account } from '@ender/sdk';
 
-import { Button, Checkbox, Field, IconButton, Meter, Notice, useLandscape } from '../ui';
+import { Button, Card, Checkbox, Field, IconButton, LinkButton, Meter, Notice, Row, Sheet, Sigil, useLandscape } from '../ui';
 import { useBrowserBack } from '../back';
 import type { Route } from '../nav';
 import { useWallet } from '../wallet';
@@ -19,7 +20,7 @@ import { canHoldWallet } from '../wallet/passkey';
 import { Way } from './Receive';
 import { Valley } from './Valley';
 import { WebEndy } from './WebEndy';
-import { CopyPhrase } from './parts';
+import { CopyPhrase, PrivateMark, Rename, usePrivateAccount } from './parts';
 
 type Step = 'welcome' | 'choose' | 'open' | 'phrase' | 'import' | 'password' | 'quick' | 'device' | 'words' | 'ready';
 const STEPS: Record<'create' | 'import', Step[]> = { create: ['phrase', 'password', 'quick'], import: ['import', 'password', 'quick'] };
@@ -65,6 +66,31 @@ const ReadyLandscape = ({ address }: { address: string }) => {
   );
 };
 
+/** The accounts that a wallet starts with, each with a way to name it. A passkey that opened another wallet than the user meant shows here too, by its address. `account`: there when the address book is open. */
+const FirstAccounts = ({ account, address }: { account?: Account; address: string | null }) => {
+  const book = useWallet().accounts;
+  const railgun = usePrivateAccount();
+  const [naming, setNaming] = useState<'railgun' | 'account' | null>(null);
+  const done = (): void => setNaming(null);
+  const rename = (which: 'railgun' | 'account') => (
+    <LinkButton disabled={!account} onClick={() => setNaming(which)}>
+      Rename
+    </LinkButton>
+  );
+  return (
+    <>
+      <Card list data-part="accounts">
+        <Row leading={<PrivateMark />} title={railgun.label} meta={railgun.address ? <>Private · <span className="mono">{short(railgun.address)}</span></> : 'Private'} end={rename('railgun')} />
+        <Row leading={<Sigil seed={address ?? ''} />} title={account?.label ?? 'Account 1'} meta={address ? <>Public · <span className="mono">{short(address)}</span></> : 'Public'} end={rename('account')} />
+      </Card>
+      <Sheet title="Name the account" open={naming !== null} onClose={done}>
+        {naming === 'railgun' && <Rename focus label={railgun.label} onSave={(next) => book.renamePrivate(next).then(done)} />}
+        {naming === 'account' && account && <Rename focus label={account.label} onSave={(next) => book.rename(account.index, next).then(done)} />}
+      </Sheet>
+    </>
+  );
+};
+
 /**
  * `onOffer(true)` comes before this flow makes the vault: the flow must stay on the page when the
  * vault exists, for the passkey offer. `onOffer(false)` ends that: the flow is done, or it failed.
@@ -73,7 +99,7 @@ const ReadyLandscape = ({ address }: { address: string }) => {
 export const Onboarding = ({ onOffer }: { onOffer: (active: boolean, then?: Route) => void }) => {
   const wallet = useWallet();
   const vault = useStore(wallet.vault);
-  const { privateAddress } = useStore(wallet.accounts);
+  const { accounts, privateAddress } = useStore(wallet.accounts);
   const [mode, setMode] = useState<'create' | 'import'>('create');
   const [step, setStep] = useState<Step>('welcome');
   const [motion, setMotion] = useState('unlock');
@@ -293,12 +319,7 @@ export const Onboarding = ({ onOffer }: { onOffer: (active: boolean, then?: Rout
       <main className="page ready" key={step} data-screen={step} data-motion={motion}>
         <ReadyLandscape address={privateAddress} />
         <h1 className="center">Your wallet is ready</h1>
-        {opened && vault.address && (
-          <p className="lead center">
-            Its public address is <span className="mono">{short(vault.address)}</span>
-          </p>
-        )}
-        {privateAddress && <p className="lead center">This landscape is drawn from your private address. It greets you each time you unlock.</p>}
+        <FirstAccounts account={accounts.find((a) => a.address === vault.address?.toLowerCase()) ?? accounts[0]} address={vault.address} />
         <div className="page-actions">
           {mode === 'create' && (
             <Button size="lg" block onClick={() => onOffer(false, { name: 'add-funds' })}>

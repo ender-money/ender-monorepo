@@ -1,7 +1,7 @@
 // `bun test` in apps/extension: what a payment's form takes from the wallet's data.
 import { expect, test } from 'bun:test';
 
-import { assetOf, assetsOf, countOf, paidTo, receiversOf, sourceFor, sourcesOf } from '../src/send';
+import { assetOf, assetsOf, choiceOf, countOf, findAccounts, paidTo, receiversOf, sourceFor, sourcesOf } from '../src/send';
 import { PRIVATE } from '../src/wallet';
 import type { Activity, Holding, TokenInfo } from '../src/wallet';
 import { amountOf, assetKey, worthOf } from '../src/wallet/holdings';
@@ -50,11 +50,25 @@ test('a source has each token on each network, the largest value first', () => {
     { token: USDC_1, amount: '500', worth: 500 },
   ]);
   expect(sources.map((s) => [s.label, s.worth, s.assets.length])).toEqual([
-    ['Private balance', '$5,000.00', 3],
+    ['Railgun', '$5,000.00', 3],
     ['Account 1', '$20.00', 2],
     ['Savings', '$120.00', 2],
     ['New', '$0.00', 0],
   ]);
+});
+
+test('a typed text finds an account by its name, its address, its type or its site', () => {
+  const site = { origin: 'https://app.uniswap.org', address: EMPTY, since: 0, connected: true };
+  const accounts = [{ owner: PRIVATE, label: 'Rainy day' }, ...addresses.slice(0, 2).map(choiceOf), choiceOf({ address: EMPTY, label: 'Uniswap', site })];
+  const found = (text: string) => findAccounts(accounts, text, SECRET).map((a) => a.label);
+  expect(found('')).toEqual(['Rainy day', 'Account 1', 'Savings', 'Uniswap']);
+  // The Railgun account is found by what it is, also with a name of the user's.
+  for (const text of ['rainy', 'Railgun', 'private', SECRET.toUpperCase(), ' day  rain ']) expect(found(text)).toEqual(['Rainy day']);
+  expect(found('public')).toEqual(['Account 1', 'Savings', 'Uniswap']);
+  expect(found(A2.toUpperCase().slice(0, 9))).toEqual(['Savings']);
+  expect(found('app.uniswap')).toEqual(['Uniswap']);
+  expect(found('public savings')).toEqual(['Savings']);
+  expect(found('nobody')).toEqual([]);
 });
 
 test('a token that is not built in is its own asset, with no dollar value, also with a built-in symbol', () => {

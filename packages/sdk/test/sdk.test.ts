@@ -1423,7 +1423,7 @@ test('balances: the late Complete of a failed scan does not mark the next scan o
 test('balances: loadNetwork loads a provider once in the engine document, shared with the scan, and again after a failure', async () => {
   const e = scanEngine();
   const svc = balancesOn(memorySql([]), { engine: e.engine, networks: networksOf([network('ethereum'), network('sepolia')]) });
-  await expect(svc.loadNetwork('sepolia')).rejects.toThrow('The private balance is not open yet.');
+  await expect(svc.loadNetwork('sepolia')).rejects.toThrow('The Railgun account is not open yet.');
   const opening = svc.openWith(phrase());
   await e.answer('load Ethereum_Sepolia');
   await until(() => e.log.includes('scan 11155111'));

@@ -60,7 +60,7 @@ export const Networks = () => {
               onClick={() => setBrowse(true)} />
             <Row leading={<Disc icon="plus" />} title="Add a network" meta="Enter details manually" opens onClick={() => nav.go({ name: 'add-network' })} />
           </Card>
-          <p className="caption">Private balances are available on supported chains only.</p>
+          <p className="caption">Railgun works on supported chains only.</p>
           {!!removed.length && <>
             <SectionHeader title="Restore networks" />
             <Card list className="net-restore">
@@ -365,7 +365,7 @@ export const AddNetwork = ({ preset, edit }: { preset?: DirectoryNetwork; edit?:
           {review.previous !== review.draft.decimals && <DecimalWarning previous={review.previous} reference={defaultDecimals} next={review.draft.decimals} symbol={review.draft.symbol} />}
           {typeChanged(review.draft.isTestnet) && <TypeChange testnet={review.draft.isTestnet} />}
           {changedChain && <Notice tone="negative">This replaces {edit?.shortName} and its RPC settings. Funds and activity stay on the original chain.</Notice>}
-          {review.scanFailed && <Notice tone="negative">Ender couldn't verify private scanning on {hostOf(review.draft.rpcUrl)}. Private balances may stop updating. Choose another RPC or save anyway.</Notice>}
+          {review.scanFailed && <Notice tone="negative">Ender couldn't verify private scanning on {hostOf(review.draft.rpcUrl)}. Your Railgun account may stop updating. Choose another RPC or save anyway.</Notice>}
           {review.draft.isTestnet && !showTestnets && <p className="caption">This network will be hidden. Turn on Show testnets in Networks to see it.</p>}
         </ConfirmChange>
       )}

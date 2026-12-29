@@ -225,18 +225,20 @@ test('a locked wallet gives nothing', () => {
   expect(locked).toEqual({ tokens: [], allTokens: [], holdings: [], pending: [], blocked: [], loading: true, unread: [], scans: [] });
   // Before the core sends a state.
   expect(portfolioOf({ networks: null, tokens: null, prices: null, publicBalances: null, balances: null }).holdings).toEqual([]);
-  const book: AccountsState = { phase: 'locked', accounts: [], next: null, error: null };
-  expect(accountsOf(book, { ...balances, phase: 'locked' })).toEqual({ accounts: [], active: 0, privateAddress: '' });
+  const book: AccountsState = { phase: 'locked', accounts: [], privateLabel: null, next: null, error: null };
+  expect(accountsOf(book, { ...balances, phase: 'locked' })).toEqual({ accounts: [], active: 0, privateAddress: '', privateLabel: 'Railgun' });
   expect(sitesOf({ phase: 'locked', sites: [], error: null })).toEqual({ sites: [], requests: [], held: [], failed: [] });
 });
 
 test('the address book: oldest first, the first one that is not archived is in use, and the private address comes from the engine', () => {
   const account = (index: number, archived: boolean) => ({ index, address: `0x${index}`, label: `Account ${index + 1}`, autoShield: false, createdAt: index, archived });
-  const book: AccountsState = { phase: 'ready', accounts: [account(2, false), account(1, false), account(0, true)], next: null, error: null };
+  const book: AccountsState = { phase: 'ready', accounts: [account(2, false), account(1, false), account(0, true)], privateLabel: null, next: null, error: null };
   const a = accountsOf(book, balances);
   expect(a.accounts.map((x) => x.index)).toEqual([0, 1, 2]);
   expect(a.active).toBe(1);
   expect(a.privateAddress).toBe('0zk1qexample');
+  expect(a.privateLabel).toBe('Railgun');
+  expect(accountsOf({ ...book, privateLabel: 'Savings' }, balances).privateLabel).toBe('Savings');
   expect(accountsOf(book, { ...balances, phase: 'opening', railgunAddress: null }).privateAddress).toBe('');
 });
 

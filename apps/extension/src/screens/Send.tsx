@@ -29,7 +29,7 @@ export const Send = ({ token: wantToken, to: wantTo, from: wantOwner, again }: {
   const nav = useNav();
   const activity = useStore(wallet.activity);
   const { privateAddress } = useStore(wallet.accounts);
-  const { sources, addresses, addressOf, tokens, networkName, busy } = useSources();
+  const { sources, addresses, addressOf, tokens, networkName, busy, privateLabel } = useSources();
 
   // The choices at the start. After that, the user's.
   const [first] = useState(() => {
@@ -169,7 +169,7 @@ export const Send = ({ token: wantToken, to: wantTo, from: wantOwner, again }: {
                   // Only the exception shows: a receiver that the wallet never paid.
                   title: (
                     <>
-                      {home ? 'Private balance' : own ? own.label : <span className="addr">{short(receiver)}</span>}
+                      {home ? privateLabel : own ? own.label : <span className="addr">{short(receiver)}</span>}
                       <KindMark kind={kind} />
                       {!own && !home && paid.times === 0 && <NewTag />}
                     </>
@@ -203,9 +203,9 @@ export const Send = ({ token: wantToken, to: wantTo, from: wantOwner, again }: {
               </section>
             )}
             {(privateAddress || addresses.length > 0) && (
-              <section aria-label="Your addresses">
-                <SectionHeader title="Your addresses" />
-                {privateAddress && <Row leading={<SourcePicture owner={PRIVATE} size={40} />} title="Private balance" meta="Make public funds private" onClick={makePrivate} />}
+              <section aria-label="Your accounts">
+                <SectionHeader title="Your accounts" />
+                {privateAddress && <Row leading={<SourcePicture owner={PRIVATE} size={40} />} title={privateLabel} meta="Make public funds private" onClick={makePrivate} />}
                 {addresses.map((a) => (
                   <Row key={a.address} leading={<Sigil seed={a.address} />} title={a.label} meta={<span className="mono">{short(a.address)}</span>} onClick={() => setTo(a.address)} />
                 ))}
@@ -214,7 +214,7 @@ export const Send = ({ token: wantToken, to: wantTo, from: wantOwner, again }: {
           </>
         )}
 
-        {home && <p className="send-hint">This is your own private balance. Funds from a public address become private there.</p>}
+        {home && <p className="send-hint">This is your own Railgun account. Funds from a public address become private there.</p>}
         {kind && !home && !asset && <p className="send-hint">The wallet has nothing to send. Receive a token first.</p>}
         {kind && !home && asset && source && (
           <div className="send-rest">
@@ -223,7 +223,7 @@ export const Send = ({ token: wantToken, to: wantTo, from: wantOwner, again }: {
               <SourcePick source={source} onClick={() => setSheet('source')} />
               <AssetPick asset={asset} onClick={() => setSheet('asset')} />
             </Card>
-            <AmountInput value={value} asset={asset} holder={secret ? 'The private balance' : source.label} inputRef={amountInput} />
+            <AmountInput value={value} asset={asset} holder={source.label} inputRef={amountInput} />
             {problem && (
               <div data-problem role="alert">
                 <Notice tone="negative">{problem}</Notice>

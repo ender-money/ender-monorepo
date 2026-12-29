@@ -246,9 +246,9 @@ try {
 
     // The list and generic dialogs use Home colours. A specific address keeps its own.
     const openAddress = async () => {
-      await click('Public addresses', '.side-nav button');
-      await screen('public');
-      await page.locator('[data-screen="public"] > .card-list .row-btn').click();
+      await click('Accounts', '.side-nav button');
+      await screen('accounts');
+      await page.locator('[data-screen="accounts"] > .card-list > .row:nth-child(2)').click();
       await page.waitForSelector('dialog[open] [data-sheet="address"]', { visible: true });
       check(await page.$eval('.address-cover', (el) => el.clientHeight <= 84), 'Address cover takes too much space');
       const colour = await sky('[data-sheet="address"]');
@@ -256,7 +256,7 @@ try {
       return colour;
     };
     const addressColour = await openAddress();
-    check(await canvas() === homeCanvas, `${theme}: Public addresses lost the Home background`);
+    check(await canvas() === homeCanvas, `${theme}: Accounts lost the Home background`);
 
     check(await visible('.side-total .help-btn'), `${theme}: compact total lost its unpriced asset explanation`);
     await page.click('.side-total .icon-btn');
@@ -426,11 +426,11 @@ try {
     await page.waitForSelector('.search-open', { hidden: true, timeout: 5_000 });
     await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
     check(addressColour && await openAddress() === addressColour, `${theme}: changing Home recoloured a public address`);
-    check(await canvas() === irisCanvas && await primaryColour('.view-head') === chosenColour, `${theme}: Public addresses did not follow Iris`);
-    await shoot('public');
+    check(await canvas() === irisCanvas && await primaryColour('.view-head') === chosenColour, `${theme}: Accounts did not follow Iris`);
+    await shoot('accounts');
     await click('New', '.view-head button');
     await page.waitForSelector('dialog[open] [data-sheet="new"]');
-    check(await primaryColour('[data-sheet="new"]') === chosenColour, `${theme}: New address lost the wallet palette`);
+    check(await primaryColour('[data-sheet="new"]') === chosenColour, `${theme}: New account lost the wallet palette`);
     await shoot('new-address');
     await closeSheet();
     for (const [label, route] of [['Receive', 'receive'], ['Swap', 'swap'], ['Make private', 'move'], ['Security', 'security']]) {
@@ -818,7 +818,7 @@ try {
     await page.screenshot({ path: join(shots, 'add-funds.png') });
     await click('An exchange or another wallet');
     await page.waitForSelector('code[data-address="public"]', { visible: true, timeout: 20_000 });
-    check(await page.$eval('[data-screen="receive"]', (el) => /Ethereum.+ or .+: the address is the same/.test(el.textContent)), 'Receive does not name the networks for an exchange');
+    check(await page.$eval('[data-screen="receive"]', (el) => /The same address on Ethereum.+ and /.test(el.textContent)), 'Receive does not name the networks for an exchange');
     await wait(400);
     await page.screenshot({ path: join(shots, 'receive-public.png') });
     // The first deposit: public, and the wallet offers to make it private until the user says no.
@@ -828,7 +828,7 @@ try {
     await page.screenshot({ path: join(shots, 'first-deposit.png') });
     await click('Make it private', '[data-next-card]');
     await screen('move');
-    check(await page.$eval('[data-screen="move"]', (el) => el.textContent.includes('0.05') && el.textContent.includes('Private balance')), 'the move does not start with the deposit');
+    check(await page.$eval('[data-screen="move"]', (el) => el.textContent.includes('0.05') && el.textContent.includes('Railgun')), 'the move does not start with the deposit');
     // The deposit goes while the form is open, and another token and the same one on another network are left: nothing takes its place.
     const live = (holdings) => page.evaluate((holdings) => {
       const key = Object.keys(localStorage).find((k) => k.startsWith('ender.mock.'));

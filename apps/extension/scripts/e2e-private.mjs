@@ -447,9 +447,10 @@ try {
 
   /** The form of a make private from Account 1, with the asset whose title is `asset` on Sepolia, and `amount` in the token (or "Max"). */
   const moveForm = async (asset, amount) => {
-    await page.locator('.dock button[aria-label="Public addresses"]').click();
-    await screen('public');
-    await click('Make private');
+    await page.locator('.dock button[aria-label="Accounts"]').click();
+    await screen('accounts');
+    await page.locator('.search-btn').click();
+    await click('Make private', 'button', '.search-grid');
     await screen('move');
     await page.locator('[data-pick="asset"]').click();
     await sheetIs('asset');
@@ -526,7 +527,7 @@ try {
   check((await text('[data-problem]'))?.startsWith('There is not enough ETH for the amount and the network fee.'), `the whole balance says: ${await text('[data-problem]')}`);
   await shoot('shield-refused');
   await page.locator('button[aria-label="Back"]').click();
-  await screen('public');
+  await screen('accounts');
   check((await fork.getTransactionCount(me.address)) === nonce, 'a refused check sent a transaction');
 
   // 3. 0.02 WETH: an approve of exactly that amount, then the shield, each confirmed with its own
@@ -650,12 +651,13 @@ try {
   };
   /** The form of a make public to the address named `to`. */
   const publicForm = async (asset, amount, to) => {
-    await page.locator('.dock button[aria-label="Public addresses"]').click();
-    await screen('public');
-    await click('Make private');
+    await page.locator('.dock button[aria-label="Accounts"]').click();
+    await screen('accounts');
+    await page.locator('.search-btn').click();
+    await click('Make private', 'button', '.search-grid');
     await screen('move');
     await click('Make public', 'label');
-    await page.waitForFunction(() => document.querySelector('[data-pick="source"]')?.textContent.includes('Private balance'));
+    await page.waitForFunction(() => document.querySelector('[data-pick="source"]')?.textContent.includes('Railgun'));
     if (!(await text('[data-pick="receiver"]'))?.includes(to)) {
       await page.locator('[data-pick="receiver"]').click();
       await sheetIs('address-list');
@@ -675,10 +677,10 @@ try {
       el.dispatchEvent(new Event('input', { bubbles: true }));
     }, to);
     await page.waitForSelector('.send-rest');
-    if (!(await text('[data-pick="source"]'))?.includes('Private balance')) {
+    if (!(await text('[data-pick="source"]'))?.includes('Railgun')) {
       await page.locator('[data-pick="source"]').click();
       await sheetIs('source');
-      await click('Private balance', 'button.row', sheet);
+      await click('Railgun', 'button.row', sheet);
       await sheetGone();
     }
     await fill(asset, amount);
@@ -756,7 +758,7 @@ try {
     check(((await text('[data-problem]')) ?? '').includes('no account has enough ETH to pay it'), `with no ETH at any account, the review says: ${await text('[data-problem]')}`);
     await shoot('spend-no-payer', '[data-problem]');
     await page.locator('button[aria-label="Back"]').click();
-    await screen('public');
+    await screen('accounts');
   }
   // A second account, with ETH: it pays when Account 1 cannot.
   await page.evaluate(
@@ -779,7 +781,7 @@ try {
   await shoot('unshield-eth-review');
   check(shown.startsWith('0.005 ETH') && (await exactOf('RAILGUN fee')) === formatUnits(railgunFeeOf(spent), 18) && (await exactOf('Arrives')) === formatUnits(spent - railgunFeeOf(spent), 18), `the review of make public 0.005 ETH shows: ${shown}`);
   // The title "Make public" names the private balance; the "To" line names the address.
-  check(!shown.includes('FromPrivate balance') && shown.includes('ToAccount 1'), `the review of make public does not name the receiver once: ${shown}`);
+  check(!shown.includes('FromRailgun') && shown.includes('ToAccount 1'), `the review of make public does not name the receiver once: ${shown}`);
   await paysRight(shown, 'Account 2', 'make public 0.005 ETH');
   let fee = await feeIn();
   let before2 = await ethOf(second);
@@ -836,7 +838,7 @@ try {
   await payForm(theirs, 'Sepolia Ether', '0.002');
   shown = await spendReview();
   await shoot('transfer-review');
-  check(shown.startsWith('0.002 ETH') && !shown.includes('RAILGUN fee') && shown.includes('FromPrivate balance') && chainSays(shown, 'shows', 'RAILGUN transaction') && chainSays(shown, 'hides', 'Sender · Receiver · Amount'), `the review of the private payment shows: ${shown}`);
+  check(shown.startsWith('0.002 ETH') && !shown.includes('RAILGUN fee') && shown.includes('FromRailgun') && chainSays(shown, 'shows', 'RAILGUN transaction') && chainSays(shown, 'hides', 'Sender · Receiver · Amount'), `the review of the private payment shows: ${shown}`);
   await paysRight(shown, 'Account 1', 'the private payment');
   r = await spendConfirm('Send', 'send', 'transfer');
   await spendRecord(r, 'transfer', address, 'the private payment');
@@ -924,7 +926,7 @@ try {
   usdc = await privateOf(USDC);
   spent = units('0.002');
   before1 = await ethOf(me.address);
-  await swapForm('Private balance', 'Sepolia Ether', '0.002', 'USD Coin');
+  await swapForm('Railgun', 'Sepolia Ether', '0.002', 'USD Coin');
   shown = await spendReview();
   await shoot('swap-private-review');
   const usdcLeast = await leastIn('At least', 6);
@@ -933,7 +935,7 @@ try {
     shown.startsWith('0.002 ETH') && /You get~?[\d,.]+ USDC/.test(shown) && !shown.includes('≈') && (await exactOf('RAILGUN fee')) === formatUnits(railgunFeeOf(spent), 18) && shown.includes('ETH + 0.25% of what comes back') && usdcLeast > 0n && usdcArrives === usdcLeast - railgunFeeOf(usdcLeast),
     `the review of the private swap shows: ${shown}`,
   );
-  check(shown.includes('InPrivate balance · Sepolia') && chainSays(shown, 'shows', 'RAILGUN swap · Tokens · Amounts') && chainSays(shown, 'hides', 'Who swapped'), `the review of the private swap does not say where it swaps: ${shown}`);
+  check(shown.includes('InRailgun · Sepolia') && chainSays(shown, 'shows', 'RAILGUN swap · Tokens · Amounts') && chainSays(shown, 'hides', 'Who swapped'), `the review of the private swap does not say where it swaps: ${shown}`);
   await paysRight(shown, 'Account 1', 'the private swap');
   fee = await feeIn();
   r = await spendConfirm('Swap', 'swap', 'swap-private');
@@ -949,7 +951,7 @@ try {
   wethLeft = await privateOf(WETH);
   usdc = await privateOf(USDC);
   spent = units('1', 6);
-  await swapForm('Private balance', 'USD Coin', '1', 'Sepolia Ether');
+  await swapForm('Railgun', 'USD Coin', '1', 'Sepolia Ether');
   shown = await spendReview();
   await shoot('swap-back-review');
   const wethArrives = await leastIn('Arrives private', 18);
@@ -1167,7 +1169,7 @@ try {
   // The private payment to the second wallet's 0zk address.
   const details = await detailsOf('0zk1', 'transfer');
   // A confirmed transaction has no "Status" line: its state is in `data-status`.
-  check(detailsStatus === 'confirmed' && !details.includes('Status') && details.includes('BalancePrivate') && details.includes('To0zk1') && !details.includes('Address'), `the details of the private payment say: ${details}`);
+  check(detailsStatus === 'confirmed' && !details.includes('Status') && details.includes('BalanceRailgun') && details.includes('To0zk1') && !details.includes('Address'), `the details of the private payment say: ${details}`);
   await detailsOf('Made private', 'shield');
   await detailsOf('Made public', 'unshield');
   await detailsOf(OUTSIDE.slice(0, 6), 'unshield-outside');
