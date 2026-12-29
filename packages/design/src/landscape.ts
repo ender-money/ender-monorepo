@@ -1,5 +1,6 @@
 import { pictureSeed } from './pictureSeed';
-import { featureSvg, terrainOf } from './terrain';
+import { featureSize, featureSvg } from './sprites';
+import { terrainOf } from './terrain';
 import type { ThemeName } from './tokens';
 
 // Sky, haze, horizon, distant ridge, trees, foreground. Night preserves each
@@ -35,47 +36,6 @@ function scene(address: string, palette?: WalletPalette) {
 
 const svg = (width: number, height: number, body: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" shape-rendering="crispEdges">${body}</svg>`;
-
-/** A miniature cut of the landscape. Keep the feature and the sky on opposite
- * sides, inside the round mask. No SVG ids here, as many avatars share a DOM. */
-export function avatarSvg(address: string, palette?: WalletPalette): string {
-  const { terrain, feature, footprint, right, body, sky: weather, peak, height, radius } = terrainOf(address);
-  const [sky, haze, glow, far, trees, near] = walletPalettes[palette ?? addressPalette(address)][0];
-  const light = '#fff9cf';
-  const r = 3 + (radius === 2 ? 1 : 0);
-  const x = 8 + peak % 3, y = Math.max(r + 3, 6 + height % 3);
-  let art = rect(sky, 0, 0, 24, 24) + rect(haze, 0, 5 + height, 24, 18) + rect(glow, 0, 11 + (peak % 3), 24, 13);
-  if (weather === 'stars') art += path(light, 'M3 8h1v1H3ZM12 3h1v1h-1ZM15 5h1v1h-1Z');
-  if (weather === 'clouds') art += path(light, 'M0 9h3V8h2v2H0ZM13 5h2V4h3v2h-5Z');
-  if (weather === 'aurora') art += path(haze, 'M3 0h4v3h5v2h4v2h-6V5H6V4H3Z');
-  const disc = (size: number, colour: string) => `<circle cx="${x}" cy="${y}" r="${size}" fill="${colour}"/>`;
-  if (body === 'crescent') art += `<g transform="translate(${x - 4} ${y - 4})">` + path(light, 'M3 0h2v1H4v1H3v3h1v1h3V5h1v2H6v1H2V7H1V6H0V2h1V1h2Z') + '</g>';
-  else {
-    art += disc(r, body === 'moon' ? '#fcfcff' : light);
-    if (body === 'moon') art += rect(haze, x - 2, y, 2, 1) + rect(haze, x + 1, y - 2, 1, 1);
-  }
-  const horizon = {
-    mountains: 'M0 17V13h2v-2h2V9h2v2h2v2h2v2h2v-2h2v-2h2v2h4v-2h4v6Z',
-    valley: 'M0 18V9h3v2h2v2h2v2h4v1h3v-2h4v-2h3V9h3v9Z',
-    islands: 'M0 16v-3h3v-2h4v1h2v2h2v2Z',
-    cliffs: 'M0 17V9h8v5h2v3h6v-6h8v6Z',
-    hills: 'M0 17v-5h2v-1h5v1h3v2h3v1h4v-2h7v4Z',
-    desert: 'M0 17v-4h2v-2h1V9h4v3h2v2h4v2h4v-2h7v3Z',
-  };
-  art += path(far, horizon[terrain]);
-  if (terrain === 'mountains') art += path(light, 'M4 9h2v2h1v1H5v-1H4v1H3v-1h1Z');
-  if (terrain === 'cliffs') art += rect(light, 5, 9, 2, 9);
-  if (terrain === 'desert' || terrain === 'hills') {
-    art += path(trees, 'M0 24V14h4v1h4v1h3v2h4v-2h5v-2h4v10Z');
-    art += path(far, 'M1 17h5v1h4v1H6v-1H1Z');
-  } else {
-    art += rect(trees, 0, 16, 24, 8) + path(glow, 'M0 16h13v1H0ZM5 18h5v1H5ZM7 20h4v1H7Z');
-  }
-  const ledge = Math.min(13, 17 - footprint / 2 - 1);
-  art += path(near, `M0 24v-6h3v1h2v2H${ledge - 3}v-1h1v-2h2v-2H21v-2h3v10Z`);
-  art += `<g transform="translate(11 5)">${featureSvg(feature, near, glow)}</g>`;
-  return svg(24, 24, right ? art : `<g transform="translate(24 0) scale(-1 1)">${art}</g>`);
-}
 
 const path = (ink: string, d: string) => `<path fill="${ink}" d="${d}"/>`;
 const rect = (ink: string, x: number, y: number, w: number, h: number) => path(ink, `M${x} ${y}h${w}v${h}H${x}Z`);
@@ -150,23 +110,21 @@ export function landscapeSvg(address: string, theme: ThemeName, layout: 'home' |
   const lock = layout === 'lock';
   const key = lock ? 'Ender valley' : address.trim().toLowerCase();
   const { colours, roll } = scene(key, palette);
-  const { terrain, feature, footprint, body: celestial, sky: weather, right, height, peak, radius } = terrainOf(key);
+  const { terrain, feature, body: celestial, sky: weather, right, height, peak, radius } = terrainOf(key);
   const day = theme === 'light';
   const [sky, haze, glow, far, trees, near] = colours[day ? 0 : 1];
   const banner = layout === 'banner';
   const scale = layout === 'panorama' || lock ? 2 : 1;
   const width = 180 * scale;
-  const x = (banner ? (right ? 48 : 122) : (right ? 90 : 100)) + peak * 2;
-  const y = banner ? 43 + height * 2 : 29 + height * 3;
+  const x = (banner ? (right ? 48 : 122) : 108) + peak * 3;
+  const y = banner ? 43 + height * 2 : 26 + height * 3;
   const r = radius + (banner ? 4 : 8);
   // The balance and Endy occupy the edges of the Home header. Keep the feature
   // between them. In a shallow banner there's room to spread the composition.
-  const focus = banner ? (right ? 132 : 48) : layout === 'panorama' ? (right ? 114 : 79) : (right ? 109 : 101);
-  // The square sprite fits inside this box. Size the level ground for its
-  // widest possible footprint, with four pixels of soil beyond either edge.
-  const w = banner ? 16 : 32 / scale;
-  const h = banner ? 48 : 25;
-  const ledge = Math.ceil(w * scale * footprint / 24) + 4;
+  const focus = banner ? (right ? 132 : 48) : layout === 'panorama' ? (right ? 114 : 79) : 96;
+  // A banner is shallow, so its objects are smaller. The level ground goes three pixels past either foot.
+  const size = featureSize(feature), shrink = banner ? .72 : 1;
+  const ledge = Math.ceil(size.ground * shrink / 2) + 3;
   const shore = focus + (right ? -1 : 1) * Math.max(18 + peak * 2, (ledge + 9) / scale);
   let body = `<defs>
     <linearGradient id="sky" x2="0" y2="1">
@@ -201,20 +159,27 @@ export function landscapeSvg(address: string, theme: ThemeName, layout: 'home' |
     }
   }
   if (!lock) body += `<path fill="url(#veil)" d="M0 0H${width}V106H0Z"/>`;
-  const starCount = lock ? 200 : weather === 'stars' ? 100 : weather === 'aurora' ? 36 : 0;
-  for (let i = 0; i < starCount; i++) {
-    const a = roll(width), b = roll(78);
-    if (!lock && Math.abs(a - x * scale) < 15 && Math.abs(b - y) < (banner ? 23 : 15)) continue;
-    if (lock && (b > 56 || (b < 12 && (a < 60 || a > 300)))) continue;
-    const star = i % 8 === 0 ? 'h1v2h2v1h-2v2h-1v-2h-2v-1h2Z' : 'h1v1h-1Z';
-    if (lock) body += `<path transform="translate(${a} ${b}) scale(.75 .48)" fill="#fff" opacity="${i % 8 ? .35 : .81}" d="M0 0${star}"/>`;
-    else {
-      // Keep the whole sky populated. Soften stars behind the Home balance.
-      const behindBalance = !banner && b >= 30 && a < (layout === 'panorama' ? 72 : 98) * scale;
-      const opacity = (i % 8 ? .43 : .94) * (behindBalance ? .5 : 1);
-      body += `<path fill="#fff" opacity="${opacity}" d="M${a} ${b}${star}"/>`;
+  // The seed gives more places than the sky needs. The first ones that are free stay: at most 15, far
+  // from each other, and none behind the texts, the edges or the moon.
+  const rolls = lock ? 200 : weather === 'stars' ? 100 : weather === 'aurora' ? 36 : 0;
+  const most = lock || weather === 'stars' ? 15 : 6;
+  const places = Array.from({ length: rolls }, () => [roll(width), roll(78)] as const);
+  const free = (a: number, b: number) => {
+    if (a < 3 || a > width - 3 || b < 2 || b > (lock ? 54 : 60)) return false;
+    if (!lock && Math.hypot(a - x * scale, b - y) < r + 9) return false;
+    const u = a / scale;
+    if (layout === 'home') return !(u < 12 || u > 168 || (u < 100 && b > 27) || (u < 72 && b > 5 && b < 27) || (u > 142 && b > 3 && b < 29));
+    return layout !== 'panorama' || u > 72 || b < 27;
+  };
+  const stars: (readonly [number, number])[] = [];
+  for (const gap of lock ? [34, 26, 20] : [22, 17, 13]) {
+    for (const [a, b] of places) {
+      if (stars.length < most && free(a, b) && stars.every(([c, d]) => Math.hypot(a - c, (b - d) * 1.3) >= gap)) stars.push([a, b]);
     }
   }
+  stars.forEach(([a, b], i) => {
+    body += `<path fill="#fff" opacity="${i % 3 ? (day ? .75 : .6) : .95}" d="M${a} ${b}h1v1h-1Z"/>`;
+  });
   for (let i = 0; i < 9; i++) {
     const a = lock ? roll(width) : banner ? roll(165) : (98 + roll(75)) * scale;
     const b = 48 + roll(29);
@@ -356,10 +321,11 @@ export function landscapeSvg(address: string, theme: ThemeName, layout: 'home' |
     orb += disc(r) + ` fill="${light}"/>`;
     if (celestial === 'moon') orb += disc(2, -3, 2) + ` fill="${haze}" opacity=".5"/>` + disc(1, 2, -3) + ` fill="${haze}" opacity=".55"/>`;
   }
-  const sprite = featureSvg(feature, near, glow);
+  const sprite = featureSvg(feature, near, glow, `color-mix(in oklab, ${near} 68%, ${day ? far : glow})`);
+  const wide = size.width * shrink / scale, high = size.height * shrink / (banner ? 60 : 132);
   return `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" shape-rendering="crispEdges">
     ${terrainSvg}
     ${orb}
-    <svg x="${100 * (focus - w / 2) / 180}%" y="${78.6 - h}%" width="${100 * w / 180}%" height="${h}%" viewBox="0 0 12 12" preserveAspectRatio="xMidYMax meet">${right ? sprite : `<g transform="translate(12 0) scale(-1 1)">${sprite}</g>`}</svg>
+    <svg x="${100 * (focus - wide / 2) / 180}%" y="${100 * (103 / 132 - high)}%" width="${100 * wide / 180}%" height="${100 * high}%" viewBox="0 0 ${size.columns} ${size.rows}" preserveAspectRatio="xMidYMax meet">${right ? sprite : `<g transform="translate(${size.columns} 0) scale(-1 1)">${sprite}</g>`}</svg>
   </svg>`;
 }

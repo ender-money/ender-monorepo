@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { addressPalette, avatarSvg, landscapeSvg, paletteNames, walletPalettes } from '../src';
-import { featureSvg, terrainOf, terrains } from '../src/terrain';
+import { featureSize, featureSvg } from '../src/sprites';
+import { terrainOf, terrains } from '../src/terrain';
 
 const address = '0x4f2a9c1b7e3d5a6082f1b4c7d9e0a3b5c6d7c81e';
 const pictures = (seed: string) => [
@@ -16,19 +17,26 @@ test('the same address keeps its artwork across casing and whitespace changes', 
   expect(pictures(address)).toEqual(pictures(address));
 });
 
-test('Home stars span both sides of the sky and remain visible behind the balance', () => {
-  const seed = '0x' + '5e'.padStart(40, '0');
-  for (const layout of ['home', 'panorama'] as const) {
-    const scale = layout === 'panorama' ? 2 : 1;
-    const art = landscapeSvg(seed, 'dark', layout);
-    const stars = Array.from(art.matchAll(/<path fill="#fff" opacity="([\d.]+)" d="M(\d+) (\d+)h/g),
-      ([, opacity, x, y]) => ({ opacity: Number(opacity), x: Number(x) / scale, y: Number(y) }));
-    expect(stars.some(s => s.x < 60 && s.y < 24)).toBe(true);
-    expect(stars.some(s => s.x > 132 && s.y < 24)).toBe(true);
-    const behindBalance = stars.filter(s => s.x < 72 && s.y >= 30);
-    expect(behindBalance.length).toBeGreaterThan(0);
-    expect(behindBalance.every(s => s.opacity > 0 && s.opacity < .5)).toBe(true);
+test('a sky has at most 15 stars, all small dots, and none behind the texts of Home', () => {
+  const starsOf = (art: string, scale: number) => Array.from(
+    art.matchAll(/<path fill="#fff" opacity="[\d.]+" d="M(\d+) (\d+)h1v1h-1Z"\/>/g), ([, x, y]) => ({ x: Number(x) / scale, y: Number(y) }));
+  const counts: Record<string, number[]> = { clear: [], clouds: [], aurora: [], stars: [] };
+  for (let i = 0; i < 300; i++) {
+    const seed = 'wallet-' + i;
+    for (const layout of ['home', 'panorama', 'banner'] as const) {
+      const art = landscapeSvg(seed, 'dark', layout);
+      expect(art).not.toContain('h1v2h2v1h-2v2h-1v-2h-2v-1h2Z');
+      const stars = starsOf(art, layout === 'panorama' ? 2 : 1);
+      if (layout === 'home') expect(stars.filter((s) => s.x < 100 && s.y > 27)).toEqual([]);
+      if (layout === 'panorama') expect(stars.filter((s) => s.x <= 72 && s.y >= 27)).toEqual([]);
+      counts[terrainOf(seed).sky]!.push(stars.length);
+    }
   }
+  expect(Math.max(...counts.clear!, ...counts.clouds!)).toBe(0);
+  expect(Math.max(...counts.aurora!)).toBeLessThanOrEqual(6);
+  expect(Math.max(...counts.stars!)).toBeLessThanOrEqual(15);
+  expect(Math.min(...counts.stars!)).toBeGreaterThanOrEqual(6);
+  expect(starsOf(landscapeSvg('', 'dark', 'lock'), 2).length).toBeLessThanOrEqual(15);
 });
 
 test('cycling only recolours existing island lighthouse ripples', () => {
@@ -142,38 +150,49 @@ test('names and addresses never enter SVG markup', () => {
   }
 });
 
-test('features stay in their terrain and match from the small avatar to the header', () => {
+test('features stay in their terrain and stand on level ground in each layout', () => {
   const pairs = new Set<string>();
   const skies = new Set<string>();
   const bodies = new Set<string>();
   for (let i = 0; i < 256; i++) {
     const seed = '0x' + i.toString(16).padStart(40, '0');
-    const { terrain, feature, footprint, body, sky } = terrainOf(seed);
+    const { terrain, feature, body, sky } = terrainOf(seed);
     if (feature === 'cactus') expect(terrain).toBe('desert');
     skies.add(sky);
     bodies.add(body);
     const pair = terrain + '/' + feature;
     if (pairs.has(pair)) continue;
     pairs.add(pair);
-    const [day, night] = walletPalettes[addressPalette(seed)];
-    expect(avatarSvg(seed)).toContain(featureSvg(feature, day[5], day[2]));
+    const [, night] = walletPalettes[addressPalette(seed)];
     for (const layout of ['home', 'panorama', 'banner'] as const) {
       const art = landscapeSvg(seed, 'dark', layout);
       if (terrain !== 'cliffs' && pair !== 'islands/lighthouse') {
         expect(landscapeSvg(seed, 'dark', layout, undefined, 'cycle')).toBe(art);
       }
-      expect(art).toContain(featureSvg(feature, night[5], night[2]));
+      expect(art).toContain(featureSvg(feature, night[5], night[2], `color-mix(in oklab, ${night[5]} 68%, ${night[2]})`));
       expect(art).toContain('preserveAspectRatio="xMidYMax meet"');
       // Both sides of the level ground extend beyond the sprite's feet.
       const shelf = /M(\d+) 102h(\d+)v[^"]+?H\1ZM\1 102h-\2v/.exec(art);
-      const spriteWidth = layout === 'banner' ? 16 : 32;
-      expect(Number(shelf?.[2]) * 2).toBeGreaterThanOrEqual(spriteWidth * footprint / 12 + 8);
+      expect(Number(shelf?.[2]) * 2).toBeGreaterThanOrEqual(featureSize(feature).ground * (layout === 'banner' ? .72 : 1) + 6);
       expect(art).not.toMatch(/NaN|Infinity|undefined/);
     }
   }
   expect(pairs).toEqual(new Set(Object.entries(terrains).flatMap(([name, list]) => list.map((feature) => name + '/' + feature))));
   expect(skies).toEqual(new Set(['clear', 'clouds', 'aurora', 'stars']));
   expect(bodies).toEqual(new Set(['sun', 'moon', 'crescent']));
+});
+
+test('a small picture shows the object, the land and the light of its landscape, with no id', () => {
+  const seen = new Map<string, string>();
+  for (let i = 0; i < 600; i++) {
+    const seed = 'wallet-' + i, art = avatarSvg(seed, 'Tide');
+    expect(art).not.toMatch(/ id=|url\(|NaN|undefined/);
+    const { terrain, feature, body, right, peak } = terrainOf(seed);
+    const place = [terrain, feature, body, right, peak % 3].join();
+    expect(seen.get(place) ?? art).toBe(art);
+    seen.set(place, art);
+  }
+  expect(new Set(seen.values()).size).toBe(seen.size);
 });
 
 test('each sky object has a round, fading glow only in landscapes', () => {

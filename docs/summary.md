@@ -53,7 +53,6 @@ Steps:
 
 - Give Endy reactions to proof progress, syncing, success, failure and unlocking. Keep balance concealment independent and respect reduced motion.
 - Allow full theme customization. For now every dark palette uses the same `#08090A` background.
-- After Phase 3, expand address avatars and matching headers with distinct terrain silhouettes and terrain-specific features. Include a desert with cacti, alongside mountains, islands, valleys, cliffs and rolling hills. Vary the sky, celestial body and water while keeping each address recognizable at small sizes.
 
 ## Known issues
 
