@@ -716,8 +716,8 @@ export const Stages = ({ steps, at, note }: { steps: readonly string[]; at: numb
   </ol>
 );
 
-/** A short message in the page: a caution, or an error that belongs to no field. */
-export const Notice = ({ tone = 'warning', children }: { tone?: 'warning' | 'negative'; children: ReactNode }) => (
+/** A short message in the page: a caution, an error that belongs to no field, or (`success`) an action that worked. */
+export const Notice = ({ tone = 'warning', children }: { tone?: 'warning' | 'negative' | 'success'; children: ReactNode }) => (
   <p className={cx('notice', `notice-${tone}`)} role={tone === 'negative' ? 'alert' : undefined}>
     {children}
   </p>

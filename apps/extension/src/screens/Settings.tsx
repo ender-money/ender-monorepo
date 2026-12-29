@@ -111,7 +111,7 @@ export const Settings = () => {
             }}
           />
           <div style={{ padding: '6px 16px 0' }} aria-live="polite">
-            {note && <Notice>{note}</Notice>}
+            {note && <Notice tone="success">{note}</Notice>}
           </div>
         </>
       )}

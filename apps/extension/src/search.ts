@@ -116,7 +116,7 @@ export const searchIndex = ({ tokens, holdings, addresses, networks, activity }:
     THEME,
     WALLET_NAME,
     // As in home's selector: the networks that the wallet has something on.
-    ...networks.filter((n) => used.has(n.key)).map((n): Hit => ({ title: n.name, sub: 'Show this network only', kind: 'Network', keys: `${n.shortName} chain`, lead: { chainId: n.chainId, name: n.name }, open: { network: n.key } })),
+    ...networks.filter((n) => used.has(n.key)).map((n): Hit => ({ title: n.shortName, sub: 'Show this network only', kind: 'Network', keys: `${n.name} chain`, lead: { chainId: n.chainId, name: n.name }, open: { network: n.key } })),
     ...SITES.map(site),
   ];
 };

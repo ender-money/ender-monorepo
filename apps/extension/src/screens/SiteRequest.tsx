@@ -130,7 +130,7 @@ const RequestDetails = ({ request, error }: { request: SiteRequest; error: strin
           {sends(request) && (
             <span className="request-network">
               {network && <NetworkIcon network={network} size={18} />}
-              <span>{network ? `${network.name} · Chain ID ${network.chainId}` : `Network: ${request.network}`}</span>
+              <span>{network ? `${network.shortName} · Chain ID ${network.chainId}` : `Network: ${request.network}`}</span>
             </span>
           )}
           {meta && <span className="row-meta">{meta}</span>}

@@ -310,8 +310,11 @@ export const App = () => {
   const [first, setFirst] = useState<Route>();
   const [session, setSession] = useState(0);
   const [seen, setSeen] = useState(status);
+  // The lock page opened this wallet: it stays until home can show.
+  const [unlocked, setUnlocked] = useState(false);
   if (seen !== status) {
     setSeen(status);
+    setUnlocked(seen === 'locked' && status === 'unlocked');
     // Another page can lock or delete the wallet. The offer belongs to an open wallet, and a wallet
     // that is gone starts the setup again from its first page.
     if (status !== 'unlocked') {
@@ -336,6 +339,8 @@ export const App = () => {
               setOffer(active);
             }}
           />
+        ) : status === 'locked' || (unlocked && opening && data.status !== 'error') ? (
+          <Unlock palette={palette} opening={unlocked} />
         ) : opening ? (
           <main className="page" style={{ justifyContent: 'center', alignItems: 'center', textAlign: 'center' }} data-screen="opening">
             <img src="art/endy.svg" alt="Ender" width="92" height="92" />
@@ -348,8 +353,6 @@ export const App = () => {
               </div>
             )}
           </main>
-        ) : status === 'locked' ? (
-          <Unlock palette={palette} />
         ) : (
           <Wallet privateAddress={privateAddress} palette={palette} first={first} />
         )}

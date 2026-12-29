@@ -96,7 +96,7 @@ test('the search finds the addresses that the list shows, and no other', () => {
 });
 
 test('a network shows only when the wallet has something on it', () => {
-  expect(titles('chain')).toEqual(['Add a network', 'Networks', 'Ethereum', 'Arbitrum One']);
+  expect(titles('chain')).toEqual(['Add a network', 'Networks', 'Ethereum', 'Arbitrum']);
   expect(find(index, 'arb')[0]?.open).toEqual({ network: 'arbitrum' });
 });
 

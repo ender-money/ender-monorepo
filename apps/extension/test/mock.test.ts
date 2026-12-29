@@ -413,7 +413,7 @@ test('accounts: add and name', async () => {
 test("a network that the user adds: the SDK's refusals, its native currency with no price, its removal with its tokens and its rows", async () => {
   const { wallet } = await openWallet();
   const form = { name: 'Local', chainId: 31337, rpcUrl: 'http://127.0.0.1:8545/a-key', symbol: 'ETH', explorer: '' };
-  await expect(wallet.networks.add({ ...form, chainId: 1 })).rejects.toThrow('Chain ID 1 is already in the list: Ethereum Mainnet.');
+  await expect(wallet.networks.add({ ...form, chainId: 1 })).rejects.toThrow('Chain ID 1 is already in the list: Ethereum.');
   await expect(wallet.networks.add({ ...form, rpcUrl: 'http://rpc.example.com/a-key' })).rejects.toThrow('Not an HTTPS URL: rpc.example.com');
   await expect(wallet.networks.add({ ...form, rpcUrl: 'https://dead.example.com/a-key' })).rejects.toThrow('dead.example.com did not answer');
   await expect(wallet.networks.add({ ...form, rpcUrl: 'https://other.example.com/a-key' })).rejects.toThrow('is an RPC of chain ID 1, not 31337.');

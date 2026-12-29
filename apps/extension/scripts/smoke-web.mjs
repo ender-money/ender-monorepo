@@ -513,7 +513,7 @@ try {
     await screen('networks');
     const toggleTestnets = () => page.locator('[role="switch"][aria-label="Show testnets"]').click();
     await toggleTestnets();
-    for (const [name, direction] of [['Sepolia', 'Testnet → Mainnet'], ['Ethereum Mainnet', 'Mainnet → Testnet']]) {
+    for (const [name, direction] of [['Sepolia', 'Testnet → Mainnet'], ['Ethereum', 'Mainnet → Testnet']]) {
       await click(name, '.net-configured button');
       await click('Edit network', 'dialog button');
       await screen('add-network');
@@ -529,7 +529,7 @@ try {
       await screen('networks');
     }
     await toggleTestnets();
-    await click('Ethereum Mainnet', '.net-configured button');
+    await click('Ethereum', '.net-configured button');
     await click('Edit network', 'dialog button');
     await screen('add-network');
     await page.locator('[data-screen="add-network"] input[name="name"]').fill('Main account chain');
@@ -566,7 +566,7 @@ try {
     await click('Reset to defaults', 'dialog button');
     await click('Reset', '[data-sheet="confirm-change"] button');
     await page.waitForSelector('dialog[open]', { hidden: true });
-    await click('Ethereum Mainnet', '.net-configured button');
+    await click('Ethereum', '.net-configured button');
     check(await page.$eval('[data-sheet="network"]', (el) => el.textContent.includes('Decimals18')), `${theme}: reset did not restore decimals`);
     await click('Remove the network', 'dialog button');
     await click('Cancel', '[data-sheet="confirm-change"] button');
@@ -575,11 +575,11 @@ try {
     await page.waitForSelector('.net-restore button');
     await page.waitForSelector('dialog[open]', { hidden: true });
     check(await page.$$eval('.net-configured button', (items) => items.length === 3), `${theme}: default was not removed`);
-    await click('Ethereum Mainnet', '.net-restore button');
+    await click('Ethereum', '.net-restore button');
     await page.waitForFunction(() => !document.querySelector('.net-restore'));
-    check(await page.$eval('.net-configured', (el) => el.textContent.includes('Ethereum Mainnet') && !el.textContent.includes('mine.example.com')), `${theme}: default not restored`);
+    check(await page.$eval('.net-configured', (el) => el.textContent.includes('Ethereum') && !el.textContent.includes('mine.example.com')), `${theme}: default not restored`);
     // The built-in network whose directory entry has several providers: the directory offers it once it is removed.
-    await click('BNB Smart Chain', '.net-configured button');
+    await click('BSC', '.net-configured button');
     await click('Remove the network', 'dialog button');
     await click('Remove', '[data-sheet="confirm-change"] button');
     await page.waitForSelector('.net-restore button');
@@ -721,6 +721,32 @@ try {
     await wait(350);
     check(await page.$eval('.unlock-card', (card) => card.scrollWidth <= card.clientWidth), `${theme}: a control overflows the narrow unlock card`);
     await shoot('unlock-narrow');
+    // On a phone, Endy goes to home from the place where he stood, with the page's picture around him.
+    await page.setViewport({ width: 390, height: 844, hasTouch: true });
+    await wait(350);
+    await page.type('.unlock-card input', 'a long smoke password');
+    await page.evaluate(() => {
+      const centre = (el) => (({ left, top, width }) => ({ x: left + width / 2, y: top + width / 2, width }))(el.getBoundingClientRect());
+      const step = () => {
+        const lock = document.querySelector('.unlock-card .valley-endy');
+        if (lock) window.stood = centre(lock);
+        const endy = document.querySelector('.base[data-motion="unlock"] .endy');
+        if (!endy) return requestAnimationFrame(step);
+        const art = document.querySelector('.home-top > .lock-landscape');
+        const moves = document.querySelector('.home-top').getAnimations({ subtree: true }).filter((a) => ['settle-endy', 'open-valley'].includes(a.animationName));
+        for (const a of moves) { a.pause(); a.currentTime = 0; }
+        const at = centre(endy);
+        window.starts = { moves: moves.length, off: Math.hypot(at.x - window.stood.x, at.y - window.stood.y), size: at.width / window.stood.width, art: art?.offsetHeight === innerHeight };
+        for (const a of moves) a.play();
+      };
+      step();
+    });
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.starts, { timeout: 20_000 });
+    const starts = await page.evaluate(() => window.starts);
+    check(starts.moves === 2 && starts.off < 6 && Math.abs(starts.size - 1) < 0.02 && starts.art, `${theme}: Endy or the picture jumps at the unlock: ${JSON.stringify(starts)}`);
+    await page.waitForFunction(() => !document.querySelector('.home-top > .lock-landscape'), { timeout: 5000 });
+    check(await page.$eval('.tabrow .thumb', (el) => getComputedStyle(el, '::after').content === 'none'), `${theme}: the line of the chosen tab has the light of a thumb`);
     await context.close();
   }
 

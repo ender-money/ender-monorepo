@@ -4,7 +4,7 @@
  * check, with the quote, as for a payment and a move.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { CSSProperties, FormEvent } from 'react';
 import { chainShowsSwap, divide, fromUnits, short, toUnits } from '@ender/design';
 
 import { useNav } from '../nav';
@@ -52,6 +52,8 @@ export const Swap = ({ from: wantToken, again }: { from?: string; again?: SwapDr
   const [wanted, setWanted] = useState(first.wanted);
   const [sheet, setSheet] = useState<keyof typeof SHEETS | null>(null);
   const amountInput = useRef<HTMLInputElement>(null);
+  // Half a turn of the arrow for each press.
+  const [turns, setTurns] = useState(0);
   /** The check of the swap for its review, with the draft that it is for: `review` or the error, in words for the user. */
   const [checked, setChecked] = useState<{ key: string; review?: Review; estimate?: SwapReview | null; problem?: string } | null>(null);
   const [checking, setChecking] = useState<'estimate' | 'review' | null>(null);
@@ -190,7 +192,10 @@ export const Swap = ({ from: wantToken, again }: { from?: string; again?: SwapDr
         {asset && source && get && (
           <>
             {reverse && (
-              <button className="swap-reverse" type="button" aria-label="Reverse tokens" onClick={() => takeAsset(reverse)}>
+              <button className="swap-reverse" type="button" aria-label="Reverse tokens" style={{ '--turns': turns } as CSSProperties} onClick={() => {
+                setTurns((n) => n + 1);
+                takeAsset(reverse);
+              }}>
                 <Icon name="swap" size={18} />
               </button>
             )}

@@ -6,11 +6,11 @@
 import { useStore } from '@ender/react';
 
 import { useNav } from '../nav';
-import { Num, Row, Sheet, SheetTop, Signed, TokenMark, Veiled } from '../ui';
+import { Num, Row, Sheet, TokenMark, Veiled } from '../ui';
 import { groupAt, groupOf } from '../registry';
 import { useWallet } from '../wallet';
 import { amountOf, assetsIn, holdingsOf, notCounted, unpriced, worthText } from '../wallet/holdings';
-import { AssetBody } from './AssetBody';
+import { AssetBody, AssetHead } from './AssetBody';
 import { HoldingKind } from './parts';
 
 /** `id`: the group to show. Null closes the sheet. */
@@ -31,15 +31,12 @@ export const GroupSheet = ({ id, onClose }: { id: string | null; onClose: () => 
       open
       onClose={onClose}
       head={
-        <SheetTop
-          leading={<TokenMark token={{ symbol: group.symbol, listed: group }} size={44} />}
-          title={group.name}
-          meta={
-            <Veiled unit={group.symbol}>
-              <Signed value={amountOf(holdings, tokens, where)} />
-            </Veiled>
-          }
-          value={worth !== null && <Veiled>{worth}</Veiled>}
+        <AssetHead
+          mark={<TokenMark token={{ symbol: group.symbol, listed: group }} size={44} />}
+          name={group.name}
+          value={worth}
+          amount={amountOf(holdings, tokens, where)}
+          symbol={group.symbol}
           onClose={onClose}
         />
       }

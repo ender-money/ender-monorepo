@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { WalletPalette } from '@ender/design';
 import { useStore } from '@ender/react';
@@ -10,17 +10,36 @@ import { useWallet } from '../wallet';
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-const LockLandscape = ({ palette }: { palette?: WalletPalette }) => (
-  <div aria-hidden="true" className="lock-landscape landscape" style={useLandscape('', 'lock', palette ?? 'Forest')} />
+/** Where Endy was on the page when it went away: home's Endy starts there. Null when the lock page was not the page before. */
+let stood: DOMRect | null = null;
+/** Gives that place one time. */
+export const takeEndy = (): DOMRect | null => {
+  const at = stood;
+  stood = null;
+  return at;
+};
+
+/** The picture of the web's lock page. `opens`: over home, where it opens as a circle. */
+export const LockLandscape = ({ palette, opens }: { palette?: WalletPalette; opens?: boolean }) => (
+  <div aria-hidden="true" className={`lock-landscape landscape${opens ? ' opens' : ''}`} style={useLandscape('', 'lock', palette ?? 'Forest')} />
 );
 
-export const Unlock = ({ palette }: { palette?: WalletPalette }) => {
+/** `opening`: the password was right, and the wallet's data opens now. */
+export const Unlock = ({ palette, opening = false }: { palette?: WalletPalette; opening?: boolean }) => {
   const wallet = useWallet();
   const vault = useStore(wallet.vault);
+  const page = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const endy = page.current?.querySelector('.valley-endy');
+    stood = null;
+    return () => {
+      stood = endy?.getBoundingClientRect() ?? null;
+    };
+  }, []);
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const busy = vault.busy === 'unlock';
+  const busy = opening || vault.busy === 'unlock';
 
   const unlock = (e: FormEvent): void => {
     e.preventDefault();
@@ -44,7 +63,7 @@ export const Unlock = ({ palette }: { palette?: WalletPalette }) => {
   };
 
   return (
-    <main className="page unlock" data-screen="unlock">
+    <main ref={page} className="page unlock" data-screen="unlock">
       {__WEB__ ? (
         <>
           <LockLandscape palette={palette} />

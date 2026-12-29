@@ -198,7 +198,7 @@ test('networks: a new network is checked', async () => {
   const networks = createNetworks({ probe: ok });
   await networks.open(await openAppDb(memorySql(), KEY));
   const refused = async (over: Partial<NetworkDraft>, message: string) => expect(networks.add(draft(over))).rejects.toThrow(message);
-  await refused({ chainId: 1 }, 'already in the list: Ethereum Mainnet');
+  await refused({ chainId: 1 }, 'already in the list: Ethereum');
   await refused({ chainId: 0 }, 'whole number above 0');
   await refused({ chainId: 1.5 }, 'whole number above 0');
   await refused({ name: '  ' }, '1 to 64 characters');
@@ -221,7 +221,7 @@ test('networks: a chain ID that the list has is refused before its RPC is asked'
   const asked: string[] = [];
   const networks = createNetworks({ probe: async (url) => void asked.push(url) });
   await networks.open(await openAppDb(memorySql(), KEY));
-  await expect(networks.add(draft({ chainId: 1, rpcUrls: ['https://rpc.example.com/a-key'] }))).rejects.toThrow('Chain ID 1 is already in the list: Ethereum Mainnet.');
+  await expect(networks.add(draft({ chainId: 1, rpcUrls: ['https://rpc.example.com/a-key'] }))).rejects.toThrow('Chain ID 1 is already in the list: Ethereum.');
   expect(asked).toEqual([]);
 });
 

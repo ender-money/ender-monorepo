@@ -146,7 +146,7 @@ export const ActivitySheet = ({ id, onClose }: { id: string | null; onClose: () 
           </ReviewLine>
         )}
         {item.nfts && <ReviewLine label="NFTs">Moved too, not shown here</ReviewLine>}
-        <ReviewLine label="Network">{networks.find((n) => n.key === item.network)?.name ?? item.network}</ReviewLine>
+        <ReviewLine label="Network">{networks.find((n) => n.key === item.network)?.shortName ?? item.network}</ReviewLine>
         <ReviewLine label="Transaction">{item.hash ? <span className="mono">{short(item.hash)}</span> : 'Not known yet'}</ReviewLine>
       </div>
       {claim && (item.counterparty || item.memo) && (
