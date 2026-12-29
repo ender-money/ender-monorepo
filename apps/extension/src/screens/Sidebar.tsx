@@ -119,8 +119,8 @@ export const Sidebar = ({
   const home = view === 'home' && !screen;
   const total = home ? null : worthText(holdings, tokens);
   const missing = home ? null : notCounted(unpriced(holdings, tokens));
-  const unread = notRead.length ? 'Some public balances could not be read.' : scans.some((s) => s.status === 'failed') ? 'Some private balances could not be read.' :
-    scans.some((s) => s.status !== 'done') ? 'Private balances are still updating.' : null;
+  const unread = notRead.length ? 'Some public balances could not be read.' : scans.some((s) => s.status === 'failed') ? 'Railgun could not be read on some networks.' :
+    scans.some((s) => s.status !== 'done') ? 'Railgun is still updating.' : null;
 
   const go = (to: Link['to']): void => ('view' in to ? onView(to.view, to.tab) : nav.home(to.screen));
   const current = (to: Link['to']): boolean => {
@@ -180,7 +180,7 @@ export const Sidebar = ({
           { label: 'Home', icon: 'home', to: { view: 'home', tab: 'tokens' } },
           { label: 'NFTs', icon: 'archive', to: { view: 'home', tab: 'nfts' } },
           { label: 'Activity', icon: 'sync', to: { view: 'home', tab: 'activity' } },
-          { label: 'Public addresses', icon: 'globe', to: { view: 'public' } },
+          { label: 'Accounts', icon: 'accounts', to: { view: 'accounts' } },
         ])}
         <i className="side-rule" />
         {links([

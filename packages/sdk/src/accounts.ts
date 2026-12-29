@@ -1,6 +1,6 @@
 import { HDNodeWallet } from 'ethers';
 
-import type { SharedSql } from './db';
+import { getMeta, setMeta, type SharedSql } from './db';
 import { normaliseMnemonic } from './keys';
 import type { Store } from './ports';
 
@@ -29,6 +29,8 @@ export type AccountsState = {
   phase: 'locked' | 'opening' | 'ready' | 'error';
   /** Newest first, archived ones too. */
   accounts: Account[];
+  /** The user's name for the wallet's Railgun account. Null: the user gave none, and a UI shows its default. */
+  privateLabel: string | null;
   /** The index and address of the next `create`, so that a screen can show it before the write. */
   next: { index: number; address: string } | null;
   error: string | null;
@@ -42,6 +44,8 @@ export type AccountsService = Store<AccountsState> & {
   /** Adds the address at the lowest free index. An empty label gives "Account n". */
   create(draft: { label: string; autoShield?: boolean }): Promise<Account>;
   rename(index: number, label: string): Promise<void>;
+  /** Names the Railgun account. The name is in the wallet's own database, as the names of the addresses are. */
+  renamePrivate(label: string): Promise<void>;
   /** An archived address stays in the book and keeps its index. */
   setArchived(index: number, archived: boolean): Promise<void>;
   setAutoShield(index: number, autoShield: boolean): Promise<void>;
@@ -54,6 +58,9 @@ export type AccountsService = Store<AccountsState> & {
 
 /** The node above every address. Derived once for each unlock: each address is then one step. */
 const ACCOUNT_NODE = "m/44'/60'/0'/0";
+
+/** The place of the Railgun account's name in the wallet's database. */
+const PRIVATE_LABEL = 'railgun_label';
 
 type Row = {
   derivation_index: number;
@@ -85,7 +92,7 @@ const nextOf = (node: HDNodeWallet, accounts: readonly Account[]): { index: numb
 };
 
 export const createAccounts = (): AccountsService => {
-  let state: AccountsState = { phase: 'locked', accounts: [], next: null, error: null };
+  let state: AccountsState = { phase: 'locked', accounts: [], privateLabel: null, next: null, error: null };
   const listeners = new Set<() => void>();
   const set = (patch: Partial<AccountsState>): void => {
     state = { ...state, ...patch };
@@ -131,7 +138,7 @@ export const createAccounts = (): AccountsService => {
     open: async (db, phrase) => {
       const s: Session = { db, node: HDNodeWallet.fromPhrase(normaliseMnemonic(phrase), undefined, ACCOUNT_NODE) };
       session = s;
-      set({ phase: 'opening', accounts: [], next: null, error: null });
+      set({ phase: 'opening', accounts: [], privateLabel: null, next: null, error: null });
       try {
         const rows = await db.all<Row>(
           `SELECT derivation_index, address, label, auto_shield, created_at, archived_at
@@ -139,16 +146,17 @@ export const createAccounts = (): AccountsService => {
             WHERE kind = 'public' AND derivation_index IS NOT NULL
             ORDER BY created_at DESC, derivation_index DESC`,
         );
+        const privateLabel = await getMeta(db, PRIVATE_LABEL);
         if (session !== s) return;
         const accounts = rows.map(toAccount);
-        set({ phase: 'ready', accounts, next: nextOf(s.node, accounts) });
+        set({ phase: 'ready', accounts, privateLabel, next: nextOf(s.node, accounts) });
       } catch (e) {
         if (session === s) set({ phase: 'error', error: `The address book did not open: ${e instanceof Error ? e.message : String(e)}` });
       }
     },
     close: () => {
       session = null;
-      set({ phase: 'locked', accounts: [], next: null, error: null });
+      set({ phase: 'locked', accounts: [], privateLabel: null, next: null, error: null });
       return queue.then(() => {});
     },
     create: (draft) =>
@@ -174,6 +182,14 @@ export const createAccounts = (): AccountsService => {
       const next = label.trim();
       if (!next) return Promise.reject(new Error('Enter a label.'));
       return update(index, 'label', next, { label: next });
+    },
+    renamePrivate: (label) => {
+      const next = label.trim();
+      if (!next) return Promise.reject(new Error('Enter a label.'));
+      return change(async (s) => {
+        await setMeta(s.db, PRIVATE_LABEL, next);
+        if (session === s) set({ privateLabel: next });
+      });
     },
     // A time, not a flag: the row stays, and its index stays taken.
     setArchived: (index, archived) => update(index, 'archived_at', archived ? Date.now() : null, { archived }),

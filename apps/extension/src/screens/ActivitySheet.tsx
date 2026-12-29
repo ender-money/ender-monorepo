@@ -20,7 +20,7 @@ export const ActivitySheet = ({ id, onClose }: { id: string | null; onClose: () 
   const item = useStore(wallet.activity).find((a) => a.id === id);
   const { networks } = useStore(wallet.networks);
   const { tokens } = useStore(wallet.portfolio);
-  const { accounts } = useStore(wallet.accounts);
+  const { accounts, privateLabel } = useStore(wallet.accounts);
   const { sites } = useStore(wallet.sites);
   if (!item) return <Sheet title="" open={false} onClose={onClose} children={null} />;
 
@@ -87,7 +87,7 @@ export const ActivitySheet = ({ id, onClose }: { id: string | null; onClose: () 
         {item.status !== 'confirmed' && <KeyValue label="Status">{statusOf(item)}</KeyValue>}
         <KeyValue label="Time">{item.at === null ? 'Not known' : `${new Date(item.at).toLocaleDateString('en-US', { dateStyle: 'medium' })} · ${clock(item.at)}`}</KeyValue>
         {/* The title of a move names both balances already. */}
-        {item.kind !== 'shield' && item.kind !== 'unshield' && <KeyValue label="Balance">{item.side === 'private' ? 'Private' : 'Public'}</KeyValue>}
+        {item.kind !== 'shield' && item.kind !== 'unshield' && <KeyValue label="Balance">{item.side === 'private' ? privateLabel : 'Public'}</KeyValue>}
         {/* The public address of the wallet that paid or received. */}
         {item.address && <KeyValue label="Address">{named(item.address)}</KeyValue>}
         {/* A site's transaction: the site that asked, and where it went. Its receiver is never offered as one. */}

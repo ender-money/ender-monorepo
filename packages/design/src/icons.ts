@@ -44,6 +44,17 @@ export const icons = {
     ['circle', 12, 12, 9],
     ['path', 'M12 3v9h9'],
   ],
+  /** The place of a picture that is not there. */
+  picture: [
+    ['rect', 3.5, 4.5, 17, 15, 2.5],
+    ['circle', 9, 10, 1.6],
+    ['path', 'M4 17l4.5-4 3.5 3 3.5-4 5 5'],
+  ],
+  /** The accounts of the wallet: a card on the ones behind it. */
+  accounts: [
+    ['rect', 3, 9, 18, 11, 2.5],
+    ['path', 'M5.5 6.2h13M8 3.4h8'],
+  ],
   swap: [['path', 'M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4']],
   flip: [['path', 'M8 4v15M4 15l4 4 4-4M16 20V5M12 9l4-4 4 4']],
   /** The private mark. */
@@ -57,10 +68,15 @@ export const icons = {
     ['circle', 12, 12, 9],
     ['path', 'M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18'],
   ],
-  /** Show a hidden value. Not the mascot: that is `eye.ts`. */
+  /** Show a hidden value, or what anyone can see. Not the mascot: that is `eye.ts`. */
   show: [
     ['path', 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z'],
     ['circle', 12, 12, 2.8],
+  ],
+  /** What is hidden: the same eye, with a line through it. */
+  hide: [
+    ['path', 'M9.9 5.7A9.6 9.6 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.6 3.3M6.2 7.3A16.5 16.5 0 0 0 2.5 12S6 18.5 12 18.5a9.3 9.3 0 0 0 4.6-1.2'],
+    ['path', 'M10 10a2.8 2.8 0 0 0 4 4M4 4l16 16'],
   ],
   bell: [
     ['path', 'M18 9a6 6 0 0 0-12 0c0 6.5-2.5 8-2.5 8h17S18 15.5 18 9'],

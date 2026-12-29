@@ -7,6 +7,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
 
+import { unevenMargins } from './margins.mjs';
+
 const app = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = join(app, 'dist-mock');
 const shots = join(app, '.cache', 'shots');
@@ -73,16 +75,16 @@ try {
       a.playState === 'running' && a.effect?.getComputedTiming().endTime <= 650).map((a) => a.finished));
   });
   const shoot = async (name, target = page) => {
-    // The display rule of numbers: no screen has "≈", and a row of a list or a form's picker has no "~" (the exact value is on hover). The wallets in a token's sheet have it, as each sheet.
+    // The display rule of numbers: no screen has "≈", and a row of a list or a form's picker has no "~" (the exact value is on hover). The wallets in a token's sheet and the Railgun account's sheet have it, as each sheet.
     const marks = await target.evaluate(() => {
       const sky = (el) => getComputedStyle(el).getPropertyValue('--sky');
       const wallet = sky(document.body);
       const surfaces = document.querySelectorAll('[data-screen], dialog[open] .sheet-body, .menu, .help-pop');
       return {
         approx: document.body.textContent.includes('≈'),
-        rows: [...document.querySelectorAll('.row:not(.wallet .row), [data-pick], .search-results [role="option"]')].map((r) => r.textContent).filter((t) => t.includes('~')),
+        rows: [...document.querySelectorAll('.row:not(.wallet .row, [data-sheet=railgun] .row), [data-pick], .search-results [role="option"]')].map((r) => r.textContent).filter((t) => t.includes('~')),
         themed: !!wallet && [...surfaces].every((el) =>
-          !el.checkVisibility() || (el.closest('dialog:has([data-sheet=address])') ? !!sky(el) : sky(el) === wallet)),
+          !el.checkVisibility() || (el.closest('dialog:has([data-sheet=address], [data-sheet=railgun])') ? !!sky(el) : sky(el) === wallet)),
       };
     });
     if (!marks.themed) errors.push(`a surface on "${name}" lost its palette`);
@@ -93,6 +95,7 @@ try {
       await settle(target);
       await target.screenshot({ path: join(shots, `${name}-${theme}.png`) });
     }
+    for (const fault of await target.evaluate(unevenMargins)) errors.push(`"${name}": ${fault}`);
   };
   const text = (selector) => page.$eval(selector, (el) => el.textContent.trim());
   const dollars = async (selector) => Number((await text(selector)).replace(/[$,]/g, ''));
@@ -109,12 +112,18 @@ try {
     await page.waitForFunction(() => !document.querySelector('.total-line[data-counts]'), { timeout: 10_000 });
     return dollars('.total');
   };
-  /** What the public addresses have: their view shows the sum. */
+  /** What the public accounts have: each row of their view but the first, which is the Railgun account. */
   const publicTotal = async () => {
-    await view('Public addresses', 'public');
-    const sum = await dollars('[data-balance="public"]');
+    await view('Accounts', 'accounts');
+    const sum = await page.$$eval('[data-screen="accounts"] > .card-list > .row', (rows) => Math.round(rows.slice(1).reduce((all, r) => all + Number((r.querySelector('.row-end > .row-title')?.textContent ?? '0').replace(/[$,]/g, '')), 0) * 100) / 100);
     await view('Home', 'home');
     return sum;
+  };
+  /** "Make private", as the search offers it over a view. */
+  const makePrivate = async () => {
+    await page.locator('.search-btn').click();
+    await click('Make private', 'button', '.search-grid');
+    await screen('move');
   };
   const back = async (to = 'home') => {
     await page.locator('button[aria-label="Back"]').click();
@@ -254,8 +263,19 @@ try {
   await shoot('receive');
   await page.locator('[data-pick="address"]').click();
   await sheetIs('receive-into');
-  if ((await page.$$('dialog[open] .row')).length !== 5) errors.push('receive does not offer the private balance and the four public addresses');
-  await click('Account 1', 'button', 'dialog[open]');
+  if ((await page.$$('dialog[open] .row')).length !== 5) errors.push('receive does not offer the Railgun account and the four public ones');
+  // The search of the list: by type, by address, by a name that no account has. Enter chooses the one that the text means.
+  const offered = () => page.$$eval('dialog[open] .row .row-title', (titles) => titles.map((el) => el.textContent).join());
+  await shoot('accounts-list');
+  const seek = async (typed) => (await page.locator('dialog[open] .account-search input').fill(typed), offered());
+  if ((await seek('private')) !== 'Railgun') errors.push(`the search for "private" finds ${await offered()}`);
+  if ((await seek('app.uniswap.org')) !== 'Uniswap') errors.push(`the search for a site finds ${await offered()}`);
+  if ((await seek('nobody')) !== '' || !(await text(sheet)).includes('No account matches.')) errors.push('the search does not say that no account matches');
+  await seek('public');
+  await page.keyboard.press('Enter');
+  if (!(await page.$('dialog[open] .account-search'))) errors.push('Enter chooses an account when the text finds more than one');
+  if ((await seek('account 1')) !== 'Account 1') errors.push(`the search for a name finds ${await offered()}`);
+  await page.keyboard.press('Enter');
   await sheetGone();
   if (!/^0x[0-9a-f]{40}$/.test(await text('[data-address="public"]'))) errors.push('receive does not show the public address');
   if (!(await text('[data-pick="address"]')).includes('Account 1')) errors.push('receive does not name the public address that it shows');
@@ -275,7 +295,7 @@ try {
   const totalBefore = await total();
   await click('Send');
   await screen('send');
-  if ((await page.$$('[aria-label="Recent"] .row')).length !== 2 || (await page.$$('[aria-label="Your addresses"] .row')).length !== 5) errors.push('the form of a payment does not offer the two last receivers, the private balance and the four addresses of the wallet');
+  if ((await page.$$('[aria-label="Recent"] .row')).length !== 2 || (await page.$$('[aria-label="Your accounts"] .row')).length !== 5) errors.push('the form of a payment does not offer the two last receivers, the private balance and the four addresses of the wallet');
   await shoot('send-to');
   await page.type(receiverField, '0x1111111111111111111111111111');
   if (await page.$('.send-rest')) errors.push('the form of a payment shows the amount before it has a receiver');
@@ -289,13 +309,13 @@ try {
   await shoot('send');
   await typeTokens('25');
   await page.waitForSelector('.amt.bad');
-  if (!(await text('#amount-note')).includes('The private balance has')) errors.push('the form does not say what the source has, for an amount that is too large');
+  if (!(await text('#amount-note')).includes('Railgun has')) errors.push('the form does not say what the source has, for an amount that is too large');
   if (!(await page.$eval('.actions .btn', (el) => el.disabled))) errors.push('the form lets an amount that is too large go to the review');
   await typeTokens('0.1');
   await click('Review');
   await sheetIs('review');
   const review = await text('dialog[open] [data-sheet="review"]');
-  for (const part of ['0.1 ETH', 'New', '0x' + '1'.repeat(40), 'Private balance · Ethereum', 'Sponsored', 'Receiver · Token · Amount', 'Sender']) if (!review.includes(part)) errors.push(`the review of a payment does not show "${part}"`);
+  for (const part of ['0.1 ETH', 'New', '0x' + '1'.repeat(40), 'Railgun · Ethereum', 'Sponsored', 'Receiver · Token · Amount', 'Sender']) if (!review.includes(part)) errors.push(`the review of a payment does not show "${part}"`);
   if (review.includes('Paid before')) errors.push('the review of a payment has a row "Paid before"');
   if ((await text('dialog[open] [data-sheet="review"] .sheet-pad .btn')) !== 'Send') errors.push('the button of the review is not the verb alone');
   await shoot('send-review');
@@ -313,7 +333,7 @@ try {
   await screen('home');
   await sheetIs('activity');
   const details = await text('dialog[open]');
-  if (!details.includes('BalancePrivate')) errors.push('the details of a payment from the private balance do not name that balance');
+  if (!details.includes('BalanceRailgun')) errors.push('the details of a payment from the private balance do not name that balance');
   if (!details.includes('Receiver · Token · Amount')) errors.push('the details of a payment do not say what the chain shows');
   await page.keyboard.press('Escape');
   await sheetGone();
@@ -406,11 +426,25 @@ try {
   if ((await publicTotal()) !== publicBefore || (await total()) !== totalAfter) errors.push('a refused payment changed a balance');
 
   // The public addresses: one address in its sheet, a new address, the archive.
-  await view('Public addresses', 'public');
-  await shoot('public');
-  const addressRows = () => page.$$eval('[data-screen="public"] > .card-list .row-main > .row-title', (titles) => titles.map((el) => el.textContent));
-  if ((await addressRows()).join() !== 'Account 1,NFT drops,Payroll,Uniswap') errors.push(`the public addresses are ${await addressRows()}`);
-  if ((await page.$$('[data-screen="public"] > .card-list [data-state]')).length !== 2) errors.push('the list does not mark the address of the connected site and the address that makes incoming funds private');
+  await view('Accounts', 'accounts');
+  await shoot('accounts');
+  const addressRows = () => page.$$eval('[data-screen="accounts"] > .card-list .row-main > .row-title', (titles) => titles.map((el) => el.textContent));
+  if ((await addressRows()).join() !== 'Railgun,Account 1,NFT drops,Payroll,Uniswap') errors.push(`the public addresses are ${await addressRows()}`);
+  if ((await page.$$('[data-screen="accounts"] > .card-list [data-state]')).length !== 2) errors.push('the list does not mark the address of the connected site and the address that makes incoming funds private');
+  // The Railgun account: its sheet, and its name, changed and changed back.
+  await click('Railgun', 'button', '[data-screen="accounts"] > .card-list');
+  await sheetIs('railgun');
+  for (const part of ['Railgun, private', 'What it has', 'Receive', 'Send']) if (!(await text(sheet)).includes(part)) errors.push(`the sheet of the Railgun account does not show "${part}"`);
+  await shoot('railgun-sheet');
+  for (const name of ['Savings', 'Railgun']) {
+    await page.locator('dialog[open] [data-part="name"] input').fill(name);
+    await click('Save', 'button', 'dialog[open]');
+    await page.waitForFunction((name) => document.querySelector('dialog[open] .sheet-top .row-title').textContent === name, {}, name);
+    // With another name, the line below says what it is.
+    if ((await text('dialog[open] .sheet-top .row-meta')).includes('Railgun') !== (name === 'Savings')) errors.push(`the Railgun account named ${name} has the line ${await text('dialog[open] .sheet-top .row-meta')}`);
+  }
+  await page.keyboard.press('Escape');
+  await sheetGone();
   await click('Account 1');
   await sheetIs('address');
   if (!/^0x[0-9a-f]{40}$/.test(await text('dialog[open] .address'))) errors.push('the sheet of an address does not show the address');
@@ -433,30 +467,30 @@ try {
   await click('Send from this address', 'button', 'dialog[open]');
   await screen('send');
   if (await page.$('dialog[open]')) errors.push('the sheet of the address stays open over the Send screen');
-  await click('Payroll', 'button', '[aria-label="Your addresses"]');
+  await click('Payroll', 'button', '[aria-label="Your accounts"]');
   await page.waitForSelector('.send-rest');
   if (!(await text('[data-pick="source"]')).includes('Account 1')) errors.push('Send from the sheet of an address does not pay from that address');
   if (!(await text('[data-to="chosen"]')).includes('Payroll')) errors.push('the form does not name the address of the wallet that receives');
   // An address cannot pay itself.
   await page.locator('[aria-label="Change the receiver"]').click();
-  await click('Account 1', 'button', '[aria-label="Your addresses"]');
+  await click('Account 1', 'button', '[aria-label="Your accounts"]');
   await page.waitForSelector('#send-hint.bad');
   await page.keyboard.type('1');
   if (!(await page.$eval('.actions .btn', (el) => el.disabled))) errors.push('an address can pay itself');
-  await back('public');
+  await back('accounts');
   await click('New');
   await sheetIs('new');
   await page.keyboard.type('Cold');
   await shoot('new-address');
-  await click('Make the address', 'button', 'dialog[open]');
+  await click('Make the account', 'button', 'dialog[open]');
   await sheetGone();
   if (!(await addressRows()).includes('Cold')) errors.push('the new address is not in the list');
   await click('Cold');
   await sheetIs('address');
-  await click('Archive this address', 'button', 'dialog[open]');
+  await click('Archive this account', 'button', 'dialog[open]');
   await sheetGone();
   if ((await addressRows()).includes('Cold')) errors.push('the archived address is still in the list');
-  await page.locator('button[aria-label="Archived addresses"]').click();
+  await page.locator('button[aria-label="Archived accounts"]').click();
   await sheetIs('archive');
   await shoot('archive');
   await click('Restore', 'button', 'dialog[open]');
@@ -467,9 +501,8 @@ try {
 
   // Make the public funds of one address private, from the same view. The form is the form of a
   // payment, with the private balance as the receiver. A public address pays: no proof.
-  await click('Make private');
-  await screen('move');
-  if (!(await text('[data-pick="source"]')).includes('Account 1') || !(await text('[data-pick="receiver"]')).includes('Private balance')) errors.push('"make private" does not start from the first address that has funds, to the private balance');
+  await makePrivate();
+  if (!(await text('[data-pick="source"]')).includes('Account 1') || !(await text('[data-pick="receiver"]')).includes('Railgun')) errors.push('"make private" does not start from the first address that has funds, to the private balance');
   // An address without the chosen token pays with what it has. The amount is for that token: back
   // at the first address, the token stays, and does not go back to the choice before it.
   await page.locator('[data-pick="asset"]').click();
@@ -495,7 +528,7 @@ try {
   const exactOf = (label) => page.$eval('dialog[open] [data-sheet="review"]', (el, label) => [...el.querySelectorAll('.kv')].find((r) => r.querySelector('.k')?.textContent === label)?.querySelector('.num')?.title, label);
   if ((await exactOf('RAILGUN fee')) !== '0.0003746925' || (await exactOf('Arrives private')) !== '0.1495023075') errors.push('the review of "make private" does not have the exact fee and the exact amount that arrives on hover');
   // The title names the private balance; the network is on the line "From".
-  for (const part of ['ToPrivate balance', 'NetworkEthereum']) if (moved.includes(part)) errors.push(`the review of "make private" repeats "${part}"`);
+  for (const part of ['ToRailgun', 'NetworkEthereum']) if (moved.includes(part)) errors.push(`the review of "make private" repeats "${part}"`);
   await shoot('move-review');
   await click('Make private', 'button', 'dialog[open]');
   await page.waitForSelector('[data-screen="move-done"]', { timeout: 20_000 });
@@ -510,14 +543,14 @@ try {
 
   // Make public: the private balance pays an address of the wallet, here from the sheet of that
   // address. The other direction is one choice away on the same form.
-  await view('Public addresses', 'public');
+  await view('Accounts', 'accounts');
   await click('Cold');
   await sheetIs('address');
-  await click('Top up from the private balance', 'button', 'dialog[open]');
+  await click('Top up from Railgun', 'button', 'dialog[open]');
   await screen('move');
-  if ((await text('.bar h1')) !== 'Make public' || !(await text('[data-pick="receiver"]')).includes('Cold') || !(await text('[data-pick="source"]')).includes('Private balance')) errors.push('the top-up of an address is not "make public" to that address');
+  if ((await text('.bar h1')) !== 'Make public' || !(await text('[data-pick="receiver"]')).includes('Cold') || !(await text('[data-pick="source"]')).includes('Railgun')) errors.push('the top-up of an address is not "make public" to that address');
   await click('Make private', 'label');
-  await page.waitForFunction(() => document.querySelector('.bar h1').textContent === 'Make private' && document.querySelector('[data-pick="receiver"]').textContent.includes('Private balance'));
+  await page.waitForFunction(() => document.querySelector('.bar h1').textContent === 'Make private' && document.querySelector('[data-pick="receiver"]').textContent.includes('Railgun'));
   await click('Make public', 'label');
   await page.waitForFunction(() => document.querySelector('[data-pick="receiver"]').textContent.includes('Cold'));
   await page.locator(amountField).fill('10');
@@ -526,7 +559,7 @@ try {
   await sheetIs('review');
   const toCold = await text('dialog[open] [data-sheet="review"]');
   if (!toCold.includes('ToCold')) errors.push('the review of "make public" does not name the address that receives');
-  if (toCold.includes('FromPrivate balance')) errors.push('the review of "make public" repeats its title in a line "From"');
+  if (toCold.includes('FromRailgun')) errors.push('the review of "make public" repeats its title in a line "From"');
   await click('Make public', 'button', 'dialog[open]');
   // The private balance pays: the eye shuts for the proof.
   await screen('move-running');
@@ -568,7 +601,7 @@ try {
   await sheetIs('review');
   const swapped = await text('dialog[open] [data-sheet="review"]');
   // What the user gets rounds down, with "~" where it lost digits; the rate rounds to the nearest.
-  for (const part of ['0.5 ETH', 'You get~1,701.13 USDC', 'At least~1,692.62 USDC', 'InPrivate balance · Ethereum', 'RAILGUN swap']) if (!swapped.includes(part)) errors.push('the review of a swap does not show "' + part + '"');
+  for (const part of ['0.5 ETH', 'You get~1,701.13 USDC', 'At least~1,692.62 USDC', 'InRailgun · Ethereum', 'RAILGUN swap']) if (!swapped.includes(part)) errors.push('the review of a swap does not show "' + part + '"');
   if (!/Rate1 ETH = ~?[\d,]+(\.\d+)? USDC/.test(swapped)) errors.push(`the rate of a swap is not "1 ETH = … USDC": ${swapped}`);
   if ((await text('dialog[open] [data-sheet="review"] .sheet-pad .btn')) !== 'Swap') errors.push('the button of the review of a swap is not the verb alone');
   await shoot('swap-review');
@@ -586,16 +619,16 @@ try {
   await click('USD Coin');
   await sheetIs('token');
   const usdc = await text('dialog[open]');
-  for (const part of ['$1.00 each', 'follows the US dollar', 'Balances', 'Activity', 'Private balance', 'Uniswap', '316.29 USDC', 'Make private']) if (!usdc.includes(part)) errors.push(`the sheet of USDC does not show "${part}"`);
+  for (const part of ['$1.00 each', 'follows the US dollar', 'Balances', 'Activity', 'Railgun', 'Uniswap', '316.29 USDC', 'Make private']) if (!usdc.includes(part)) errors.push(`the sheet of USDC does not show "${part}"`);
   if (usdc.includes('decimals')) errors.push('the sheet of a token offers its decimals');
   const branches = () => page.$$eval(`${sheet} [data-wallet]`, (wallets) => wallets.map((w) => [w.querySelector('.row-title').textContent, ...[...w.querySelectorAll('li')].filter((li) => li.checkVisibility({ visibilityProperty: true })).map((li) => li.textContent)].join('/')).join(' | '));
-  if ((await branches()) !== 'Private balance | Uniswap') errors.push('the closed wallets of USDC are ' + (await branches()));
+  if ((await branches()) !== 'Railgun | Uniswap') errors.push('the closed wallets of USDC are ' + (await branches()));
   await shoot('token-sheet-closed');
-  await click('Private balance', 'button', `${sheet} [data-wallet]`);
+  await click('Railgun', 'button', `${sheet} [data-wallet]`);
   await click('Uniswap', 'button', `${sheet} [data-wallet]`);
   await page.waitForFunction((sheet) => document.querySelectorAll(`${sheet} [data-wallet] [aria-expanded="true"]`).length === 2, {}, sheet);
   const unfolded = await branches();
-  if (!/^Private balance\/Ethereum Railgun~2,701\.13 USDCIssued by Circle\$2,701\.13\/Arbitrum Railgun544\.21 USDCIssued by Circle\$544\.21 \| Uniswap\/Ethereum316\.29 USDCIssued by Circle\$316\.29$/.test(unfolded)) errors.push('the open wallets of USDC are ' + unfolded);
+  if (!/^Railgun\/Ethereum Railgun~2,701\.13 USDCIssued by Circle\$2,701\.13\/Arbitrum Railgun544\.21 USDCIssued by Circle\$544\.21 \| Uniswap\/Ethereum316\.29 USDCIssued by Circle\$316\.29$/.test(unfolded)) errors.push('the open wallets of USDC are ' + unfolded);
   // A look at the activity keeps the open wallets open. The activity is this token's only.
   await click('Activity', 'label', sheet);
   const ofUsdc = await page.$$eval(`${sheet} [data-list="asset-activity"] .row`, (rows) => rows.map((row) => row.textContent));
@@ -633,7 +666,7 @@ try {
   await click('Wrapped Ether', 'button.row', sheet);
   await sheetIs('token');
   // One wallet alone is open at the start.
-  if (!/^Private balance\/Arbitrum Railgun/.test(await branches())) errors.push('the only wallet of WETH is not open: ' + (await branches()));
+  if (!/^Railgun\/Arbitrum Railgun/.test(await branches())) errors.push('the only wallet of WETH is not open: ' + (await branches()));
   await shoot('group-token-sheet');
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.querySelector('dialog[open] [data-sheet="token"]'));
@@ -647,7 +680,7 @@ try {
   // The wallet has its WETH in the private balance, on Arbitrum only.
   await click('mira.eth', 'button', '[aria-label="Recent"]');
   await page.waitForSelector('.send-rest');
-  if (!(await text('[data-pick="asset"]')).includes('Wrapped EtherArbitrum') || !(await text('[data-pick="source"]')).includes('Private balance')) errors.push(`Send from the sheet of a token has ${await text('[data-pick="asset"]')}`);
+  if (!(await text('[data-pick="asset"]')).includes('Wrapped EtherArbitrum') || !(await text('[data-pick="source"]')).includes('Railgun')) errors.push(`Send from the sheet of a token has ${await text('[data-pick="asset"]')}`);
   // The token list has the network of each token, and a choice of one network.
   await page.locator('[data-pick="asset"]').click();
   await sheetIs('asset');
@@ -874,7 +907,7 @@ try {
   await searchOpen();
   await find('payroll');
   await page.keyboard.press('Enter');
-  await screen('public');
+  await screen('accounts');
   await sheetIs('address');
   if (!(await text('dialog[open] .sheet-top')).includes('Payroll')) errors.push('the search does not open the sheet of the address that it found');
   await page.keyboard.press('Escape');
@@ -891,7 +924,7 @@ try {
   await page.evaluate(() => document.activeElement.blur());
   await page.keyboard.press('/');
   if (await page.$('.search-open')) errors.push('the search opens over a screen');
-  await back('public');
+  await back('accounts');
   await view('Home', 'home');
   // Nothing matches. A click on the view behind closes the search.
   await searchOpen();
@@ -918,17 +951,17 @@ try {
   const forced = () => page.evaluate(() => document.documentElement.dataset.theme ?? null);
   await click('Dark', 'label');
   if ((await forced()) !== 'dark') errors.push('the dark theme is not set on the page');
-  // The Home override changes the wallet's art only. Automatic restores the address palette.
-  const artwork = () => page.$$eval('.bar-top .wname .sigil, [data-screen="public"] > .card-list .row .sigil', (marks) => marks.map((el) => el.innerHTML));
-  const [originalAvatar, ...addresses] = await artwork();
+  // The Home override changes the wallet's art, and the Railgun account's, which is the same landscape: no other account's. Automatic restores the address palette.
+  const artwork = () => page.$$eval('.bar-top .wname .sigil, [data-screen="accounts"] > .card-list .row .sigil', (marks) => marks.map((el) => el.innerHTML));
+  const [originalAvatar, originalRailgun, ...addresses] = await artwork();
   await click('System', 'label');
   await click('Home palette');
   await click('Iris', 'label', sheet);
   await shoot('home-palette');
   await click('Done', 'button', sheet);
   await sheetGone();
-  const [chosenAvatar, ...after] = await artwork();
-  if (originalAvatar === chosenAvatar || addresses.join() !== after.join()) errors.push('choosing a Home palette did not recolour just the wallet');
+  const [chosenAvatar, chosenRailgun, ...after] = await artwork();
+  if (originalAvatar === chosenAvatar || originalRailgun === chosenRailgun || addresses.join() !== after.join()) errors.push('choosing a Home palette did not recolour just the wallet');
   if ((await forced()) !== null) errors.push('the Home palette changed system mode');
   await click('Home palette');
   await click('Automatic', 'label', sheet);
@@ -1178,7 +1211,7 @@ try {
   const checkSend = async (on, within, kind) => {
     await on.waitForSelector(`${within} [data-request="${kind}"] [data-preview="pending"]`, { visible: true, timeout: 10_000 });
     const shown = await on.$eval(within, (el) => el.textContent);
-    for (const part of ['app.example.org', 'Your accounts and your private balance do not pay', 'Checking on the network', 'Network fee≤ $0.42'])
+    for (const part of ['app.example.org', 'Your other accounts do not pay', 'Checking on the network', 'Network fee≤ $0.42'])
       if (!shown.includes(part)) errors.push(`the ${kind} question does not show "${part}"`);
     if (!(await on.$(`${within} .request .btn-primary[disabled]`))) errors.push(`the ${kind} question takes a yes in one click while its check runs`);
     if (!(await on.$(`${within} .request .check`))) errors.push(`the ${kind} question while its check runs has no box to send it before the check ends`);
@@ -1245,10 +1278,10 @@ try {
   await page.waitForFunction(() => document.querySelector('[data-screen="sites"] .empty'));
   await back('settings');
   // A site that is not connected keeps its address. The address is in the list while it has funds.
-  await view('Public addresses', 'public');
-  const afterDisconnect = await page.$$eval('[data-screen="public"] > .card-list .row-main > .row-title', (titles) => titles.map((el) => el.textContent));
+  await view('Accounts', 'accounts');
+  const afterDisconnect = await page.$$eval('[data-screen="accounts"] > .card-list .row-main > .row-title', (titles) => titles.map((el) => el.textContent));
   if (!afterDisconnect.includes('Uniswap') || afterDisconnect.includes('app.example.org')) errors.push(`after the two disconnects, the public addresses are ${afterDisconnect}`);
-  if (await page.$('[data-screen="public"] [data-state="connected"]')) errors.push('a site that is not connected has the mark of a connected site');
+  if (await page.$('[data-screen="accounts"] [data-state="connected"]')) errors.push('a site that is not connected has the mark of a connected site');
 
   // A balance that is too small for the amount field: an address gets a very small amount, and
   // "Max" moves all of it. In dollars the field shows nothing of it, and in the token all its digits:
@@ -1258,7 +1291,7 @@ try {
   await sheetIs('address');
   await click('Send from this address', 'button', sheet);
   await screen('send');
-  await click('Payroll', 'button', '[aria-label="Your addresses"]');
+  await click('Payroll', 'button', '[aria-label="Your accounts"]');
   await page.waitForSelector('.send-rest');
   await typeTokens(dust);
   await click('Review');
@@ -1267,9 +1300,8 @@ try {
   await page.waitForSelector('[data-screen="send-done"]', { timeout: 20_000 });
   await click('Done');
   await screen('home');
-  await view('Public addresses', 'public');
-  await click('Make private');
-  await screen('move');
+  await view('Accounts', 'accounts');
+  await makePrivate();
   await payFrom('Payroll');
   const reviewOff = () => page.$eval('.actions .btn', (el) => el.disabled);
   await page.locator('[data-tool="max"]').click();
@@ -1292,7 +1324,7 @@ try {
   const note = '[aria-label="Not a built-in token"]';
   await click('Send', 'button', '.acts');
   await screen('send');
-  await click('Payroll', 'button', '[aria-label="Your addresses"]');
+  await click('Payroll', 'button', '[aria-label="Your accounts"]');
   await page.waitForSelector('.send-rest');
   await page.locator('[data-pick="asset"]').click();
   await sheetIs('asset');
@@ -1311,9 +1343,8 @@ try {
   await page.waitForSelector('[data-screen="send-done"]', { timeout: 20_000 });
   await click('Done');
   await screen('home');
-  await view('Public addresses', 'public');
-  await click('Make private');
-  await screen('move');
+  await view('Accounts', 'accounts');
+  await makePrivate();
   await payFrom('Payroll');
   await page.locator('[data-tool="max"]').click();
   await click('Review');
@@ -1327,15 +1358,14 @@ try {
   await click('Done');
   await screen('home');
   // What stays is the most fee and no more: "Max" of it cannot pay the fee.
-  await view('Public addresses', 'public');
-  await click('Make private');
-  await screen('move');
+  await view('Accounts', 'accounts');
+  await makePrivate();
   await payFrom('Payroll');
   await page.locator('[data-tool="max"]').click();
   await click('Review');
   await page.waitForSelector('[data-problem]', { timeout: 10_000 });
   if ((await text('[data-problem]')) !== 'There is not enough ETH to pay the network fee.') errors.push(`after "Max", the address has more than the most fee: ${await text('[data-problem]')}`);
-  await back('public');
+  await back('accounts');
   await view('Home', 'home');
 
   // A token that is not built in: NFT drops has a "USDC" that is not the real one. Where the user
@@ -1361,7 +1391,7 @@ try {
   await shoot('token-sheet-unlisted');
   await click('Send', 'button', sheet);
   await screen('send');
-  await click('Payroll', 'button', '[aria-label="Your addresses"]');
+  await click('Payroll', 'button', '[aria-label="Your accounts"]');
   await page.waitForSelector('.send-rest');
   if (!(await text('[data-pick="source"]')).includes('NFT drops') || !(await text('[data-pick="asset"]')).includes(copy) || !(await page.$(`[data-pick="asset"] ${note}`))) errors.push(`Send from the sheet of the token that is not built in has ${await text('[data-pick="asset"]')}`);
   // The form's token list: the mark on that token only.
@@ -1404,7 +1434,7 @@ try {
   const payPayroll = async () => {
     await click('Send', 'button', '.acts');
     await screen('send');
-    await click('Payroll', 'button', '[aria-label="Your addresses"]');
+    await click('Payroll', 'button', '[aria-label="Your accounts"]');
     await page.waitForSelector('.send-rest');
     await page.locator('[data-pick="asset"]').click();
     await sheetIs('asset');
@@ -1435,7 +1465,7 @@ try {
   const allOfSite = async () => {
     await click('Send', 'button', '.acts');
     await screen('send');
-    await click('Payroll', 'button', '[aria-label="Your addresses"]');
+    await click('Payroll', 'button', '[aria-label="Your accounts"]');
     await page.waitForSelector('.send-rest');
     await payFrom('Uniswap');
     await page.locator('[data-tool="max"]').click();
@@ -1461,7 +1491,7 @@ try {
   const lockButton = () => page.locator('.bar-top button[aria-label*="lock" i]').click();
   await click('Send', 'button', '.acts');
   await screen('send');
-  await click('Payroll', 'button', '[aria-label="Your addresses"]');
+  await click('Payroll', 'button', '[aria-label="Your accounts"]');
   await page.waitForSelector('.send-rest');
   await typeTokens('0.01');
   await click('Review');
@@ -1596,7 +1626,7 @@ try {
   // A network that the user added has no swap and no private balance: the forms do not offer its token.
   for (const [action, name] of [['Swap', 'swap'], ['Make private', 'move']]) {
     if (action === 'Swap') await click('Swap', 'button', '.acts');
-    else await page.locator('.dock button[aria-label="Public addresses"]').click(), await screen('public'), await click('Make private', 'button', '.sum');
+    else await page.locator('.dock button[aria-label="Accounts"]').click(), await screen('accounts'), await makePrivate();
     await screen(name);
     await payFrom('Account 1');
     await page.locator('[data-pick="asset"]').click();
@@ -1604,7 +1634,7 @@ try {
     if ((await text(sheet)).includes(addedShort)) errors.push(`${action} offers the token of a network that the user added`);
     await page.keyboard.press('Escape');
     await sheetGone();
-    await back(action === 'Swap' ? 'home' : 'public');
+    await back(action === 'Swap' ? 'home' : 'accounts');
   }
   await view('Home', 'home');
   // Its sheet: Send only, and its removal, which asks first.
@@ -1850,7 +1880,7 @@ try {
   await shoot('home-reading');
   await openNotes();
   const running = await text(notes);
-  for (const part of ['Ethereum', 'Reading the private balance · 58%', 'Arbitrum', 'Updating private balance…']) {
+  for (const part of ['Ethereum', 'Reading Railgun · 58%', 'Arbitrum', 'Updating Railgun…']) {
     if (!running.includes(part)) errors.push(`the notifications do not say "${part}": ${running}`);
   }
   if (running.includes('Try now')) errors.push('a read that runs has "Try now"');
@@ -1860,7 +1890,7 @@ try {
   await page.waitForSelector(`${notes} [data-note="failed"]`);
   if ((await page.$eval(`${notes} li`, (li) => li.dataset.note)) !== 'failed') errors.push('the read that failed is not first in the notifications');
   const failed = await text(`${notes} [data-note="failed"]`);
-  if (!failed.includes('The private balance did not load. The scan did not finish. The wallet tries again.') || !failed.includes('Try now')) errors.push(`the read that failed says: ${failed}`);
+  if (!failed.includes('Railgun did not load. The scan did not finish. The wallet tries again.') || !failed.includes('Try now')) errors.push(`the read that failed says: ${failed}`);
   await shoot('notifications-failed');
   await click('Try now', 'button', sheet);
   await closeNotes();
@@ -1877,7 +1907,7 @@ try {
   // The last read ends while the sheet is open: the sheet says so, and the button is gone.
   await reads(undefined);
   await page.waitForFunction(() => !document.querySelector('[data-notes]'));
-  if (!(await text(notes)).includes('each private balance is read')) errors.push(`with nothing to say, the notifications say: ${await text(notes)}`);
+  if (!(await text(notes)).includes('Railgun is read on each network')) errors.push(`with nothing to say, the notifications say: ${await text(notes)}`);
   await closeNotes();
 
   // Private funds that proof of innocence refused: a section of their own below the tokens, and a
@@ -1940,8 +1970,29 @@ try {
   await page.waitForFunction(() => !document.querySelector('dialog[open] [data-sheet="token"]'));
   await page.keyboard.press('Escape');
   await sheetGone();
-  await writer.evaluate(() => localStorage.setItem('ender.mock.v13', JSON.stringify({ ...JSON.parse(localStorage.getItem('ender.mock.v13')), blocked: undefined })));
+  // The sheet of the Railgun account shows them too, with what still waits. With nothing to spend it does not say "Nothing.".
+  const railgunHas = (change) => writer.evaluate((change) => {
+    const saved = JSON.parse(localStorage.getItem('ender.mock.v13'));
+    if (change) window.spendable = saved.holdings;
+    localStorage.setItem('ender.mock.v13', JSON.stringify({ ...saved, pending: change ? [{ network: 'arbitrum', token: null, amount: '1.2', readyAt: null }] : undefined, blocked: change ? saved.blocked : undefined, holdings: change ? saved.holdings.filter((h) => h.owner !== 'private') : window.spendable }));
+  }, change);
+  await view('Accounts', 'accounts');
+  await click('Railgun', '.card-list .row-btn');
+  await sheetIs('railgun');
+  if (!(await text(sheet)).includes('What it has') || !(await text(`${sheet} [data-blocked]`)).includes('0.5')) errors.push(`the Railgun sheet does not show its funds and the blocked ones: ${await text(sheet)}`);
+  await railgunHas(true);
   await page.bringToFront();
+  await page.waitForSelector(`${sheet} [data-pending]`);
+  const waits = await text(sheet);
+  for (const part of ['Not spendable yet', 'Arbitrum', '1.2', 'Waits for proof of innocence', 'Blocked', '0.5']) if (!waits.includes(part)) errors.push(`the Railgun sheet does not say "${part}": ${waits}`);
+  if (waits.includes('Nothing.')) errors.push('the Railgun sheet says "Nothing." with funds that wait');
+  if (!(await page.$eval(`${sheet} .sheet-acts .btn-primary`, (b) => b.disabled))) errors.push('the Railgun sheet offers Send with nothing to spend');
+  await shoot('railgun-waits');
+  await page.keyboard.press('Escape');
+  await sheetGone();
+  await railgunHas(false);
+  await page.bringToFront();
+  await view('Home', 'home');
   await page.waitForFunction(() => !document.querySelector('[data-blocked]'));
 
   // The icon of a site, in a list of the sites that the user connected: an image that the wallet made,
@@ -1963,18 +2014,18 @@ try {
     return 'Uniswap';
   };
   /** What the rows of a site show in the public addresses: `sigil`, or the address of the icon's image. */
-  const marksOf = (host) => page.$$eval('[data-screen="public"] .row', (rows, host) => rows.filter((row) => row.textContent.includes(host)).map((row) => (row.querySelector('.sigil') ? 'sigil' : (row.querySelector('[data-site-icon] img')?.getAttribute('src') ?? 'none'))), host);
+  const marksOf = (host) => page.$$eval('[data-screen="accounts"] .row', (rows, host) => rows.filter((row) => row.textContent.includes(host)).map((row) => (row.querySelector('.sigil') ? 'sigil' : (row.querySelector('[data-site-icon] img')?.getAttribute('src') ?? 'none'))), host);
   const iconHost = await firstSite(true, null);
-  await view('Public addresses', 'public');
-  await page.waitForFunction((host) => [...document.querySelectorAll('[data-screen="public"] .row')].some((row) => row.textContent.includes(host)), {}, iconHost);
+  await view('Accounts', 'accounts');
+  await page.waitForFunction((host) => [...document.querySelectorAll('[data-screen="accounts"] .row')].some((row) => row.textContent.includes(host)), {}, iconHost);
   if (JSON.stringify(await marksOf(iconHost)) !== '["sigil"]' || (await page.$('[data-site-icon]'))) errors.push(`a site with no icon shows: ${JSON.stringify(await marksOf(iconHost))}`);
   // The site's page names an icon at its next connect: the row of the site shows it, and no other row.
   await firstSite(false, siteIcon);
-  await page.waitForFunction((host) => ![...document.querySelectorAll('[data-screen="public"] .row')].some((row) => row.textContent.includes(host)), {}, iconHost);
+  await page.waitForFunction((host) => ![...document.querySelectorAll('[data-screen="accounts"] .row')].some((row) => row.textContent.includes(host)), {}, iconHost);
   await firstSite(true, siteIcon);
-  await page.waitForSelector('[data-screen="public"] [data-site-icon] img', { visible: true });
+  await page.waitForSelector('[data-screen="accounts"] [data-site-icon] img', { visible: true });
   if (JSON.stringify(await marksOf(iconHost)) !== JSON.stringify([siteIcon]) || (await page.$$('[data-site-icon]')).length !== 1) errors.push(`the site with an icon shows: ${JSON.stringify(await marksOf(iconHost))}`);
-  if (!(await page.$eval('[data-screen="public"] [data-site-icon] img', (image) => image.naturalWidth > 0))) errors.push("the site's icon did not load as an image");
+  if (!(await page.$eval('[data-screen="accounts"] [data-site-icon] img', (image) => image.naturalWidth > 0))) errors.push("the site's icon did not load as an image");
   await shoot('public-site-icon');
   await writer.close();
   await view('Settings', 'settings');

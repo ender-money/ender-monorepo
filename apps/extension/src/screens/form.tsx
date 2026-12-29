@@ -3,19 +3,20 @@
  * move between the two balances and a swap use them, with a review in a sheet.
  */
 import { useEffect, useRef, useState } from 'react';
-import type { ReactNode, Ref } from 'react';
+import type { CSSProperties, ReactNode, Ref } from 'react';
 import { addressKindText, feeUsd, fromUnits, rounded, short, toUnits } from '@ender/design';
 import type { AddressKind } from '@ender/design';
 import { useStore } from '@ender/react';
 
-import { countOf, sameToken, sourcesOf } from '../send';
-import type { Asset, Source } from '../send';
-import { Card, Disc, Icon, IconButton, Num, Row, Sigil, Signed, TokenMark, Usd, lessMotion } from '../ui';
+import { accountFor, choiceOf, countOf, findAccounts, sameToken, sourcesOf } from '../send';
+import type { Asset, Choice, Source } from '../send';
+import { Card, Field, Icon, IconButton, Num, Row, Sigil, Signed, TokenMark, Usd, lessMotion } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
 import { PRIVATE, useWallet } from '../wallet';
 import type { TokenInfo } from '../wallet';
 import { listedAddresses, publicAddresses } from '../wallet/addresses';
-import { TokenNote } from './parts';
+import type { PublicAddress } from '../wallet/addresses';
+import { AccountLine, PrivateMark, TokenNote } from './parts';
 
 /** The tokens and the names of the networks, as a form writes them. */
 const useNames = () => {
@@ -34,15 +35,17 @@ export const useSources = () => {
   const wallet = useWallet();
   const names = useNames();
   const { holdings } = useStore(wallet.portfolio);
-  const { accounts, active } = useStore(wallet.accounts);
+  const { accounts, active, privateLabel } = useStore(wallet.accounts);
   const { sites } = useStore(wallet.sites);
   const { phase } = useStore(wallet.transfers);
   const addresses = listedAddresses(accounts, sites, holdings);
   return {
     ...names,
     addresses,
-    /** The private balance first, then each public address. */
-    sources: sourcesOf(holdings, names.tokens, addresses),
+    /** The Railgun account first, then each public address. */
+    sources: sourcesOf(holdings, names.tokens, addresses, privateLabel),
+    /** The name of the Railgun account. */
+    privateLabel,
     /**
      * A public address of the wallet, also one that the list has no more. A form finds the address
      * that it chose here: the choice must not go to another address when its last funds go.
@@ -113,8 +116,8 @@ export const NewTag = () => (
   </span>
 );
 
-/** The picture of a source: a shield for the private balance, the sigil of a public address. */
-export const SourcePicture = ({ owner, size = 36 }: { owner: string; size?: number }) => (owner === PRIVATE ? <Disc icon="shield" size={size} /> : <Sigil seed={owner} size={size} />);
+/** The picture of an account by its `owner`: the Railgun account has a shield on it. */
+export const SourcePicture = ({ owner, size = 36 }: { owner: string; size?: number }) => (owner === PRIVATE ? <PrivateMark size={size} /> : <Sigil seed={owner} size={size} />);
 
 /** The mark of the present choice in a list. */
 export const chosenMark = (
@@ -143,7 +146,7 @@ export const Pick = ({ name, picture, end, onClick, ...row }: { name: string; pi
 
 /** The row of a source in a form's card. */
 export const SourcePick = ({ source, onClick }: { source: Source; onClick?: () => void }) => (
-  <Pick name="source" picture={<SourcePicture owner={source.owner} />} title={source.label} meta={source.owner === PRIVATE ? undefined : <span className="mono">{short(source.owner)}</span>} onClick={onClick} />
+  <Pick name="source" picture={<SourcePicture owner={source.owner} />} title={source.label} meta={<AccountLine owner={source.owner} />} onClick={onClick} />
 );
 
 /** The row of the token that pays, with its network and what the source has of it. */
@@ -182,32 +185,84 @@ const TokenWhere = ({ token }: { token: TokenInfo }) => {
   );
 };
 
+/** An account in a list to choose from. `note`: at the end of its row. `disabled`: it is not a choice now. */
+export type AccountChoice = Choice & { note?: ReactNode; disabled?: boolean };
+
+/**
+ * The content of the sheet that chooses an account, the same everywhere: the Railgun account and the
+ * public ones in one list, with a search by name, address or type. `name`: which choice it is.
+ */
+export const AccountList = ({ name, accounts, chosen, onPick }: { name: string; accounts: AccountChoice[]; chosen?: string; onPick: (owner: string) => void }) => {
+  const { privateAddress } = useStore(useWallet().accounts);
+  const [text, setText] = useState('');
+  const found = findAccounts(accounts, text, privateAddress);
+  return (
+    <div data-sheet={name}>
+      <div className="account-search">
+        <Field
+          label="Search the accounts"
+          hideLabel
+          icon="search"
+          placeholder="Name, address or type"
+          // With a mouse and a keyboard the user can type at once. On a phone the keyboard would cover the list.
+          data-autofocus={matchMedia('(pointer: fine)').matches || undefined}
+          autoComplete="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          value={text}
+          onText={setText}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return;
+            // The sheet is in the form of a payment: Enter chooses here, and does not send that form.
+            e.preventDefault();
+            const meant = accountFor(accounts, text, privateAddress);
+            if (meant && !meant.disabled) onPick(meant.owner);
+          }}
+          trailing={text ? <IconButton icon="close" label="Clear the search" onClick={() => setText('')} /> : undefined}
+        />
+      </div>
+      {/* The list keeps its height while the user types: the field does not move under the finger. */}
+      <div className="account-list" style={{ '--rows': Math.min(accounts.length, 6) } as CSSProperties}>
+        {found.map((a) => (
+          <Row
+            key={a.owner}
+            leading={<SourcePicture owner={a.owner} size={40} />}
+            title={a.label}
+            meta={<AccountLine owner={a.owner} />}
+            end={
+              <>
+                {a.note !== undefined && a.note !== null && <span className="row-value dim">{a.note}</span>}
+                {a.owner === chosen && chosenMark}
+              </>
+            }
+            disabled={a.disabled}
+            onClick={() => onPick(a.owner)}
+          />
+        ))}
+        {found.length === 0 && (
+          <p className="list-note" role="status">
+            No account matches.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+};
+
 /**
  * The content of the sheet that chooses what pays. `why` says why a source is not a choice now. A
  * source with nothing is never one.
  */
 export const SourceList = ({ sources, chosen, why, onPick }: { sources: Source[]; chosen?: string; why?: (source: Source) => string | undefined; onPick: (source: Source) => void }) => (
-  <div data-sheet="source">
-    {sources.map((s) => {
+  <AccountList
+    name="source"
+    accounts={sources.map((s) => {
       const reason = why?.(s) ?? (s.assets.length === 0 ? 'Nothing to send' : undefined);
-      return (
-        <Row
-          key={s.owner}
-          leading={<SourcePicture owner={s.owner} size={40} />}
-          title={s.label}
-          meta={s.owner === PRIVATE ? undefined : <span className="mono">{short(s.owner)}</span>}
-          end={
-            <>
-              <span className="row-value dim">{reason ?? s.worth}</span>
-              {s.owner === chosen && chosenMark}
-            </>
-          }
-          disabled={!!reason}
-          onClick={() => onPick(s)}
-        />
-      );
+      return { ...s, note: reason ?? s.worth, disabled: !!reason };
     })}
-  </div>
+    chosen={chosen}
+    onPick={(owner) => onPick(sources.find((s) => s.owner === owner)!)}
+  />
 );
 
 /** The content of the sheet that chooses a token: what the source has, on each network, with a choice of one network. */
@@ -218,7 +273,7 @@ export const AssetList = ({ source, chosen, onPick }: { source: Source; chosen?:
   const present = [...new Set(source.assets.map((a) => a.token.network))];
   return (
     <div data-sheet="asset">
-      <p className="sheet-lead">What {source.owner === PRIVATE ? 'the private balance' : source.label} has.</p>
+      <p className="sheet-lead">What {source.label} has.</p>
       {present.length > 1 && (
         <div className="chips">
           {['', ...present].map((key) => (
@@ -254,12 +309,8 @@ export const AssetList = ({ source, chosen, onPick }: { source: Source; chosen?:
 };
 
 /** The content of the sheet that chooses one of the wallet's public addresses. */
-export const AddressList = ({ addresses, chosen, onPick }: { addresses: { address: string; label: string }[]; chosen?: string; onPick: (address: string) => void }) => (
-  <div data-sheet="address-list">
-    {addresses.map((a) => (
-      <Row key={a.address} leading={<Sigil seed={a.address} />} title={a.label} meta={<span className="mono">{short(a.address)}</span>} end={a.address === chosen ? chosenMark : undefined} onClick={() => onPick(a.address)} />
-    ))}
-  </div>
+export const AddressList = ({ addresses, chosen, onPick }: { addresses: PublicAddress[]; chosen?: string; onPick: (address: string) => void }) => (
+  <AccountList name="address-list" accounts={addresses.map(choiceOf)} chosen={chosen} onPick={onPick} />
 );
 
 /**

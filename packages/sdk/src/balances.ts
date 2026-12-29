@@ -833,7 +833,7 @@ export const createBalances = ({ engine, networks, tokens, unlockPhrase, beforeR
   const loadNetwork = async (key: string): Promise<void> => {
     const r = run;
     const n = wanted()?.find((m) => m.key === key);
-    if (!r || state.phase === 'error') throw new Error('The private balance is not open yet.');
+    if (!r || state.phase === 'error') throw new Error('The Railgun account is not open yet.');
     if (!n) throw new Error('RAILGUN does not run on that network, or it does not show.');
     await provider(n);
     if (r.mine !== attempt) throw new Error('The wallet was locked.');

@@ -6,7 +6,7 @@ import { addressKind, parseAmount, toUnits, tokensFor } from '@ender/design';
 
 import type { NetworkInfo } from '@ender/sdk';
 
-import { PRIVATE, hasPrivate } from './wallet';
+import { PRIVATE, RAILGUN, hasPrivate } from './wallet';
 import type { Activity, Holding, TokenInfo } from './wallet';
 import type { PublicAddress } from './wallet/addresses';
 import { assetKey, holdingsOf, tokenAt, worthOf, worthText } from './wallet/holdings';
@@ -14,8 +14,11 @@ import { assetKey, holdingsOf, tokenAt, worthOf, worthText } from './wallet/hold
 /** One thing that a source has: a token on a network. `amount` is the holding's exact text; `worth` is 0 for a token with no price. */
 export type Asset = { token: TokenInfo; amount: string; worth: number };
 
-/** What can pay: the private balance (`PRIVATE`), or one public address. `worth`: null when each of its assets has no price. */
-export type Source = { owner: string; label: string; worth: string | null; assets: Asset[] };
+/** An account as a list to choose from has it: the Railgun account (`PRIVATE`), or one public address. `keys`: more words that find it. */
+export type Choice = { owner: string; label: string; keys?: string };
+
+/** What can pay: an account with what it has. `worth`: null when each of its assets has no price. */
+export type Source = Choice & { worth: string | null; assets: Asset[] };
 
 /** What one owner has, the largest value first. */
 export const assetsOf = (holdings: Holding[], tokens: TokenInfo[], owner: string): Asset[] =>
@@ -23,9 +26,32 @@ export const assetsOf = (holdings: Holding[], tokens: TokenInfo[], owner: string
     .map((h) => ({ token: tokenAt(tokens, h.network, h.token), amount: h.amount, worth: worthOf([h], tokens) }))
     .sort((a, b) => b.worth - a.worth);
 
-/** The private balance first, then each public address of the list. */
-export const sourcesOf = (holdings: Holding[], tokens: TokenInfo[], addresses: PublicAddress[]): Source[] =>
-  [{ owner: PRIVATE, label: 'Private balance' }, ...addresses.map((a) => ({ owner: a.address, label: a.label }))].map((s) => ({
+/** A public address, as a list to choose from has it. */
+export const choiceOf = (a: PublicAddress): Choice => ({ owner: a.address, label: a.label, ...(a.site && { keys: `site ${new URL(a.site.origin).host}` }) });
+
+/** The accounts that a typed text finds: each word is in the name, the address, the type or the site. `privateAddress`: the address of the Railgun account. */
+export const findAccounts = <T extends Choice>(accounts: T[], text: string, privateAddress: string): T[] => {
+  const terms = text.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = (a: Choice): string => `${a.label} ${a.owner === PRIVATE ? `railgun private ${privateAddress}` : `public ${a.owner}`} ${a.keys ?? ''}`.toLowerCase();
+  return accounts.filter((a) => terms.every((term) => words(a).includes(term)));
+};
+
+/**
+ * The account that Enter chooses for a typed text: the one with exactly this name or address, or the
+ * only one that the text finds. Undefined when it can be more than one: "Account 2" also finds an
+ * Account 1 with a 2 in its address, and a payment must never go to a guess.
+ */
+export const accountFor = <T extends Choice>(accounts: T[], text: string, privateAddress: string): T | undefined => {
+  const typed = text.trim().toLowerCase();
+  if (!typed) return undefined;
+  const exact = accounts.filter((a) => [a.label, a.owner === PRIVATE ? privateAddress : a.owner].some((name) => name.toLowerCase() === typed));
+  const hits = exact.length > 0 ? exact : findAccounts(accounts, text, privateAddress);
+  return hits.length === 1 ? hits[0] : undefined;
+};
+
+/** The Railgun account first (`privateLabel`: its name), then each public address of the list. */
+export const sourcesOf = (holdings: Holding[], tokens: TokenInfo[], addresses: PublicAddress[], privateLabel: string = RAILGUN): Source[] =>
+  [{ owner: PRIVATE, label: privateLabel }, ...addresses.map(choiceOf)].map((s) => ({
     ...s,
     worth: worthText(holdings, tokens, { owner: s.owner }),
     assets: assetsOf(holdings, tokens, s.owner),

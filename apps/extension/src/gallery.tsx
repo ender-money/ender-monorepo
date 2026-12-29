@@ -6,7 +6,7 @@ import { icons, text, themes } from '@ender/design';
 import type { IconName, ThemeName } from '@ender/design';
 
 import { listingOf } from './registry';
-import { Amount, Button, Card, Caution, Checkbox, Disc, Disclosure, Eye, Field, Help, HiddenProvider, Icon, IconButton, KeyValue, LinkButton, Menu, Meter, Notice, Num, OnChain, Qr, Row, SectionHeader, Segmented, Sheet, Sigil, Signed, Stages, Switch, ToastProvider, TokenMark, Usd, Veiled, useFail } from './ui';
+import { Amount, Button, Card, Caution, Checkbox, Disc, Disclosure, Field, Help, HiddenProvider, Icon, IconButton, KeyValue, LinkButton, Menu, Meter, Notice, Num, OnChain, Qr, Row, SectionHeader, Segmented, Sheet, Sigil, Signed, Stages, Switch, ToastProvider, TokenMark, Usd, Veiled, useFail } from './ui';
 
 const kebab = (key: string): string => key.replace(/[A-Z0-9]+/g, (m) => `-${m.toLowerCase()}`);
 
@@ -55,20 +55,6 @@ const Components = ({ theme }: { theme: ThemeName }) => {
               {kebab(key)}
             </span>
           ))}
-        </div>
-      </Section>
-      <Section title="The eye">
-        <div className="gallery-row">
-          <Eye size={128} />
-          <Eye size={64} />
-          <Eye size={48} />
-          <Eye size={32} />
-          <Eye size={16} />
-        </div>
-        {/* Shut, where it hides the balances. At rest, where a list is empty. */}
-        <div className="gallery-row" style={{ marginTop: 10 }}>
-          <Eye size={64} shut />
-          <Eye size={48} still shut={0.375} />
         </div>
       </Section>
       <Section title="Token marks">

@@ -697,6 +697,18 @@ test('funds that reach an archived address are in the list of the public address
   expect(listed()).toEqual(['Account 1', 'NFT drops', 'Uniswap']);
 });
 
+test('the Railgun account has a name of its own, which goes with the wallet', async () => {
+  const { wallet } = await openWallet();
+  const name = () => wallet.accounts.getState().privateLabel;
+  expect(name()).toBe('Railgun');
+  await wallet.accounts.renamePrivate(' Savings ');
+  expect(name()).toBe('Savings');
+  await wallet.accounts.renamePrivate('  ');
+  expect(name()).toBe('Savings');
+  await wallet.vault.destroy();
+  expect(name()).toBe('Railgun');
+});
+
 test('the wallet has no name until the user gives one, and the name is one short line', async () => {
   const { wallet } = await openWallet();
   expect(wallet.walletName.getState()).toEqual({ name: null });

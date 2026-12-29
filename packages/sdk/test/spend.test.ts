@@ -249,12 +249,12 @@ it('spend: a private send to a 0zk address, and the refusals', async () => {
   expect(await refused(w.spend.preview({ ...draft, to: '0x0000000000000000000000000000000000000001' }))).toBe('That is not a RAILGUN address (0zk…).');
   expect(await refused(w.spend.preview({ ...draft, kind: 'unshield', to: OTHER_ZK }))).toBe('That is not a valid address.');
   // 2 WETH are spendable; the 7 WETH that wait for their proof of innocence are not.
-  expect(await refused(w.spend.preview({ ...draft, amount: '3' }))).toBe('There is not enough spendable WETH in the private balance.');
-  expect(await refused(w.spend.preview({ ...draft, token: null, amount: '3' }))).toBe('There is not enough spendable WETH in the private balance.');
+  expect(await refused(w.spend.preview({ ...draft, amount: '3' }))).toBe('There is not enough spendable WETH in the Railgun account.');
+  expect(await refused(w.spend.preview({ ...draft, token: null, amount: '3' }))).toBe('There is not enough spendable WETH in the Railgun account.');
   expect(await refused(w.spend.preview({ ...draft, network: 'custom-31337' }))).toBe('RAILGUN does not run on that network.');
   expect(w.commands).toHaveLength(1);
   w.spend.close();
-  expect(await refused(w.spend.preview(draft))).toBe('The private balance is not open yet.');
+  expect(await refused(w.spend.preview(draft))).toBe('The Railgun account is not open yet.');
   expect(await refused(w.spend.send(p))).toBe('Unlock the wallet first.');
 });
 
@@ -312,7 +312,7 @@ it('spend: a proved call that reverts on chain is not sent, and records nothing'
   await chain.send('anvil_setCode', [reverting, '0xfe']);
   const w = await setup({ proved: async () => ({ to: reverting, data: '0x7a11', value: 0n, nullifiers: [], commitments: [] }) });
   const p = await w.spend.preview({ kind: 'transfer', network: 'sepolia', from: 0, token: WETH, amount: '0.1', to: OTHER_ZK });
-  expect(await refused(w.spend.send(p))).toBe('The spend would fail on chain: the private balance may not be up to date yet. Nothing was sent. Try again in a minute.');
+  expect(await refused(w.spend.send(p))).toBe('The spend would fail on chain: the Railgun account may not be up to date yet. Nothing was sent. Try again in a minute.');
   expect(w.send.getState().transactions).toEqual([]);
   expect(w.spend.getState().proving).toBeNull();
 });
@@ -362,7 +362,7 @@ it('spend: notes that the contract refuses at the payment are read again, and th
   const w = await setup({ estimate: () => Promise.reject(new Error(error)) });
   for (const draft of [{ kind: 'transfer' as const, to: OTHER_ZK }, { kind: 'unshield' as const, to: w.address }]) {
     const before = w.refreshes();
-    expect(await refused(w.spend.preview({ ...draft, network: 'sepolia', from: 0, token: WETH, amount: '0.1' }))).toBe('A check of the private balance failed, so the wallet reads it again. Try again when that is done.');
+    expect(await refused(w.spend.preview({ ...draft, network: 'sepolia', from: 0, token: WETH, amount: '0.1' }))).toBe('A check of the Railgun account failed, so the wallet reads it again. Try again when that is done.');
     expect(w.refreshes()).toBe(before + 1);
   }
   error = 'another failure';
@@ -459,7 +459,7 @@ it('swap: USDC for the native currency goes through Permit2 for exactly the amou
   expect(calls[2]!.value).toBe('0');
 
   expect(await refused(w.spend.previewSwap({ network: 'sepolia', from: 0, sell: WETH, amount: '1' }))).toBe('Only ETH and USDC can be swapped privately on Sepolia.');
-  expect(await refused(w.spend.previewSwap({ network: 'sepolia', from: 0, sell: USDC, amount: '51' }))).toBe('There is not enough spendable USDC in the private balance.');
+  expect(await refused(w.spend.previewSwap({ network: 'sepolia', from: 0, sell: USDC, amount: '51' }))).toBe('There is not enough spendable USDC in the Railgun account.');
   expect(await refused(w.spend.previewSwap({ network: 'custom-31337', from: 0, sell: null, amount: '1' }))).toBe('A private swap does not run on that network.');
   const old = { ...p, spend: { ...p.spend!, swap: { ...p.spend!.swap!, deadline: Math.floor(Date.now() / 1000) + 60 } } };
   expect(await refused(w.spend.send(old))).toBe("The swap's quote is too old. Preview it again.");
@@ -660,7 +660,7 @@ it('spend: a sponsored draft is refused with no sponsor for the network, and whe
 
     reply = Response.json({ error: 'Would revert: execution reverted' }, { status: 400 });
     w.commands.length = 0;
-    expect(await refused(w.spend.send(all))).toBe('The spend would fail on chain: the private balance may not be up to date yet. Nothing was sent. Try again in a minute.');
+    expect(await refused(w.spend.send(all))).toBe('The spend would fail on chain: the Railgun account may not be up to date yet. Nothing was sent. Try again in a minute.');
     // A private send is in RAILGUN's broadcaster mode: the proof has the least gas price.
     expect(w.commands[0]).toMatchObject({ type: 'proveSpend', sponsored: true, fees: { gasPrice: BigInt(all.gasPrice!) } });
     reply = Response.json({ error: 'Relay busy; try later' }, { status: 429 });
@@ -672,7 +672,7 @@ it('spend: a sponsored draft is refused with no sponsor for the network, and whe
       const one = await setup({ sponsor: { url: sponsor.url, chainIds: [11155111] } });
       const p = await one.spend.preview({ kind: 'transfer', network: 'sepolia', from: 'sponsor', token: null, amount: '2', to: OTHER_ZK });
       reply = answer;
-      expect(await refused(one.spend.send(p))).toBe("Ender's sponsor gave no clear answer. The spend may still arrive: the private balance shows it after the next scan.");
+      expect(await refused(one.spend.send(p))).toBe("Ender's sponsor gave no clear answer. The spend may still arrive: the Railgun account shows it after the next scan.");
       expect(one.send.getState().transactions).toMatchObject([{ hash: null, status: 'pending', kind: 'transfer', account: '0zk-own', nullifiers: ['0x0a'] }]);
       expect(await refused(one.spend.send(p))).toContain('does not know yet if the last private spend on this network went through');
     }
@@ -691,7 +691,7 @@ it('spend: a sponsor that sends and then gives no readable answer: the spend may
     const before = await chain.getTransactionCount(new Wallet(FUNDER).address);
     const p = await w.spend.preview({ kind: 'transfer', network: 'sepolia', from: 'sponsor', token: null, amount: '1', to: OTHER_ZK });
     const failed = await w.spend.send(p).then(() => null, (e: Error) => e);
-    expect(failed?.message).toBe("Ender's sponsor gave no clear answer. The spend may still arrive: the private balance shows it after the next scan.");
+    expect(failed?.message).toBe("Ender's sponsor gave no clear answer. The spend may still arrive: the Railgun account shows it after the next scan.");
     // A host reads this from the error, not from its words; an error that sent nothing is not one.
     expect(mayStillArrive(failed)).toBe(true);
     expect(mayStillArrive(new SendError("Ender's sponsor did not send the spend (Relay busy; try later). Nothing was sent.", 'network'))).toBe(false);
@@ -705,7 +705,7 @@ it('spend: a sponsor that sends and then gives no readable answer: the spend may
 it('spend: a payment that the receiver refuses, and one at a one-time address that another took, say why', async () => {
   const w = await setup({ estimate: () => Promise.reject(new Error('RelayAdapt7702 multicall failed at index 1')), proved: () => Promise.reject(new Error('The one-time address of this preview is used already. Preview it again.')) });
   const draft = { kind: 'unshield' as const, network: 'sepolia', from: 0, token: null, amount: '1', to: PROXY };
-  expect(await refused(w.spend.preview(draft))).toBe('The payment would fail on chain: the receiver may refuse it, or the private balance may not be up to date yet.');
+  expect(await refused(w.spend.preview(draft))).toBe('The payment would fail on chain: the receiver may refuse it, or the Railgun account may not be up to date yet.');
   const other = await setup({ proved: () => Promise.reject(new Error('The one-time address of this preview is used already. Preview it again.')) });
   expect(await refused(other.spend.send(await other.spend.preview(draft)))).toBe('The one-time address of this preview is used already. Preview it again.');
   expect(other.send.getState().transactions).toEqual([]);
@@ -736,7 +736,7 @@ it('recover: the balance of a used one-time address goes back to the private bal
       [spent, 'transfer', 'pending', w.address.toLowerCase()],
     ]);
     // A second one at the same address would have the same nonces: not a preview, and not one from before.
-    const waits = 'Other money from this one-time address is on its way to the private balance. Wait for that to end, then try again.';
+    const waits = 'Other money from this one-time address is on its way to the Railgun account. Wait for that to end, then try again.';
     expect(await refused(w.spend.previewRecover(draft))).toBe(waits);
     expect(await refused(w.spend.send(p))).toBe(waits);
     await chain.send('evm_setAutomine', [true]);
@@ -763,7 +763,7 @@ it('recover: a sponsor with no clear answer leaves a row that holds no spend, an
     const p = await w.spend.previewRecover(draft);
     expect(mayStillArrive(await w.spend.send(p).catch((e: Error) => e))).toBe(true);
     expect(w.send.getState().transactions).toMatchObject([{ kind: 'recover', hash: null, status: 'pending', commitments: [MADE] }]);
-    expect(await refused(w.spend.previewRecover(draft))).toContain('on its way to the private balance');
+    expect(await refused(w.spend.previewRecover(draft))).toContain('on its way to the Railgun account');
     expect(await w.spend.preview({ kind: 'transfer', network: 'sepolia', from: 0, token: WETH, amount: '0.1', to: OTHER_ZK })).toMatchObject({ kind: 'transfer' });
     // The next unlock still has it, and the scan finds it.
     w.spend.close();
@@ -819,7 +819,7 @@ it('spend: a broadcaster is refused for ETH made public, with none online, witho
   expect(await refused(w.spend.preview({ ...draft, kind: 'unshield', token: null, to: PROXY }))).toBe('A broadcaster cannot make public as ETH. Make it public as WETH, or pay the gas another way.');
   w = await setup({ broadcaster: BROADCASTER, broadcast: async () => Promise.reject(new Error('The broadcaster refused it: Could not validate Proof of Innocence')) });
   // 2 WETH are spendable: 1.999 and the fee of 0.003 is more.
-  expect(await refused(w.spend.preview({ ...draft, amount: '1.999' }))).toBe("There is not enough spendable WETH for the broadcaster's fee in the private balance.");
+  expect(await refused(w.spend.preview({ ...draft, amount: '1.999' }))).toBe("There is not enough spendable WETH for the broadcaster's fee in the Railgun account.");
   // A token's spend: the fee in WETH beside it.
   expect((await w.spend.preview({ ...draft, token: USDC, amount: '10' })).spend?.broadcaster?.fee).toBe((3n * 10n ** 15n).toString());
   const p = await w.spend.preview(draft);

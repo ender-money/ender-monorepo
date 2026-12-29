@@ -170,7 +170,7 @@ export const TokenSheet = ({ asset, onClose }: { asset: string | null; onClose: 
           {removable && (
             <div className="part" data-part="remove">
               {heldPrivately ? (
-                <p className="caption">Your private balance holds this token, so it stays in the list.</p>
+                <p className="caption">Your Railgun account holds this token, so it stays in the list.</p>
               ) : (
                 <LinkButton onClick={() => setRemoving('ask')}>
                   Remove it from the list

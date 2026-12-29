@@ -15,7 +15,7 @@ import { NotYet, PRIVATE, useWallet } from '../wallet';
 import type { MoveDraft, Review, Side } from '../wallet';
 import { assetKey, tokenAt } from '../wallet/holdings';
 import { AddressList, AmountInput, AssetList, AssetPick, Pick, ReviewAmount, SourceList, SourcePick, SourcePicture, arrivesOf, feeText, useAmount, useSources } from './form';
-import { APPROVE_SHOWS, Screen } from './parts';
+import { APPROVE_SHOWS, AccountLine, Screen } from './parts';
 
 const DIRECTIONS = [
   { value: 'private', label: 'Make private' },
@@ -34,7 +34,7 @@ const STEPS = { 2: ['Approve', 'Make private'], 3: ['Approve 0', 'Approve', 'Mak
 export const Move = ({ to: firstTo, token: wantToken, address: wantAddress, only, again }: { to: Side; token?: string; address?: string; only?: { token: string; network: string; address: string }; again?: MoveDraft }) => {
   const wallet = useWallet();
   const nav = useNav();
-  const { sources, addresses, addressOf, tokens, networks, networkName, inUse, busy } = useSources();
+  const { sources, addresses, addressOf, tokens, networks, networkName, inUse, busy, privateLabel } = useSources();
   const secret = sources.find((s) => s.owner === PRIVATE);
   // A make private pays from a public address, on a network with a private balance: not on a network that the user added.
   const publics = onPrivateNetworks(sources.filter((s) => s.owner !== PRIVATE), networks);
@@ -178,7 +178,7 @@ export const Move = ({ to: firstTo, token: wantToken, address: wantAddress, only
         {gone && (
           <div data-gone role="status">
             <Notice tone="warning">
-              {tokens.find((t) => assetKey(t) === chosen?.asset && t.network === chosen.network)?.symbol ?? 'This token'} on {networkName(chosen?.network ?? '')} is not {to === 'private' ? 'at this address' : 'in the private balance'} any more.{' '}
+              {tokens.find((t) => assetKey(t) === chosen?.asset && t.network === chosen.network)?.symbol ?? 'This token'} on {networkName(chosen?.network ?? '')} is not {to === 'private' ? 'at this address' : `in ${privateLabel}`} any more.{' '}
               {(to === 'private' ? publics : [secret]).some((s) => s?.assets.length) && (
                 <LinkButton onClick={chooseOther}>
                   Choose another token
@@ -187,7 +187,7 @@ export const Move = ({ to: firstTo, token: wantToken, address: wantAddress, only
             </Notice>
           </div>
         )}
-        {!asset && !gone && <p className="send-hint">{to === 'public' ? 'The private balance has nothing.' : publics.some((s) => s.assets.length > 0) ? 'This address has nothing. Choose another one.' : 'No public address has funds.'}</p>}
+        {!asset && !gone && <p className="send-hint">{to === 'public' ? `${privateLabel} has nothing.` : publics.some((s) => s.assets.length > 0) ? 'This address has nothing. Choose another one.' : 'No public address has funds.'}</p>}
         <SectionHeader
           title={
             <>
@@ -203,12 +203,12 @@ export const Move = ({ to: firstTo, token: wantToken, address: wantAddress, only
         />
         <Card list>
           {to === 'private' ? (
-            <Pick name="receiver" picture={<SourcePicture owner={PRIVATE} />} title="Private balance" />
+            <Pick name="receiver" picture={<SourcePicture owner={PRIVATE} />} title={privateLabel} meta={<AccountLine owner={PRIVATE} />} />
           ) : (
             other && <Pick name="receiver" picture={<Sigil seed={other.address} size={36} />} title={other.label} meta={<span className="mono">{short(other.address)}</span>} onClick={addresses.some((a) => a.address !== other.address) ? () => setSheet('receiver') : undefined} />
           )}
         </Card>
-        {asset && source && <AmountInput value={value} asset={asset} holder={to === 'private' ? source.label : 'The private balance'} inputRef={amountInput} />}
+        {asset && source && <AmountInput value={value} asset={asset} holder={source.label} inputRef={amountInput} />}
         {problem && (
           <div data-problem role="alert">
             <Notice tone="negative">{problem}</Notice>

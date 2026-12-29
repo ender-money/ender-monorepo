@@ -271,10 +271,7 @@ export const Sites = () => {
       ))}</Card>}
       {sites.length === 0 && (
         <div className="empty">
-          <div className="hero">
-            <div className="dots" />
-            <img src="art/endy.svg" width="84" height="84" alt="Endy" />
-          </div>
+          <img src="art/endy.svg" width="84" height="84" alt="Endy" />
           <h2>No site is connected</h2>
         </div>
       )}

@@ -3,7 +3,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { motion, usd, type WalletPalette } from '@ender/design';
 import { useStore } from '@ender/react';
-import { etaText } from '@ender/sdk';
 
 import { keepPublic, useKeepPublic } from '../keep-public';
 import { useNav } from '../nav';
@@ -16,7 +15,7 @@ import { publicAddresses } from '../wallet/addresses';
 import { amountOf, assetKey, firstPublic, holdingsOf, networksUsed, notCounted, privatePart, rowsOf, tokenAt, unpriced, worthOf, worthText } from '../wallet/holdings';
 import { entryKey } from '../wallet/nfts';
 import { NftRow } from './Nfts';
-import { BlockedHelp, HoldingKind, OldMark, TokenNote, UnreadHistory, labelIn, stagesOf, transferParts } from './parts';
+import { HoldingKind, OldMark, TokenNote, Unspendable, UnreadHistory, labelIn, stagesOf, transferParts } from './parts';
 import { LockLandscape, takeEndy } from './Unlock';
 import { Way } from './Receive';
 import { ActivityRow, claimed, dayOf } from './rows';
@@ -341,48 +340,7 @@ export const Home = ({
             </Trace>
           );
         })}
-        {waiting.length > 0 && (
-          <section aria-label="Not spendable yet" data-pending>
-            <SectionHeader title="Not spendable yet" />
-            {waiting.map((p) => {
-              const token = tokenAt(tokens, p.network, p.token);
-              return (
-                <Row
-                  key={`${p.network} ${p.token}`}
-                  leading={<TokenMark token={token} />}
-                  title={token.name}
-                  meta={etaText(p.readyAt, now) ?? 'Waits for proof of innocence'}
-                  trailing={
-                    <Veiled unit={token.symbol}>
-                      <Num value={p.amount} round="down" mark={false} />
-                    </Veiled>
-                  }
-                />
-              );
-            })}
-          </section>
-        )}
-        {refused.length > 0 && (
-          <section aria-label="Blocked" data-blocked>
-            <SectionHeader title={<>Blocked <BlockedHelp /></>} />
-            {refused.map((b) => {
-              const token = tokenAt(tokens, b.network, b.token);
-              return (
-                <Row
-                  key={`${b.network} ${b.token}`}
-                  leading={<TokenMark token={token} />}
-                  title={token.name}
-                  meta="Proof of innocence refused it"
-                  trailing={
-                    <Veiled unit={token.symbol}>
-                      <Num value={b.amount} round="down" mark={false} />
-                    </Veiled>
-                  }
-                />
-              );
-            })}
-          </section>
-        )}
+        <Unspendable pending={waiting} blocked={refused} tokens={tokens} now={now} />
       </>
     ),
     nfts: (

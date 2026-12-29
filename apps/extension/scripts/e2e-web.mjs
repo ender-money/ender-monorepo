@@ -172,7 +172,7 @@ try {
   await shoot('device');
   await click('Not now');
   await screen('ready');
-  await page.waitForFunction(() => document.querySelector('.ready .lead'), { timeout: 60_000 });
+  await page.waitForFunction(() => document.querySelector('[data-screen="ready"] .private-mark'), { timeout: 60_000 });
   await shoot('ready');
   // The restore that failed above must not leave its button, which deletes the wallet, on a new one.
   check(!(await text('.ready'))?.includes('Use another passkey'), 'a new wallet offers to delete itself for another passkey');

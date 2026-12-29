@@ -73,27 +73,27 @@ export const routeOf = ({ from, to, token, buy }: PayRequest, own: string | null
   const home = at === 'private' || (zk && own !== null && at.toLowerCase() === own.toLowerCase());
   if (from.network !== to.network) {
     // What comes from a bridge has no deposit into RAILGUN at its end, and one that RAILGUN refuses would be lost.
-    if (at === 'private' || zk) throw invalid('Money from another network arrives at a public address. Choose one of your own there, then move it to your private balance.');
+    if (at === 'private' || zk) throw invalid('Money from another network arrives at a public address. Choose one of your own there, then move it to your Railgun account.');
     return hidden ? 'private-swap' : 'public-swap';
   }
   if (buy !== undefined && (buy?.toLowerCase() ?? null) !== (token?.toLowerCase() ?? null)) {
     if (hidden) {
-      if (zk && !home) throw invalid('A swap cannot give to the private balance of someone else. Swap in your private balance first, then send it from there.');
+      if (zk && !home) throw invalid('A swap cannot give to the Railgun account of someone else. Swap in your Railgun account first, then send it from there.');
       return 'private-swap';
     }
     if (at === from.at || home) return 'public-swap';
-    throw invalid('A swap from a public address gives to the same address, or to your own private balance.');
+    throw invalid('A swap from a public address gives to the same address, or to your own Railgun account.');
   }
   if (hidden) {
-    if (home) throw invalid('That is the same private balance.');
+    if (home) throw invalid('That is the same Railgun account.');
     return zk ? 'transfer' : 'unshield';
   }
   if (home) return 'shield';
   // It can be the wallet's own: it is not known before the private balance opens.
-  if (zk && own === null) throw invalid('The private balance is not open yet.');
+  if (zk && own === null) throw invalid('The Railgun account is not open yet.');
   // RAILGUN can refuse a deposit, and the money then goes back to the public address that sent it:
   // the receiver would lose it, and would see that address.
-  if (zk) throw invalid('Public money can go to your own private balance only. Move it there first, then send it from there.');
+  if (zk) throw invalid('Public money can go to your own Railgun account only. Move it there first, then send it from there.');
   return 'send';
 };
 
@@ -256,7 +256,7 @@ export const createPay = ({
       .getState()
       .balances.filter((b) => b.network === n.key && b.token === spent && b.bucket === 'Spendable')
       .reduce((sum, b) => sum + BigInt(b.raw), 0n);
-    if (all <= 0n) throw new SendError('There is nothing to spend in the private balance.', 'insufficient-funds');
+    if (all <= 0n) throw new SendError('There is nothing to spend in the Railgun account.', 'insufficient-funds');
     return all;
   };
 

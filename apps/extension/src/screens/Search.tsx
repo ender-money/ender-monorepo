@@ -14,10 +14,12 @@ import { Disc, Icon, IconButton, Num, SectionHeader, Sigil, TokenMark, Veiled, w
 import { NetworkIcon } from '../ui/NetworkIcon';
 import { useWallet } from '../wallet';
 import { listedAddresses } from '../wallet/addresses';
+import { PrivateMark } from './parts';
 
 const Picture = ({ lead, size }: { lead: Lead; size: number }) => {
   if ('token' in lead) return <TokenMark token={lead.token} size={size} />;
   if ('sigil' in lead) return <Sigil seed={lead.sigil} size={size} />;
+  if ('railgun' in lead) return <PrivateMark size={size} />;
   if ('site' in lead)
     return (
       <span className="disc site-mark" style={{ width: size, height: size, fontSize: Math.round(size * 0.38), background: lead.site.color }} aria-hidden="true">
@@ -47,7 +49,7 @@ export const Search = ({
   const wallet = useWallet();
   const nav = useNav();
   const { tokens, holdings } = useStore(wallet.portfolio);
-  const { accounts } = useStore(wallet.accounts);
+  const { accounts, privateAddress, privateLabel } = useStore(wallet.accounts);
   const { sites } = useStore(wallet.sites);
   const { networks } = useStore(wallet.networks);
   const activity = useStore(wallet.activity);
@@ -59,7 +61,7 @@ export const Search = ({
   const button = useRef<HTMLButtonElement>(null);
   const list = useId();
 
-  const index = useMemo(() => searchIndex({ tokens, holdings, addresses: listedAddresses(accounts, sites, holdings), networks, activity }), [tokens, holdings, accounts, sites, networks, activity]);
+  const index = useMemo(() => searchIndex({ tokens, holdings, addresses: listedAddresses(accounts, sites, holdings), railgun: { label: privateLabel, address: privateAddress }, networks, activity }), [tokens, holdings, accounts, sites, networks, activity]);
   const hits = useMemo(() => find(index, text), [index, text]);
   const recent = useMemo(() => recentOf(index, activity, tokens), [index, activity, tokens]);
   const typed = text.trim() !== '';

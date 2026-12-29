@@ -12,7 +12,7 @@ import type { Holding, TokenInfo } from '../wallet';
 import type { PublicAddress } from '../wallet/addresses';
 import { tokenAt, worthText } from '../wallet/holdings';
 import { SourcePicture } from './form';
-import { AddressMark, OldMark, Part } from './parts';
+import { AccountLine, AddressMark, OldMark, Part } from './parts';
 
 /** How many icons a closed wallet shows. The rest is a number. */
 const ICONS = 4;
@@ -73,6 +73,7 @@ export const WalletBranch = ({ owner, entry, holdings, token, startOpen, childre
   const wallet = useWallet();
   const { tokens } = useStore(wallet.portfolio);
   const { networks } = useStore(wallet.networks);
+  const { privateLabel } = useStore(wallet.accounts);
   const root = useRef<HTMLElement>(null);
   // `by`: who opened or closed it. The keyboard has no motion.
   const [{ open, by }, setOpen] = useState<{ open: boolean; by: 'start' | 'pointer' | 'keyboard' }>({ open: startOpen, by: 'start' });
@@ -95,9 +96,9 @@ export const WalletBranch = ({ owner, entry, holdings, token, startOpen, childre
     <>
       {entry ? <AddressMark entry={entry} size={40} /> : <SourcePicture owner={owner} size={40} />}
       <span className="row-main">
-        <span className="row-title">{inside ? 'Private balance' : (entry?.label ?? 'Public address')}</span>
+        <span className="row-title">{inside ? privateLabel : (entry?.label ?? 'Public address')}</span>
         <span className="wallet-sub">
-          <span className={inside ? 'row-meta wallet-addr' : 'row-meta wallet-addr mono'} aria-hidden={!open && count > 0}>{inside ? 'Railgun' : short(owner)}</span>
+          <span className="row-meta wallet-addr" aria-hidden={!open && count > 0}><AccountLine owner={owner} /></span>
           {count > 0 && (
             <>
               <span className="wallet-shell" aria-hidden="true">

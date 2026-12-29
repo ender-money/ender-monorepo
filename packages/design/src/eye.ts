@@ -1,6 +1,7 @@
 /**
- * The eye: Ender's icon and mascot. Pixel art, as data: each app draws the runs as rectangles, at a
- * whole multiple of the grid, with no smoothing.
+ * The pixel eye of the old design. Only the homepage (`apps/site`) draws it; the wallet has Endy, the
+ * iris of `logo.svg`, and the line icons `show` and `hide`. Pixel art, as data: the page draws the
+ * runs as rectangles, at a whole multiple of the grid, with no smoothing.
  *
  * `EYE_32` is the original Ender Wallet icon without its background square. `EYE_16` is its own
  * drawing for the 16-pixel toolbar icon: the large grid does not halve cleanly.

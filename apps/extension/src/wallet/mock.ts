@@ -17,7 +17,7 @@ import { withListing } from '../registry';
 import type { Account, SessionState, VaultState } from '@ender/sdk';
 
 import { createLocker } from '../core/lock';
-import { NotYet, PRIVATE } from './index';
+import { NotYet, PRIVATE, RAILGUN as RAILGUN_NAME } from './index';
 import type { AccountsState, Activity, Holding, Network, NetworksState, Nft, NftsState, Place, PortfolioState, Review, RpcState, Side, Site, SiteRequest, SitesState, SwapDraft, TokenInfo, Transfer, TransferState, TxPreview, Wallet } from './index';
 import { PRIVATE_NFT, SITE_NFT, nftKey } from './nfts';
 
@@ -82,6 +82,8 @@ type Saved = {
   passkey?: { synced: boolean; saved: boolean } | null;
   /** Not in a wallet that an older build stored: then the wallet has no name. */
   name?: string | null;
+  /** The user's name for the Railgun account. */
+  privateLabel?: string;
   accounts: Account[];
   active: number;
   network: string;
@@ -107,6 +109,7 @@ type Saved = {
   /** Networks whose public balances did not load, for the walk: the sample has none. */
   unread?: PortfolioState['unread'];
   /** Private funds that proof of innocence refused, for the walk: the sample has none. */
+  pending?: PortfolioState['pending'];
   blocked?: PortfolioState['blocked'];
   /** The icons of sites, by origin, as `data:image/…` URLs, for the walk: the mock reads no site, and the sample has none. */
   siteIcons?: Record<string, string>;
@@ -226,6 +229,7 @@ const sample = (): Saved => {
     status: 'none',
     quickUnlock: false,
     name: null,
+    privateLabel: undefined,
     accounts: [
       { index: 0, address: ACCOUNT_1, label: 'Account 1', autoShield: false, createdAt: now, archived: false },
       { index: 1, address: NFT_DROPS, label: 'NFT drops', autoShield: false, createdAt: now, archived: false },
@@ -323,7 +327,7 @@ export const createMockWallet = (pace = 1): Wallet => {
   const session = cell<SessionState>(sessionOf());
   const walletName = cell<{ name: string | null }>({ name: saved.name ?? null });
   const rpc = cell<RpcState>({ autoEns: saved.autoEns === true, mode: 'nox', worker: 'ready', error: null });
-  const accounts = cell<AccountsState>({ accounts: saved.accounts, active: saved.active, privateAddress: PRIVATE_ADDRESS });
+  const accounts = cell<AccountsState>({ accounts: saved.accounts, active: saved.active, privateAddress: PRIVATE_ADDRESS, privateLabel: saved.privateLabel ?? RAILGUN_NAME });
   const configured = (): Network[] => [
     ...NETWORKS.filter((n) => !saved.removedDefaults?.includes(n.key)).map((n) => saved.networks.find((x) => x.key === n.key) ?? n),
     ...saved.networks.filter((n) => !n.builtIn),
@@ -347,7 +351,7 @@ export const createMockWallet = (pace = 1): Wallet => {
   const activeAddress = (): string => (saved.accounts.find((a) => a.index === saved.active) ?? saved.accounts[0])?.address ?? '';
   // The mock reads no network: all is read, and nothing waits, but for the reads that the walk stores. What is on a network that is not in the list does not show.
   const shown = <T extends { network: string }>(list: T[]): T[] => list.filter((x) => allNetworks().some((n) => n.key === x.network));
-  const portfolioOf = (): PortfolioState => ({ tokens: allTokens(), allTokens: allTokens(true), holdings: shown(saved.holdings), pending: [], blocked: shown(saved.blocked ?? []), loading: false, unread: shown(saved.unread ?? []), scans: shown(saved.scans ?? []) });
+  const portfolioOf = (): PortfolioState => ({ tokens: allTokens(), allTokens: allTokens(true), holdings: shown(saved.holdings), pending: shown(saved.pending ?? []), blocked: shown(saved.blocked ?? []), loading: false, unread: shown(saved.unread ?? []), scans: shown(saved.scans ?? []) });
   const networks = cell<NetworksState>(networkState());
   const sites = cell<SitesState>({ sites: saved.sites, requests: saved.requests, held: [], failed: [] });
   const portfolio = cell<PortfolioState>(portfolioOf());
@@ -371,7 +375,7 @@ export const createMockWallet = (pace = 1): Wallet => {
     if (session.getState().status !== sessionOf().status) session.set(sessionOf());
     walletName.set({ name: saved.name ?? null });
     if (rpc.getState().autoEns !== !!saved.autoEns) rpc.set({ ...rpc.getState(), autoEns: !!saved.autoEns });
-    accounts.set({ accounts: saved.accounts, active: saved.active, privateAddress: PRIVATE_ADDRESS });
+    accounts.set({ accounts: saved.accounts, active: saved.active, privateAddress: PRIVATE_ADDRESS, privateLabel: saved.privateLabel ?? RAILGUN_NAME });
     networks.set(networkState());
     portfolio.set(portfolioOf());
     activity.set(shownActivity());
@@ -685,6 +689,10 @@ export const createMockWallet = (pace = 1): Wallet => {
       rename: async (index, label) => {
         reread();
         if (label.trim()) save({ accounts: saved.accounts.map((a) => (a.index === index ? { ...a, label: label.trim() } : a)) });
+      },
+      renamePrivate: async (label) => {
+        reread();
+        if (label.trim()) save({ privateLabel: label.trim() });
       },
       setArchived: async (index, archived) => {
         reread();

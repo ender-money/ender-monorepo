@@ -18,7 +18,7 @@ const TO = '0x2222222222222222222222222222222222222222';
 const ART = '0x3333333333333333333333333333333333333333';
 const LOCAL: NetworkInfo = { ...BUILT_IN_NETWORKS[0]!, key: 'custom-31337', chainId: 31337, name: 'Anvil', shortName: 'Anvil', rpcUrls: [], builtIn: false, isTestnet: false };
 const networks: NetworksState = { phase: 'ready', networks: [...BUILT_IN_NETWORKS, LOCAL], active: LOCAL, showTestnets: true, error: null };
-const book: AccountsState = { phase: 'ready', accounts: [{ index: 0, address: ME, label: 'Account 1', autoShield: false, createdAt: 1, archived: false }], next: null, error: null };
+const book: AccountsState = { phase: 'ready', accounts: [{ index: 0, address: ME, label: 'Account 1', autoShield: false, createdAt: 1, archived: false }], privateLabel: null, next: null, error: null };
 const SVG = 'data:image/svg+xml;base64,PHN2Zy8+';
 
 test('the image rule: a page shows only a data:image URL that the core made, never a URL of an NFT', () => {

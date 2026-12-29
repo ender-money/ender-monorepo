@@ -1,7 +1,7 @@
 /**
  * What the public chain shows of a transaction, and what it hides. The wallet says this before the
  * user confirms: it is the reason for the two balances. Facts as data, in short words: each app
- * draws them as lines, with the eye open for what the chain shows and shut for what it hides.
+ * draws them as lines, with an eye for what the chain shows, and a crossed one for what it hides.
  */
 import type { AddressKind } from './format';
 
@@ -32,7 +32,7 @@ export const chainShowsSend = (from: Side, to: AddressKind, payer?: string): Cha
 
 /** A move of the user's own funds into the other balance. `payer`: as for a payment, for a make public. */
 export const chainShowsMove = (to: Side, payer?: string): ChainFacts =>
-  to === 'private' ? { shows: ['Your address', 'Token', 'Amount'], hides: [], then: 'Private' } : facts(['Receiving address', 'Token', 'Amount'], ['Private balance that paid'], payer);
+  to === 'private' ? { shows: ['Your address', 'Token', 'Amount'], hides: [], then: 'Private' } : facts(['Receiving address', 'Token', 'Amount'], ['Railgun account that paid'], payer);
 
 /** A swap. `payer`: the address that pays the network fee of a private swap, when no sponsor pays it. */
 export const chainShowsSwap = (side: Side, payer?: string): ChainFacts =>

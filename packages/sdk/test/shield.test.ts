@@ -196,7 +196,7 @@ it('shield: the preview refuses a draft that cannot work, before any signature',
   expect(await refused(w.shield.preview({ network: 'sepolia', from: 0, token, amount: '2' }))).toBe('There is not enough TST at this address.');
   expect(await refused(w.shield.preview({ network: 'sepolia', from: 0, token: null, amount: '0.001' }))).toBe('There is not enough ETH for the amount and the network fee.');
   const locked = await setup({ balances: { phase: 'locked', railgunAddress: null } });
-  expect(await refused(locked.shield.preview({ network: 'sepolia', from: 0, token: null, amount: '0.1' }))).toBe('The private balance is not open yet.');
+  expect(await refused(locked.shield.preview({ network: 'sepolia', from: 0, token: null, amount: '0.1' }))).toBe('The Railgun account is not open yet.');
   expect(locked.commands).toEqual([]);
 });
 

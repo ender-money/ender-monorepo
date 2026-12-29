@@ -166,7 +166,7 @@ test('each transaction says what the chain shows, and what it hides', () => {
   expect(chainShowsSend('public', 'private')).toEqual({ shows: ['Your address', 'Token', 'Amount'], hides: ['Receiver'] });
   expect(chainShowsSend('public', 'public')).toEqual({ shows: ['Your address', 'Receiver', 'Amount'], hides: [] });
   expect(chainShowsMove('private')).toEqual({ shows: ['Your address', 'Token', 'Amount'], hides: [], then: 'Private' });
-  expect(chainShowsMove('public').hides).toEqual(['Private balance that paid']);
+  expect(chainShowsMove('public').hides).toEqual(['Railgun account that paid']);
   // A private transaction whose network fee an address of the user's pays: the chain links that address.
   expect(chainShowsSend('private', 'private', 'Account 2').payer).toBe('Account 2');
   expect(chainShowsSend('private', 'public', 'Account 2').payer).toBe('Account 2');

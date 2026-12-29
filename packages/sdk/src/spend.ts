@@ -153,7 +153,7 @@ let unlocks = 0;
 export type SponsorOptions = { url: string; chainIds: readonly number[] };
 
 /** The end of each error after which the sponsor or the broadcaster may have sent the spend. */
-const MAY_ARRIVE = 'The spend may still arrive: the private balance shows it after the next scan.';
+const MAY_ARRIVE = 'The spend may still arrive: the Railgun account shows it after the next scan.';
 
 /**
  * Whether an error of `spend.send` leaves the spend able to arrive, with no hash to watch: the
@@ -225,7 +225,7 @@ export const createSpend = ({
         // (`packages/engine/src/fast-trees.ts`). Only a scan reads the notes again, so one starts now.
         if (!/do not match the RAILGUN contract/.test(e instanceof Error ? e.message : String(e))) throw e;
         void balances.refresh().catch(() => {});
-        throw Object.assign(new SendError('A check of the private balance failed, so the wallet reads it again. Try again when that is done.', 'invalid'), { cause: e });
+        throw Object.assign(new SendError('A check of the Railgun account failed, so the wallet reads it again. Try again when that is done.', 'invalid'), { cause: e });
       }),
   };
   let state: SpendState = { phase: 'locked', proving: null };
@@ -255,7 +255,7 @@ export const createSpend = ({
     const { phase, transactions } = send.getState();
     if (phase !== 'ready') return NOT_OPEN;
     if (transactions.some((t) => t.chainId === chainId && t.hash === null && t.status === 'pending' && t.kind !== 'recover')) {
-      return 'The wallet does not know yet if the last private spend on this network went through. It looks after each read of the private balance: try again after the next one.';
+      return 'The wallet does not know yet if the last private spend on this network went through. It looks after each read of the Railgun account: try again after the next one.';
     }
     const updatedAt = balances.getState().scans.find((s) => s.network === network)?.updatedAt ?? 0;
     const now = Date.now();
@@ -273,7 +273,7 @@ export const createSpend = ({
     const { phase, transactions } = send.getState();
     if (phase !== 'ready') return NOT_OPEN;
     return transactions.some((t) => t.kind === 'recover' && t.chainId === chainId && t.status === 'pending' && t.to?.toLowerCase() === address.toLowerCase())
-      ? 'Other money from this one-time address is on its way to the private balance. Wait for that to end, then try again.'
+      ? 'Other money from this one-time address is on its way to the Railgun account. Wait for that to end, then try again.'
       : null;
   };
 
@@ -439,7 +439,7 @@ export const createSpend = ({
     // answers those with a 4xx and its reason.
     if (res.status >= 400 && res.status < 500 && typeof body.error === 'string') {
       // "Would revert": the sponsor's simulation, as the wallet's own before a broadcast.
-      if (/would revert/i.test(body.error)) throw new SendError('The spend would fail on chain: the private balance may not be up to date yet. Nothing was sent. Try again in a minute.', 'invalid');
+      if (/would revert/i.test(body.error)) throw new SendError('The spend would fail on chain: the Railgun account may not be up to date yet. Nothing was sent. Try again in a minute.', 'invalid');
       throw new SendError(`Ender's sponsor did not send the spend (${body.error.slice(0, 120)}). Nothing was sent.`, res.status === 429 ? 'network' : 'invalid');
     }
     // Any other answer (a 5xx, an answer that cannot be read): the sponsor may have sent it.
@@ -501,7 +501,7 @@ export const createSpend = ({
       if (!networkName) throw new SendError('RAILGUN does not run on that network.', 'invalid');
       const walletId = balances.walletId();
       const { phase } = balances.getState();
-      if (!key || !walletId || (phase !== 'syncing' && phase !== 'ready')) throw new SendError('The private balance is not open yet.', 'invalid');
+      if (!key || !walletId || (phase !== 'syncing' && phase !== 'ready')) throw new SendError('The Railgun account is not open yet.', 'invalid');
       // This unlock's name, now: a lock during the estimate must not give the preview the next one's.
       const mine = session;
       const stamp = unlock;
@@ -532,7 +532,7 @@ export const createSpend = ({
         .reduce((sum, b) => sum + BigInt(b.raw), 0n);
       if (viaBroadcaster && draft.kind === 'unshield' && token === null) throw new SendError(`A broadcaster cannot make public as ${asset.symbol}. Make it public as W${asset.symbol}, or pay the gas another way.`, 'invalid');
       if (spendable < amount) {
-        throw new SendError(`There is not enough spendable ${token ? asset.symbol : `W${asset.symbol}`} in the private balance.`, 'insufficient-funds');
+        throw new SendError(`There is not enough spendable ${token ? asset.symbol : `W${asset.symbol}`} in the Railgun account.`, 'insufficient-funds');
       }
 
       const fromAddress = typeof draft.from === 'number' ? accounts.signer(draft.from).address.toLowerCase() : null;
@@ -557,7 +557,7 @@ export const createSpend = ({
         if (mine !== session) throw new SendError('The wallet was locked. Preview it again.', 'invalid');
         const feeBps = oneTime ? BigInt((await engine.send<{ shield: number; unshield: number }>({ type: 'railgunFees', networkName })).unshield) : 0n;
         const estimate = oneTime
-          ? await estimateRun(runOf({ kind: 'unshield', to, token, amount: amount.toString(), railgunFee: ((amount * feeBps) / 10_000n).toString(), spend: { token: spent, oneTime } }, networkName, walletId), key, 'The payment would fail on chain: the receiver may refuse it, or the private balance may not be up to date yet.')
+          ? await estimateRun(runOf({ kind: 'unshield', to, token, amount: amount.toString(), railgunFee: ((amount * feeBps) / 10_000n).toString(), spend: { token: spent, oneTime } }, networkName, walletId), key, 'The payment would fail on chain: the receiver may refuse it, or the Railgun account may not be up to date yet.')
           : await engine.send<SpendEstimate>({ type: 'estimateSpend', spend: { kind: draft.kind, networkName, walletId, token: spent, amount, to }, encryptionKey: key, fees: spendFees, sponsored, ...(broadcaster ? { broadcaster } : {}) });
         if (broadcaster) {
           // Its fee leaves the private balance too, as a note to its 0zk address.
@@ -566,7 +566,7 @@ export const createSpend = ({
           const wrappedSpendable =
             spent === wrapped ? spendable : balances.getState().balances.filter((b) => b.network === n.key && b.token === wrapped && b.bucket === 'Spendable').reduce((sum, b) => sum + BigInt(b.raw), 0n);
           if (wrappedSpendable < (spent === wrapped ? amount + fee : fee)) {
-            throw new SendError(`There is not enough spendable W${n.nativeCurrency.symbol} for the broadcaster's fee in the private balance.`, 'insufficient-funds');
+            throw new SendError(`There is not enough spendable W${n.nativeCurrency.symbol} for the broadcaster's fee in the Railgun account.`, 'insufficient-funds');
           }
         }
         if (mine !== session) throw new SendError('The wallet was locked. Preview it again.', 'invalid');
@@ -626,7 +626,7 @@ export const createSpend = ({
       if (!networkName || (!venue && !services.length)) throw new SendError('A private swap does not run on that network.', 'invalid');
       const walletId = balances.walletId();
       const { phase } = balances.getState();
-      if (!key || !walletId || (phase !== 'syncing' && phase !== 'ready')) throw new SendError('The private balance is not open yet.', 'invalid');
+      if (!key || !walletId || (phase !== 'syncing' && phase !== 'ready')) throw new SendError('The Railgun account is not open yet.', 'invalid');
       const why = sending ? 'A private spend on this network is not settled yet. Try again in a minute.' : blocked(n.chainId, n.key);
       if (why) throw new SendError(why, 'invalid');
       const sponsored = sponsors(draft.from, n);
@@ -654,7 +654,7 @@ export const createSpend = ({
         .getState()
         .balances.filter((b) => b.network === n.key && b.token === spent && b.bucket === 'Spendable')
         .reduce((sum, b) => sum + BigInt(b.raw), 0n);
-      if (spendable < amount) throw new SendError(`There is not enough spendable ${sell ? sold.symbol : `W${sold.symbol}`} in the private balance.`, 'insufficient-funds');
+      if (spendable < amount) throw new SendError(`There is not enough spendable ${sell ? sold.symbol : `W${sold.symbol}`} in the Railgun account.`, 'insufficient-funds');
 
       const fromAddress = typeof draft.from === 'number' ? accounts.signer(draft.from).address.toLowerCase() : null;
       const provider = providerFor(n);
@@ -742,7 +742,7 @@ export const createSpend = ({
             if (mine !== session) throw new SendError('The wallet was locked. Preview it again.', 'invalid');
             const calls = plan.calls.map((c) => ({ ...c, value: c.value.toString() }));
             const run = runOf({ kind: 'swap', to: oneTime, token: sell, buy, receiver, amount: amount.toString(), spend: { token: spent, oneTime, swap: { calls, shield: plan.shield, toNetwork: plan.toNetwork } } }, networkName, walletId);
-            return { plan, estimate: await estimateRun(run, key!, receiver ? 'The swap would fail on chain: the receiver may refuse it, the price may have moved, or the private balance may not be up to date yet.' : 'The swap would fail on chain: the price may have moved, or the private balance may not be up to date yet. Try again.') };
+            return { plan, estimate: await estimateRun(run, key!, receiver ? 'The swap would fail on chain: the receiver may refuse it, the price may have moved, or the Railgun account may not be up to date yet.' : 'The swap would fail on chain: the price may have moved, or the Railgun account may not be up to date yet. Try again.') };
           } catch (e) {
             const others = plan ? names.filter((x) => x !== plan!.service) : [];
             if (mine !== session || !names.length || (!others.length && !pool)) throw e;
@@ -807,7 +807,7 @@ export const createSpend = ({
       const networkName = n?.builtIn ? RAILGUN_NETWORKS[n.key] : undefined;
       if (!n || !networkName) throw new SendError('RAILGUN does not run on that network.', 'invalid');
       const walletId = balances.walletId();
-      if (!key || !walletId) throw new SendError('The private balance is not open yet.', 'invalid');
+      if (!key || !walletId) throw new SendError('The Railgun account is not open yet.', 'invalid');
       const mine = session;
       const stamp = unlock;
       const sponsored = sponsors(draft.from, n);
@@ -958,7 +958,7 @@ export const createSpend = ({
           ...(proved.authorizationList ? { type: 4, authorizationList: proved.authorizationList.map(authorization) } : {}),
         });
       } catch (e) {
-        if (isError(e, 'CALL_EXCEPTION')) throw new SendError('The spend would fail on chain: the private balance may not be up to date yet. Nothing was sent. Try again in a minute.', 'invalid');
+        if (isError(e, 'CALL_EXCEPTION')) throw new SendError('The spend would fail on chain: the Railgun account may not be up to date yet. Nothing was sent. Try again in a minute.', 'invalid');
         throw mapError(e);
       } finally {
         provider.destroy();

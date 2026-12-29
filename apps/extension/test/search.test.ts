@@ -49,7 +49,8 @@ const activity = [
   did('1', { kind: 'send', counterparty: PAID, token: null }),
 ];
 
-const index = searchIndex({ tokens, holdings, addresses: listedAddresses(accounts, sites, holdings), networks, activity });
+const RAILGUN_ACCOUNT = { label: 'Railgun', address: `0zk1${'q'.repeat(123)}` };
+const index = searchIndex({ tokens, holdings, addresses: listedAddresses(accounts, sites, holdings), railgun: RAILGUN_ACCOUNT, networks, activity });
 const titles = (text: string): string[] => find(index, text).map((h) => h.title);
 
 test('no text finds nothing', () => {
@@ -87,6 +88,9 @@ test('a token that the wallet has nothing of is not found', () => {
 test('the search finds the addresses that the list shows, and no other', () => {
   expect(listedAddresses(accounts, sites, holdings).map((a) => a.label)).toEqual(['Account 1', 'Uniswap']);
   expect(titles('public address')).toEqual(['Account 1', 'Uniswap']);
+  // The Railgun account is an account too, by its name, its type and its address.
+  expect(find(index, 'railgun')[0]).toMatchObject({ title: 'Railgun', kind: 'Account', open: { account: PRIVATE } });
+  expect(titles('account')).toEqual(['Account 1', 'Railgun', 'Uniswap']);
   // A whole address of the wallet finds itself. It is a receiver too.
   expect(titles(A1)).toEqual([`Send to ${A1.slice(0, 6)}…${A1.slice(-4)}`, 'Account 1']);
   expect(titles('savings')).toEqual([]);
@@ -121,14 +125,14 @@ test('a token that is not built in is its own result, also with a built-in symbo
   const copy = `0x${'77'.repeat(20)}`;
   const more = [...tokens, { ...token('arbitrum', copy, 'USDC', 'USD Coin', 1), builtIn: false, price: null }];
   const held = [...holdings, { token: copy, network: 'arbitrum', owner: SITE, amount: '9' }];
-  const found = find(searchIndex({ tokens: more, holdings: held, addresses: [], networks, activity }), 'usdc');
+  const found = find(searchIndex({ tokens: more, holdings: held, addresses: [], railgun: RAILGUN_ACCOUNT, networks, activity }), 'usdc');
   expect(found.map((h) => [h.title, h.sub, h.open])).toEqual([
     ['USD Coin', '40', { token: 'USDC' }],
     ['USD Coin', '9', { token: `arbitrum:${copy}` }],
   ]);
   // Each picture is the token's own: only a listed contract has an icon.
   expect(found.map((h) => 'token' in h.lead && h.lead.token.address)).toEqual([tokens.find((t) => t.symbol === 'USDC')!.address, copy]);
-  expect(find(searchIndex({ tokens: more, holdings: held, addresses: [], networks, activity }), copy.slice(0, 10)).map((h) => h.open)).toEqual([{ token: `arbitrum:${copy}` }]);
+  expect(find(searchIndex({ tokens: more, holdings: held, addresses: [], railgun: RAILGUN_ACCOUNT, networks, activity }), copy.slice(0, 10)).map((h) => h.open)).toEqual([{ token: `arbitrum:${copy}` }]);
 });
 
 test('the grid is 3 wide, with nothing left over', () => {
@@ -140,7 +144,7 @@ test('token subtitles show each network with holdings only once', () => {
   expect(find(index, 'usdc')[0]?.networkNames).toBe('Arbitrum');
   expect(find(index, 'ether')[0]?.networkNames).toBe('Ethereum');
   const across = searchIndex({
-    tokens, networks, activity, addresses: [],
+    tokens, networks, activity, addresses: [], railgun: RAILGUN_ACCOUNT,
     holdings: [...holdings, { network: 'arbitrum', owner: A1, token: null, amount: '2' }],
   });
   expect(find(across, 'ether')[0]?.networkNames).toBe('Ethereum, Arbitrum');

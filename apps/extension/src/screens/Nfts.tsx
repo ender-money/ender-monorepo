@@ -57,7 +57,7 @@ export const NftPicture = ({ nft, size = 40 }: { nft: Nft; size?: number }) => {
   const shown = hidden ? null : nftImageSrc(src);
   return (
     <span className="nft-pic" style={{ width: size, height: size }} data-picture={shown ? 'image' : 'none'}>
-      {shown ? <img src={shown} alt="" draggable={false} /> : <Icon name="portfolio" size={Math.round(size * 0.42)} />}
+      {shown ? <img src={shown} alt="" draggable={false} /> : <Icon name="picture" size={Math.round(size * 0.42)} />}
     </span>
   );
 };

@@ -79,10 +79,6 @@ button { cursor: pointer; }
 
 /* ---------- components ---------- */
 .icon { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; display: block; }
-.eye { display: block; flex: none; }
-/* Half of the width, at the nearest whole multiple of the 32-pixel grid, so that every pixel of the
-   drawing is a square of whole pixels. A browser without `round()` takes the plain 50%. */
-.eye-fluid { width: 50%; width: round(nearest, 50%, 32px); height: auto; aspect-ratio: 1; }
 .disc.sigil { overflow: hidden; border: 0; box-shadow: 0 0 0 1px var(--line); }
 .sigil svg { display: block; width: 100%; height: 100%; }
 .disc { border-radius: 50%; background: var(--surface-2); border: 1px solid var(--line); display: inline-grid; place-items: center; color: var(--accent); flex: none; }
@@ -105,7 +101,9 @@ button { cursor: pointer; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid transparent; border-radius: var(--radius-control); font-weight: 600; white-space: nowrap; transition: background-color var(--time-quick), border-color var(--time-quick), opacity var(--time-state), transform var(--time-state) var(--ease); }
 .btn-md { height: 40px; padding: 0 16px; font-size: var(--size-body); line-height: 18px; }
 .btn-lg { height: 50px; padding: 0 22px; font-size: var(--size-row); line-height: 20px; }
-.btn-block { display: flex; width: 100%; }
+.btn-block { display: flex; width: 100%; min-width: 0; }
+/* The words of a button that has a name of the user's: a long one ends with dots. */
+.btn > .fit { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .btn:not(:disabled):active { transform: scale(0.97); }
 .btn-primary { background: var(--mint); color: #092a1b; }
 @media (hover: hover) { .btn-primary:not(:disabled):hover { background: color-mix(in srgb, var(--mint) 90%, white); } }
@@ -125,8 +123,10 @@ button { cursor: pointer; }
 
 /* What lies on the page: lines, or a list whose rows go to its edges. In a list the card has its margin, in a sheet or a column it has none. */
 .card { border-radius: var(--radius-card); background: var(--surface); border: 1px solid transparent; padding: 6px 16px; transition: border-color var(--time-state); }
-.card-list { margin: 0 16px; padding: 6px 0; }
-.card-list .row { width: 100%; min-height: 60px; margin: 0; padding-inline: 14px; }
+/* `--gap`: what the light of a row keeps to its card, the same on each side. The curve of a row and
+   its gap make the curve of the card. */
+.card-list { --gap: 6px; margin: 0 16px; padding: var(--gap) 0; }
+.card-list .row { width: calc(100% - 2 * var(--gap)); min-height: 60px; margin: 0 var(--gap); padding-inline: 8px; }
 .card-list .sec { padding: 14px 16px 4px; }
 .card-list .seg { --track: var(--bg); }
 .card:has(.to-input:focus-visible) { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
@@ -160,6 +160,8 @@ button { cursor: pointer; }
 
 /* A row of a list: a token, an activity, an address, a setting. */
 .row { display: flex; align-items: center; gap: 12px; width: calc(100% - 24px); min-height: 62px; margin: 0 12px; padding: 0 12px; border-radius: var(--radius-control); }
+/* In a sheet, a row's content starts where the title does. */
+:where(.sheet-body) .row { width: calc(100% - 16px); margin: 0 8px; }
 .row-btn { border: 0; background: none; text-align: left; transition: background-color var(--time-quick); }
 @media (hover: hover) { .row-btn:hover { background: color-mix(in srgb, var(--fg) 5%, transparent); } }
 .row-btn:focus-visible { outline-offset: -2px; }
@@ -221,7 +223,8 @@ button { cursor: pointer; }
 .stages .now::before { border-color: var(--accent); animation: pulse 1.6s ease-in-out infinite; }
 
 .meter { height: 6px; border-radius: var(--radius-pill); background: var(--surface-2); overflow: hidden; }
-.meter i { display: block; height: 100%; border-radius: var(--radius-pill); background: var(--success); transition: width var(--time-state); }
+.meter i { display: block; height: 100%; border-radius: var(--radius-pill); background: var(--accent); transition: width var(--time-state); }
+.meter-success i { background: var(--success); }
 .meter-warning i { background: var(--warning); }
 .meter-negative i { background: var(--negative); }
 
@@ -428,7 +431,6 @@ button { cursor: pointer; }
   --selected-ink: var(--fg);
   --tile: color-mix(in srgb, var(--sheet) 96%, transparent);
   --wash: color-mix(in srgb, var(--accent) 12%, transparent);
-  --grid-dot: color-mix(in srgb, var(--fg) 16%, transparent);
   --shade: light-dark(color-mix(in srgb, var(--on-tint) 38%, transparent), #0009);
   --shadow-glass: 0 8px 24px light-dark(color-mix(in srgb, var(--valley) 14%, transparent), transparent);
   color: var(--fg);
@@ -438,7 +440,6 @@ button { cursor: pointer; }
 .tinted .disc { color: var(--fg); }
 .tinted .sheet-body { --on-sheet: var(--surface); }
 
-.sheet-body .palette-picker { padding-inline: 16px; }
 .palette-preview {
   display: flex; align-items: start; justify-content: space-between; color: var(--sky-ink);
   border-radius: var(--radius-control); background-size: 100% 100%; aspect-ratio: 3; padding: 12px;
@@ -628,7 +629,7 @@ button { cursor: pointer; }
 /* The empty lists of home. */
 [data-list] > .list-note { padding-block: 20px 10px; text-align: center; }
 .ghost { display: flex; align-items: center; gap: 12px; height: 54px; margin: 6px 24px 0; padding: 0 12px; border: 1px dashed var(--line-2); border-radius: var(--radius-control); color: var(--fg-3); font: 400 var(--size-label)/18px var(--font-ui); }
-.qr-wait { flex-direction: column; justify-content: center; width: 208px; height: 208px; margin: 0; padding: 20px; border-radius: var(--radius-control); text-align: center; }
+.qr-wait { flex-direction: column; justify-content: center; width: 184px; height: 184px; margin: 0; padding: 20px; border-radius: var(--radius-control); text-align: center; }
 /* A transaction that runs, at the top of the activity. */
 .prog { margin: 4px 16px 0; padding: 6px 6px 16px; }
 .prog.bad { border-color: color-mix(in srgb, var(--negative) 45%, transparent); }
@@ -639,14 +640,52 @@ button { cursor: pointer; }
 .pre .stag, .pre .row { opacity: 0; translate: 0 10px; }
 .settled .stag, .settled .row { --d: 0ms; }
 
-/* The public addresses. */
-.sum { display: flex; align-items: center; gap: 12px; margin: 10px 16px 12px; padding: 14px 18px; }
-.sum-value { font: 600 var(--size-heading)/24px var(--font-ui); }
-.sum p { margin-top: 2px; color: var(--fg-2); font: 400 var(--size-label)/17px var(--font-ui); }
-.sum-eye { display: flex; align-items: center; gap: 6px; }
-/* The way out of the public balance: the accent, as a line. */
-.sum .btn { flex: none; height: 36px; padding: 0 15px; font-size: var(--size-label); background: none; border-color: color-mix(in srgb, var(--accent) 45%, transparent); box-shadow: none; color: var(--accent); }
-@media (hover: hover) { .sum .btn:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 12%, transparent); } }
+/* The accounts. */
+[data-screen=accounts] > .card { margin-top: 12px; }
+[data-screen=ready] > .card { margin: 16px 0 0; }
+.works-on { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
+.works-on > * { display: inline-flex; }
+/* The picture of the Railgun account: a shield on its edge. The picture is cut around it, so that it needs no ring in the colour of what is below. */
+.private-mark { --badge: max(16px, calc(var(--mark) * .42)); position: relative; display: inline-grid; flex: none; }
+.private-mark > .sigil {
+  --x: calc(100% + 4px - var(--badge) / 2); --y: calc(100% + 3px - var(--badge) / 2); --r: calc(var(--badge) / 2 + 2px);
+  mask: radial-gradient(circle at var(--x) var(--y), transparent calc(var(--r) - .5px), #000 var(--r)) no-clip;
+}
+.private-mark > i { position: absolute; right: -4px; bottom: -3px; display: grid; place-items: center; width: var(--badge); height: var(--badge); border-radius: 50%; background: var(--fg); color: var(--bg); }
+.private-mark > i > .icon { width: 68%; height: 68%; fill: currentColor; }
+
+/* The list that chooses an account. */
+.account-search { padding: 2px 20px 8px; }
+.account-list { min-height: calc(var(--rows) * 62px); }
+.account-list > .list-note { text-align: center; }
+
+/* Receive: one account's picture, code and address on one card. */
+.share { display: grid; justify-items: center; overflow: hidden; margin: 0 16px; padding: 0 0 14px; }
+.share-art { width: 100%; aspect-ratio: 328 / 76; background-size: 100% 100%; }
+[data-sky=day] { background-image: var(--landscape-day); }
+[data-sky=night] { background-image: var(--landscape-night); }
+.share-who { display: flex; align-items: center; gap: 14px; width: 100%; padding: 8px 14px 12px 16px; border: 0; background: none; text-align: left; }
+/* The picture stands on the edge of the landscape. */
+.share-who > :first-child { margin-top: -20px; }
+.share-who .sigil { box-shadow: 0 0 0 3px var(--surface); }
+.share-who .row-title { font-size: var(--size-title); line-height: 22px; }
+.share-more { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--surface-2); transition: background-color var(--time-quick), transform var(--time-state) var(--ease); }
+.share-who:active .share-more { transform: scale(0.94); }
+@media (hover: hover) { .share-who:hover .share-more { background: color-mix(in srgb, var(--fg) 12%, var(--surface-2)); } }
+.share .qr { border-radius: var(--radius-small); }
+/* A 0zk address has four lines, and its last characters do not stand alone. */
+.share .address { max-width: calc(34ch + 2px); padding: 12px 0 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--fg-2); font-size: var(--size-small); line-height: 17px; text-align: center; }
+.share .address[data-address=public] { max-width: 100%; }
+.share .address b { color: var(--fg); font-weight: 600; }
+.share-facts { display: grid; gap: 8px; margin: 0; padding: 14px 24px 0; list-style: none; }
+.share-facts li { display: flex; align-items: flex-start; gap: 10px; font: 500 var(--size-label)/18px var(--font-ui); }
+.share-facts .icon { flex: none; margin-top: 1px; color: var(--fg-2); }
+/* A short window, as the browser's popup: what the chain shows stays in view. */
+@media (max-height: 640px) {
+  .share-art { aspect-ratio: auto; height: 52px; }
+  .share .qr { width: 156px; height: 156px; }
+}
+.share-other { padding: 14px 24px 0; text-align: center; }
 
 /* ---------- pages of a flow ---------- */
 /* A page of a flow: its content from the top, and its actions at the bottom of the screen. When
@@ -696,7 +735,7 @@ button { cursor: pointer; }
 .get-started .ways { margin-top: 10px; gap: 8px; }
 .get-started .way { padding: 11px 14px; }
 .ready { padding-top: 0; }
-.ready-landscape { position: relative; flex: none; height: clamp(220px, 48vh, 360px); margin: 0 -20px 26px; background-size: cover; background-position: center; }
+.ready-landscape { position: relative; flex: none; height: clamp(170px, 38vh, 320px); margin: 0 -20px 22px; background-size: cover; background-position: center; }
 .ready-landscape .valley-endy { left: 72%; top: 52%; width: min(34%, 18vh, 130px); }
 @media (prefers-reduced-motion: no-preference) {
   .run:is([data-phase=proving],[data-phase=sending]) .run-eye img { animation: hover-endy 1.8s ease-in-out infinite; }
@@ -732,7 +771,6 @@ button { cursor: pointer; }
   background-size: 100% 100%; border-radius: var(--radius-control);
 }
 .page[data-screen="quick"] .setup-landscape { height: clamp(104px, 23vh, 176px); }
-.steps .meter i { background: var(--accent); }
 @media (max-height: 620px) {
   .page[data-screen="password"] .setup-landscape { display: none; }
 }
@@ -742,11 +780,6 @@ button { cursor: pointer; }
 .steps { display: flex; align-items: center; gap: 10px; height: 52px; margin: 0 -8px; flex: none; }
 .steps .meter { flex: 1; height: 4px; }
 .steps-n { font: 500 var(--size-small)/16px var(--font-ui); color: var(--fg-2); padding-right: 8px; }
-
-/* The eye on its stage, where a page has the eye as its subject: the welcome page, the lock page, an empty list. */
-.hero { position: relative; display: grid; justify-items: center; padding: 48px 0 30px; }
-.hero > * { position: relative; }
-.hero .dots { position: absolute; inset: 0 -20px; background: radial-gradient(52% 46% at 50% 44%, var(--wash), transparent 72%), radial-gradient(circle, var(--grid-dot) 1px, transparent 1.4px) 0 0 / 16px 16px; -webkit-mask: radial-gradient(closest-side, #000 30%, transparent); mask: radial-gradient(closest-side, #000 30%, transparent); pointer-events: none; }
 
 /* The recovery phrase. */
 .words { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0; padding: 0; list-style: none; counter-reset: word; }
@@ -805,7 +838,6 @@ button { cursor: pointer; }
 .sheet-body:has(.asset) > :has(> .asset) { flex-grow: 1; }
 .asset-about { margin: 0 20px; padding: 12px 0 2px; border-top: 1px solid var(--line); color: var(--fg-2); font: 400 var(--size-label)/19px var(--font-ui); }
 .asset .tabrow { position: static; margin: 0; padding: 6px 6px 4px; background: none; backdrop-filter: none; }
-.asset [data-list] > .row { width: calc(100% - 16px); margin-inline: 8px; }
 .asset-note { margin: 0 20px; padding: 8px 0; }
 /* A wallet that has the token, and its networks as branches (`WalletBranch.tsx`). `--n`: how many
    networks. `--stack`: the width of the icons in the closed button. `--land` of a network: when its
@@ -814,7 +846,7 @@ button { cursor: pointer; }
 .wallet { position: relative; --head: 62px; --line-h: 48px; --close: calc(var(--open) * 0.8); }
 .wallet-tree { position: relative; height: var(--head); transition: height var(--close) var(--ease); }
 [data-open] > .wallet-tree { height: calc(var(--head) + var(--line-h) * var(--n) + 6px); transition-duration: var(--open); }
-.wallet-tree > .row { width: calc(100% - 16px); height: var(--head); margin-inline: 8px; }
+.wallet-tree > .row { height: var(--head); }
 .wallet-sub { position: relative; display: flex; align-items: center; width: fit-content; height: 22px; padding-right: 30px; margin-top: 1px; }
 .wallet-addr.mono { font-family: var(--font-mono); }
 .wallet-tree .wallet-addr { opacity: 0; transition: opacity 50ms; }
@@ -884,7 +916,8 @@ button { cursor: pointer; }
 .form-top .caption { padding: 0 8px; }
 /* The form asks one thing at a time: to whom, then from where, then how much. */
 /* A swap keeps the actual network and source visible above both legs. */
-.swap-source .pick { width: calc(100% - 32px); margin: 0 16px; padding-inline: 4px; min-height: 50px; }
+.swap-source { margin-bottom: 8px; }
+.swap-source .row { min-height: 50px; }
 .swap-leg { padding: 12px 0; }
 .swap-leg .sec { padding: 0 16px; }
 .swap-leg .amt { padding: 0 12px; }
@@ -892,9 +925,9 @@ button { cursor: pointer; }
 .swap-leg .amt-note:empty { display: none; }
 .swap-leg .amt-tools { margin: 8px 0 6px; }
 .swap-leg .tool { background: var(--bg); }
-.swap-leg + .swap-leg { margin-top: 10px; }
+.swap-leg + .swap-leg { margin-top: 8px; }
 .swap-reverse {
-  position: relative; display: grid; place-items: center; margin: -18px auto; width: 42px; height: 42px;
+  position: relative; display: grid; place-items: center; margin: -17px auto; width: 42px; height: 42px;
   border-radius: var(--radius-control); border: 4px solid var(--bg); background: var(--surface-2); color: var(--accent);
 }
 .swap-reverse .icon { transform: rotate(calc(90deg + 180deg * var(--turns, 0))); transition: transform var(--time-move) var(--ease); }
@@ -909,9 +942,9 @@ button { cursor: pointer; }
 .swap-info { display: flex; gap: 10px; margin: 18px 16px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-control); color: var(--fg-2); font-size: var(--size-label); }
 .swap-info strong { display: block; color: var(--fg); margin-bottom: 2px; }
 .swap-info .icon { flex: none; color: var(--accent); }
-.sheet-body:has([data-sheet=token]) { scroll-padding-bottom: 80px; }
-.versions .row { width: calc(100% - 16px); min-height: 70px; margin-inline: 8px; }
-.sheet-body:has([data-sheet=token]) .sheet-acts { position: sticky; z-index: 2; bottom: -14px; padding-block: 12px; border-top: 1px solid var(--line); background: var(--sheet); }
+.sheet-body:has([data-sheet=token], [data-sheet=railgun]) { scroll-padding-bottom: 80px; }
+.versions .row { min-height: 70px; }
+.sheet-body:has([data-sheet=token], [data-sheet=railgun]) .sheet-acts { position: sticky; z-index: 2; bottom: -14px; padding-block: 12px; border-top: 1px solid var(--line); background: var(--sheet); }
 .to-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 10px 0 14px; }
 .to-row:has(.to-input) { padding-left: 18px; }
 .to-input { flex: 1; min-width: 0; height: 44px; padding: 0; border: 0; outline: 0; background: none; font: 500 var(--size-label)/20px var(--font-mono); text-overflow: ellipsis; }
@@ -947,7 +980,7 @@ button { cursor: pointer; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 /* The sheets of the form: the source, the token, the review. */
 .sheet-lead { padding: 0 20px 8px; color: var(--fg-2); font: 400 var(--size-label)/18px var(--font-ui); }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 20px 8px; }
 .chip-btn { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: var(--radius-pill); border: 1px solid var(--line); background: none; color: var(--fg-2); font: 600 var(--size-label)/16px var(--font-ui); transition: background-color var(--time-quick), color var(--time-quick); }
 @media (hover: hover) { .chip-btn:hover { color: var(--fg); } }
 .chip-btn[aria-pressed='true'] { background: var(--surface-2); border-color: var(--line-2); color: var(--fg); }
@@ -989,7 +1022,7 @@ button { cursor: pointer; }
 .said:not(:empty) { margin: 12px 16px 0; }
 .said { display: grid; gap: 8px; }
 .empty { display: grid; justify-items: center; text-align: center; padding: 8px 24px 0; }
-.empty .hero { justify-self: stretch; padding: 36px 0 22px; }
+.empty > img { margin: 36px 0 22px; }
 .empty h2 { font: 600 var(--size-row)/20px var(--font-ui); }
 .empty p { margin-top: 4px; max-width: 240px; font: 400 var(--size-label)/19px var(--font-ui); color: var(--fg-2); }
 
@@ -1027,7 +1060,7 @@ button { cursor: pointer; }
   .seg span { font-size: var(--size-label); }
   .menu-btn { padding: 0 9px 0 11px; gap: 5px; }
   .view-head h1 { font-size: var(--size-heading); }
-  [data-screen=public] .card-list .chev { display: none; }
+  [data-screen=accounts] .card-list .chev { display: none; }
   .sheet-acts .icon { display: none; }
   .amt-line { font-size: 48px; line-height: 54px; }
   .amt-line[data-len='m'] { font-size: 38px; line-height: 46px; }
@@ -1074,7 +1107,7 @@ button { cursor: pointer; }
 .caution > span:first-of-type { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 .chain { display: grid; gap: 6px; }
 .chain-line { display: flex; align-items: center; gap: 8px; font: 500 var(--size-body)/18px var(--font-ui); }
-.chain-line > .eye, .chain-line > .icon { flex: none; }
+.chain-line > .icon { flex: none; color: var(--fg-2); }
 .chain-line > span:not(.sr) { min-width: 0; }
 .chain-key { flex: none; width: 50px; color: var(--fg-3); }
 .chain-hides { color: var(--fg-2); }
@@ -1173,6 +1206,11 @@ html.web .unlock-card .btn-primary:disabled { opacity: .65; }
   html.web .app > .layer { padding-inline: max(0px, (100% - 720px) / 2); }
   html.web :is(.dock, .scrim, .search-btn) { display: none; }
   html.web .tail { height: 48px; }
+  /* More room: a wider gap, and with it the headings and the notes of a card. */
+  html.web .card-list { --gap: 8px; }
+  html.web .card-list .row { padding-inline: 10px; border-radius: 14px; }
+  html.web .card-list .sec { padding-inline: 18px; }
+  html.web .swap-estimate { margin-inline: 18px; }
   html.web .help-pop { max-width: 520px; margin-inline: auto; }
   /* Keep the palette across the whole panel, with the landscape and its list
      on one grid. The other screens keep the narrower form width. */
@@ -1196,7 +1234,7 @@ html.web .unlock-card .btn-primary:disabled { opacity: .65; }
   html.web .home :is(.next-card, .get-started) { margin-inline: 0; }
   html.web .home .tabrow .seg { max-width: 240px; }
   html.web .home .list-card { margin-inline: 0; }
-  html.web .home .row { min-height: 68px; padding-inline: 16px; gap: 13px; }
+  html.web .home .row { min-height: 68px; gap: 13px; }
   html.web .home .row-title { font-size: var(--size-row); }
   html.web .home .row-meta { font-size: var(--size-label); }
   @media (prefers-reduced-motion: no-preference) {
@@ -1218,7 +1256,7 @@ html.web .unlock-card .btn-primary:disabled { opacity: .65; }
   .side-grip::after { content: ''; position: absolute; top: 32px; bottom: 32px; left: 4px; width: 2px; border-radius: var(--radius-pill); background: var(--line-2); opacity: 0; transition: opacity var(--time-quick); }
   .side-grip:hover::after, .side-grip:focus-visible::after, html.resizing .side-grip::after { opacity: 1; }
   html.resizing { cursor: col-resize; user-select: none; }
-  .side { position: fixed; z-index: 4; left: 0; top: 0; bottom: 0; width: var(--side); display: flex; flex-direction: column; gap: 14px; padding: 14px 12px 12px 16px; overflow-y: auto; scrollbar-width: none; }
+  .side { position: fixed; z-index: 4; left: 0; top: 0; bottom: 0; width: var(--side); display: flex; flex-direction: column; gap: 14px; padding: 14px 14px 12px; overflow-y: auto; scrollbar-width: none; }
   .side { --bg: var(--sheet); background: light-dark(var(--surface), color-mix(in srgb, var(--surface) 75%, black)); }
   .side > * { flex-shrink: 0; }
   .side-brand { display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 4px; font: 650 var(--size-heading)/24px var(--font-ui); letter-spacing: -.05em; }

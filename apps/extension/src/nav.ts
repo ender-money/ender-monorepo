@@ -8,7 +8,7 @@ import type { MoveDraft, Network, NftSendDraft, SendDraft, Side, SwapDraft } fro
 import type { DirectoryNetwork } from './network-directory';
 
 /** A view of the dock. */
-export type View = 'home' | 'public' | 'settings';
+export type View = 'home' | 'accounts' | 'settings';
 
 /** A screen above the views. */
 export type Route =
@@ -17,7 +17,7 @@ export type Route =
   /** Where the funds are now, then the address that can take them. */
   | { name: 'add-funds' }
   /**
-   * `token`: an asset, by its `assetKey`. `from`: the owner that pays, the private balance or a public
+   * `token`: an asset, by its `assetKey`. `from`: the owner that pays, the Railgun account or a public
    * address. `again`: a whole payment, to check and send again.
    */
   | { name: 'send'; token?: string; to?: string; from?: string; again?: SendDraft }
@@ -56,8 +56,8 @@ export type Target =
   | { nft: string }
   /** The sheet of an activity: its details. */
   | { activity: string }
-  /** The sheet of a public address, on the view of the public addresses. */
-  | { address: string }
+  /** The sheet of an account, on the view of the accounts: `PRIVATE` for the Railgun account, or a public address. */
+  | { account: string }
   /** Home's tokens, on this network only. */
   | { network: string }
   /** A site, in a new tab. */

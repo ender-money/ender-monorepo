@@ -7,6 +7,7 @@ import type { IconName } from '@ender/design';
 import type { NetworkInfo } from '@ender/sdk';
 
 import type { Target } from './nav';
+import { PRIVATE } from './wallet';
 import type { Activity, Holding, TokenInfo } from './wallet';
 import type { PublicAddress } from './wallet/addresses';
 import { groupOf } from './registry';
@@ -21,8 +22,8 @@ const SITES: SiteLink[] = [
   { name: 'ENS', host: 'app.ens.domains', color: '#4b93f7' },
 ];
 
-/** The picture of a result: an icon, a token's mark, the sigil of an address, a network's colour, or a site's mark. */
-export type Lead = { icon: IconName } | { token: TokenInfo } | { sigil: string } | { chainId: number; name: string } | { site: SiteLink };
+/** The picture of a result: an icon, a token's mark, the sigil of an address, the Railgun account, a network's colour, or a site's mark. */
+export type Lead = { icon: IconName } | { token: TokenInfo } | { sigil: string } | { railgun: true } | { chainId: number; name: string } | { site: SiteLink };
 
 export type Hit = {
   title: string;
@@ -35,7 +36,7 @@ export type Hit = {
   mono?: boolean;
   /** `sub` is an amount of this token, as exact decimal text: the screen rounds it, the eye hides it, and the unit stays. */
   unit?: string;
-  kind: 'Action' | 'Token' | 'Public address' | 'Setting' | 'Network' | 'Site';
+  kind: 'Action' | 'Token' | 'Account' | 'Setting' | 'Network' | 'Site';
   /** More words that find it. */
   keys?: string;
   lead: Lead;
@@ -73,14 +74,16 @@ const sendTo = (to: string, sub?: string): Hit => ({ title: `Send to ${short(to)
 export type SearchData = {
   tokens: TokenInfo[];
   holdings: Holding[];
-  /** The public addresses that their view lists. */
+  /** The public addresses that the view of the accounts lists. */
   addresses: PublicAddress[];
+  /** The Railgun account: its name, and its address when there is one. */
+  railgun: { label: string; address: string };
   networks: NetworkInfo[];
   activity: Activity[];
 };
 
 /** Everything that the search can find. Results of the same rank keep this order. */
-export const searchIndex = ({ tokens, holdings, addresses, networks, activity }: SearchData): Hit[] => {
+export const searchIndex = ({ tokens, holdings, addresses, railgun, networks, activity }: SearchData): Hit[] => {
   const used = networksUsed(holdings, activity);
   return [
     SEND,
@@ -107,7 +110,8 @@ export const searchIndex = ({ tokens, holdings, addresses, networks, activity }:
           lead: { token: t }, open: { token: key },
         };
       }),
-    ...addresses.map((a): Hit => ({ title: a.label, sub: short(a.address), mono: true, kind: 'Public address', keys: a.site ? `${a.address} ${new URL(a.site.origin).host}` : a.address, lead: { sigil: a.address }, open: { address: a.address } })),
+    { title: railgun.label, sub: railgun.address ? short(railgun.address) : 'Private', mono: !!railgun.address, kind: 'Account', keys: `railgun private balance ${railgun.address}`, lead: { railgun: true }, open: { account: PRIVATE } },
+    ...addresses.map((a): Hit => ({ title: a.label, sub: short(a.address), mono: true, kind: 'Account', keys: `public address ${a.address} ${a.site ? new URL(a.site.origin).host : ''}`, lead: { sigil: a.address }, open: { account: a.address } })),
     NETWORKS,
     TOKENS,
     ...(__WEB__ ? [] : [CONNECTED]),

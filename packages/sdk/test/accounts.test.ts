@@ -56,14 +56,20 @@ test('accounts: changes stay after a close, and an archived address keeps its in
   await accounts.rename(0, ' First ');
   await accounts.setAutoShield(1, true);
   await accounts.setArchived(0, true);
+  // The Railgun account has a name too, in the same database.
+  expect(accounts.getState().privateLabel).toBeNull();
+  await accounts.renamePrivate(' Savings ');
+  await expect(accounts.renamePrivate('  ')).rejects.toThrow('Enter a label.');
+  expect(accounts.getState().privateLabel).toBe('Savings');
   accounts.close();
-  expect(accounts.getState()).toEqual({ phase: 'locked', accounts: [], next: null, error: null });
+  expect(accounts.getState()).toEqual({ phase: 'locked', accounts: [], privateLabel: null, next: null, error: null });
 
   await accounts.open(await openWalletDb(openSql, words), words);
   const [two, one] = accounts.getState().accounts;
   expect(one).toMatchObject({ index: 0, label: 'First', archived: true });
   expect(two).toMatchObject({ index: 1, label: 'Two', autoShield: true, archived: false });
   expect(accounts.getState().next?.index).toBe(2);
+  expect(accounts.getState().privateLabel).toBe('Savings');
   await accounts.setArchived(0, false);
   expect(accounts.getState().accounts[1]!.archived).toBe(false);
 });

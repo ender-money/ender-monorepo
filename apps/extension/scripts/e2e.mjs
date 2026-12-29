@@ -286,7 +286,7 @@ try {
   await shoot('home');
 
   // Every view opens, and shows its empty state: the other parts of the wallet come later.
-  await view('Public addresses', 'public');
+  await view('Accounts', 'accounts');
   await shoot('public');
   await view('Settings', 'settings');
   check(!(await page.$$eval('button', (els) => els.some((b) => /A site asks|Reset the balances/.test(b.textContent)))), "the settings have the mock's developer part");
@@ -544,10 +544,10 @@ try {
   log('imported');
 
   // The public address of the phrase: index 0, which the core writes into the address book.
-  await view('Public addresses', 'public');
+  await view('Accounts', 'accounts');
   const SHORT = `${ANVIL_ADDRESS.slice(0, 6)}…${ANVIL_ADDRESS.slice(-4)}`;
-  await page.waitForFunction((s) => document.querySelector('[data-screen="public"]').textContent.includes(s), { timeout: 30_000 }, SHORT).catch(() => {});
-  check((await text('[data-screen="public"]'))?.includes(`Account 1${SHORT}`), `the public addresses do not show Account 1 at ${SHORT}: ${await text('[data-screen="public"]')}`);
+  await page.waitForFunction((s) => document.querySelector('[data-screen="accounts"]').textContent.includes(s), { timeout: 30_000 }, SHORT).catch(() => {});
+  check((await text('[data-screen="accounts"]'))?.includes(`Account 1${SHORT}`), `the public addresses do not show Account 1 at ${SHORT}: ${await text('[data-screen="accounts"]')}`);
 
   // Step 8a, the network's form. Every state that a page gets from here to the end, and every
   // refusal on the screen, must be free of the made-up key: a page of the extension records them.
@@ -656,7 +656,7 @@ try {
   check(priced, 'a built-in token on home has no dollar value');
 
   // The public addresses: the account's sheet has the exact amount on the local network.
-  await view('Public addresses', 'public');
+  await view('Accounts', 'accounts');
   await shoot('read-public');
   await click('Account 1', '.row');
   await page.waitForSelector(`${sheet} [data-sheet="address"]`, { visible: true });
@@ -680,14 +680,14 @@ try {
   await page.waitForSelector(`${sheet} [data-sheet="new"]`, { visible: true });
   await page.keyboard.type('Savings');
   await page.locator(`${sheet} button[role="switch"]`).click();
-  await click('Make the address', 'button', sheet);
+  await click('Make the account', 'button', sheet);
   await page.waitForSelector(`${sheet} .toast[role="alert"]`, { timeout: 10_000 });
   check((await book()).length === 1, 'an address was made with "Make incoming private" on');
   await page.locator(`${sheet} button[role="switch"]`).click();
-  await click('Make the address', 'button', sheet);
+  await click('Make the account', 'button', sheet);
   await sheetGone();
-  await page.waitForFunction(() => document.querySelector('[data-screen="public"]').textContent.includes('Savings'), { timeout: 10_000 }).catch(() => {});
-  check((await text('[data-screen="public"]'))?.includes('Savings'), 'the new address is not in the list');
+  await page.waitForFunction(() => document.querySelector('[data-screen="accounts"]').textContent.includes('Savings'), { timeout: 10_000 }).catch(() => {});
+  check((await text('[data-screen="accounts"]'))?.includes('Savings'), 'the new address is not in the list');
   // Rename it, then archive it. The new address is anvil's second test account, which can have real
   // test funds on Sepolia: the screen keeps "Archive" off for an address with funds, so the check
   // archives it through the link, as the button does, and the list keeps it with the archive's mark.
@@ -704,9 +704,9 @@ try {
   check(!!saved, 'the rename is not in the address book');
   check(!(await fromCore([['accounts', 'setArchived', [saved?.index, true]]])).answers[1]?.error, 'the archive failed');
   await page
-    .waitForFunction(() => ![...document.querySelectorAll('[data-screen="public"] .row')].some((r) => r.textContent.includes('Rainy day') && !r.querySelector('[data-state="archived"]')), { timeout: 10_000 })
+    .waitForFunction(() => ![...document.querySelectorAll('[data-screen="accounts"] .row')].some((r) => r.textContent.includes('Rainy day') && !r.querySelector('[data-state="archived"]')), { timeout: 10_000 })
     .catch(() => {});
-  const rainy = await page.$$eval('[data-screen="public"] .row', (rows) => rows.filter((r) => r.textContent.includes('Rainy day')).map((r) => !!r.querySelector('[data-state="archived"]')));
+  const rainy = await page.$$eval('[data-screen="accounts"] .row', (rows) => rows.filter((r) => r.textContent.includes('Rainy day')).map((r) => !!r.querySelector('[data-state="archived"]')));
   check(rainy.length === 0 || rainy.every(Boolean), 'the archived address is in the list without the mark');
 
   // Receive: a public address, and the private address once the engine has the wallet.
@@ -717,7 +717,7 @@ try {
   await page.waitForSelector('code[data-address="private"]', { timeout: 180_000 }).catch(() => {});
   const zk = await text('code[data-address="private"]');
   check(/^0zk1[0-9a-z]{100,}$/.test(zk ?? ''), `Receive does not show a private address: ${zk}`);
-  await click('Private balance', 'button');
+  await click('Railgun', 'button');
   await page.waitForSelector(`${sheet} [data-sheet="receive-into"]`, { visible: true });
   await click('Account 1', 'button', sheet);
   await sheetGone();
@@ -1020,8 +1020,8 @@ try {
   await page.waitForFunction(() => [...document.querySelectorAll('[data-list="activity"] .row')].filter((r) => !/Private|Made private/.test(r.textContent)).length === 3, { timeout: 10_000 }).catch(() => check(false, 'the activity does not show the three payments after the lock'));
   await click('Tokens', 'label');
   check(after.some((a) => a.label === 'Rainy day' && a.archived) && after.length === 2, `the address book after the lock: ${JSON.stringify(after.map((a) => [a.label, a.archived]))}`);
-  await view('Public addresses', 'public');
-  await page.locator('button[aria-label="Archived addresses"]').click();
+  await view('Accounts', 'accounts');
+  await page.locator('button[aria-label="Archived accounts"]').click();
   await page.waitForSelector(`${sheet} [data-sheet="archive"]`, { visible: true });
   check((await text(`${sheet} [data-sheet="archive"]`))?.includes('Rainy day'), 'the archive does not have the renamed address after the lock');
   await page.keyboard.press('Escape');
@@ -1036,7 +1036,7 @@ try {
   // do not offer its tokens, and the sheet of its token offers a payment only.
   for (const [open, name] of [
     [async () => (await view('Home', 'home'), await click('Swap', 'button', '.acts')), 'swap'],
-    [async () => (await view('Public addresses', 'public'), await click('Make private', 'button', '.sum')), 'move'],
+    [async () => (await view('Accounts', 'accounts'), await page.locator('.search-btn').click(), await click('Make private', 'button', '.search-grid')), 'move'],
   ]) {
     await open();
     await screen(name);
@@ -1444,7 +1444,7 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
   const shownTx = await questionIn('transaction');
   check((await sheetOrigin(page, sheet)) === 'site-a.test', `the transaction shows the origin "${await sheetOrigin(page, sheet)}"`);
   check((await part('from')) === short4(A), `the transaction's payer is ${await part('from')}, not the site's address`);
-  check(shownTx.includes('Your accounts and your private balance do not pay'), 'the transaction does not say that no account and no private balance pays');
+  check(shownTx.includes('Your other accounts do not pay'), 'the transaction does not say that no account and no private balance pays');
   check((await part('to')) === short4(R), `the transaction's receiver is ${await part('to')}`);
   check((await part('value'))?.startsWith('0.01 ETH'), `the transaction's value is ${await part('value')}`);
   check(shownTx.includes('NetworkAnvil'), 'the transaction does not name its network');

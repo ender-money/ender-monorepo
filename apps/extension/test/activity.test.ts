@@ -24,7 +24,7 @@ const THEM = '0zk1qyk9nn28x0u3rwn5pknglda68wrn7gw6anjw8gg94mcj6eq5u48tlrv7j6fe3z
 
 const networks: NetworksState = { phase: 'ready', networks: [...BUILT_IN_NETWORKS], active: BUILT_IN_NETWORKS.find((n) => n.key === 'sepolia')!, showTestnets: true, error: null };
 const tokens: TokensState = { phase: 'ready', tokens: BUILT_IN_TOKENS[SEPOLIA]!.map((t) => ({ ...t, chainId: SEPOLIA, builtIn: true })), error: null };
-const book: AccountsState = { phase: 'ready', accounts: [{ index: 0, address: ME, label: 'Account 1', autoShield: false, createdAt: 1, archived: false }], next: null, error: null };
+const book: AccountsState = { phase: 'ready', accounts: [{ index: 0, address: ME, label: 'Account 1', autoShield: false, createdAt: 1, archived: false }], privateLabel: null, next: null, error: null };
 
 const move = (token: string, raw: string, patch: Partial<PrivateMove> = {}): PrivateMove => ({ token, symbol: '?', builtIn: true, raw, amount: '?', address: null, memo: null, ...patch });
 const item = (txid: string, patch: Partial<PrivateActivity> = {}): PrivateActivity => ({
