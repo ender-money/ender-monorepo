@@ -182,7 +182,7 @@ export const Swap = ({ from: wantToken, again }: { from?: string; again?: SwapDr
           ) : undefined
         }
       >
-        {source && <div className="swap-source"><SourcePick source={source} onClick={() => setSheet('source')} /></div>}
+        {source && <Card list className="swap-source"><SourcePick source={source} onClick={() => setSheet('source')} /></Card>}
         <Card list className="swap-leg">
           <SectionHeader title="You pay" />
           {asset && <AssetPick asset={asset} onClick={() => setSheet('asset')} />}

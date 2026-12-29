@@ -51,6 +51,7 @@ Steps:
 
 ### Wallet design follow-ups
 
+- Redesign the Swap page, so that it needs less thought. Its account has a card of its own for now.
 - Give Endy reactions to proof progress, syncing, success, failure and unlocking. He closes his eye while the balances are hidden; a tap on him never shows them. Respect reduced motion.
 - Allow full theme customization. For now each palette has its own nearly black page, and "Original mint" has `#08090A`.
 

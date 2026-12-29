@@ -7,6 +7,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
 
+import { unevenMargins } from './margins.mjs';
+
 const app = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = join(app, 'dist-mock');
 const shots = join(app, '.cache', 'shots');
@@ -93,6 +95,7 @@ try {
       await settle(target);
       await target.screenshot({ path: join(shots, `${name}-${theme}.png`) });
     }
+    for (const fault of await target.evaluate(unevenMargins)) errors.push(`"${name}": ${fault}`);
   };
   const text = (selector) => page.$eval(selector, (el) => el.textContent.trim());
   const dollars = async (selector) => Number((await text(selector)).replace(/[$,]/g, ''));

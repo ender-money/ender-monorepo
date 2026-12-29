@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
 
+import { unevenMargins } from './margins.mjs';
 import { serveWeb } from './serve-web.mjs';
 
 const app = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -78,6 +79,7 @@ try {
       await page.waitForFunction(() => !document.getAnimations().some((a) =>
         Number.isFinite(a.effect?.getComputedTiming().endTime) && a.playState === 'running'), { timeout: 10_000 });
       await page.screenshot({ path: join(shots, `${name}-${theme}.png`) });
+      for (const fault of await page.evaluate(unevenMargins)) errors.push(`${theme}: "${name}": ${fault}`);
     };
     const reaction = (name) => page.waitForSelector(`.endy-play [data-trick="${name}"]`, { timeout: 2000 });
     const settled = () => page.waitForSelector('.endy-play [data-trick]', { hidden: true, timeout: 3000 });
@@ -440,6 +442,7 @@ try {
       await screen(route);
       if (route === 'swap') {
         check(await page.$eval('.layer:not([hidden])', (el) => getComputedStyle(el).animationName === 'none'), 'Reduced motion still animates the swap screen');
+        for (const fault of await page.evaluate(unevenMargins)) errors.push(`${theme}: Swap: ${fault}`);
         const input = page.locator('[data-screen="swap"] input[inputmode="decimal"]');
         if (!await page.$('[data-screen="swap"] .amt-unit')) await page.locator('[data-screen="swap"] [data-tool="flip"]').click();
         await page.waitForSelector('[data-screen="swap"] .amt-unit');
