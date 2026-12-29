@@ -8,7 +8,7 @@ import { etaText } from '@ender/sdk';
 import { keepPublic, useKeepPublic } from '../keep-public';
 import { useNav } from '../nav';
 import { WebEndy } from './WebEndy';
-import { Amount, Button, Disc, FADE, Help, Icon, Menu, Notice, Num, Ring, Row, Segmented, Stages, TokenMark, Trace, Usd, Veiled, lessMotion, useCount, useFail, useLandscape, useWide, wide } from '../ui';
+import { Amount, Button, Card, Disc, FADE, Help, Icon, LinkButton, Menu, Notice, Num, Ring, Row, SectionHeader, Segmented, Stages, TokenMark, Trace, Usd, Veiled, lessMotion, useCount, useFail, useLandscape, useWide, wide } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
 import { PRIVATE, useWallet } from '../wallet';
 import type { Activity, Holding, TokenInfo, TransferState } from '../wallet';
@@ -53,25 +53,22 @@ const Running = ({ state, labelOf, tokens, onOpen }: { state: Live; labelOf: (ad
   const head = failed ? (state.unclear ? 'No clear answer' : 'It did not go through') : next ? 'Next step' : 'In progress';
   return (
     <section aria-label={head}>
-      <div className="sec">
-        <h2>{head}</h2>
-      </div>
-      <div className={failed ? 'prog bad' : 'prog'} data-progress={state.phase}>
-        <button type="button" className="prog-top" onClick={onOpen}>
-          <Disc icon={parts.icon} />
-          <span className="row-main">
-            <span className="row-title">{parts.name}</span>
-            <span className="row-meta">
+      <SectionHeader title={head} />
+      <Card className={failed ? 'prog bad' : 'prog'} data-progress={state.phase}>
+        <Row
+          leading={<Disc icon={parts.icon} />}
+          title={parts.name}
+          meta={
+            <>
               <Veiled unit={parts.token.symbol}>
                 <Num value={state.approve ?? state.draft.amount} mark={false} />
               </Veiled>{' '}
               {parts.where}
-            </span>
-          </span>
-          <span className="chev">
-            <Icon name="chevronRight" size={16} />
-          </span>
-        </button>
+            </>
+          }
+          opens
+          onClick={onOpen}
+        />
         {failed ? (
           <p className="prog-note">
             {state.unclear ? 'It can still arrive: the activity shows the result.' : `${state.activity ? 'It failed on the chain.' : 'Nothing left your wallet.'} Open it to try again.`}
@@ -84,7 +81,7 @@ const Running = ({ state, labelOf, tokens, onOpen }: { state: Live; labelOf: (ad
         ) : (
           <Stages {...stagesOf(state, parts.proof)} />
         )}
-      </div>
+      </Card>
     </section>
   );
 };
@@ -346,9 +343,7 @@ export const Home = ({
         })}
         {waiting.length > 0 && (
           <section aria-label="Not spendable yet" data-pending>
-            <div className="sec">
-              <h2>Not spendable yet</h2>
-            </div>
+            <SectionHeader title="Not spendable yet" />
             {waiting.map((p) => {
               const token = tokenAt(tokens, p.network, p.token);
               return (
@@ -369,11 +364,7 @@ export const Home = ({
         )}
         {refused.length > 0 && (
           <section aria-label="Blocked" data-blocked>
-            <div className="sec">
-              <h2>
-                Blocked <BlockedHelp />
-              </h2>
-            </div>
+            <SectionHeader title={<>Blocked <BlockedHelp /></>} />
             {refused.map((b) => {
               const token = tokenAt(tokens, b.network, b.token);
               return (
@@ -421,9 +412,7 @@ export const Home = ({
           {running}
           {[...days].map(([name, rows]) => (
             <section key={name} aria-label={name}>
-              <div className="sec">
-                <h2>{name}</h2>
-              </div>
+              <SectionHeader title={name} />
               {rows.map((a) => (
                 <ActivityRow key={a.id} activity={a} grouped own={claimed(a) ? undefined : ownOf(a.counterparty)} onClick={() => nav.open({ activity: a.id })} />
               ))}
@@ -493,14 +482,14 @@ export const Home = ({
           ].map((text) => text && (
             <Notice key={text} tone="negative">
               {text}{' '}
-              <button type="button" className="link" onClick={() => void wallet.portfolio.refresh().catch(fail)}>
+              <LinkButton onClick={() => void wallet.portfolio.refresh().catch(fail)}>
                 Try again
-              </button>
+              </LinkButton>
             </Notice>
           ))}
         </div>
       )}
-      <div className="list-card">
+      <Card list className="list-card">
         <div ref={list} data-list={tab}>
           {lists[tab]}
         </div>
@@ -509,7 +498,7 @@ export const Home = ({
           {tab === 'tokens' && <Row leading={<Disc icon="plus" />} title="Add a token" meta="By its contract" onClick={() => nav.go({ name: 'add-token', ...(network && { network }) })} />}
           {tab === 'nfts' && <Row leading={<Disc icon="plus" />} title="Add an NFT" meta="By its contract and token ID" onClick={() => nav.go({ name: 'add-nft', ...(network && { network }) })} />}
         </div>
-      </div>
+      </Card>
       <div className="tail" />
     </div>
   );

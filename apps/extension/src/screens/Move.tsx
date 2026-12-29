@@ -10,11 +10,11 @@ import { chainShowsMove, short } from '@ender/design';
 import { useNav } from '../nav';
 import { assetOf, onPrivateNetworks, sameAsset, sourceFor, wantOf } from '../send';
 import type { Asset, Source, Want } from '../send';
-import { Button, Caution, Help, Notice, Num, OnChain, Segmented, Sheet, Sigil, Signed, Stages, useFail } from '../ui';
+import { Button, Card, Caution, Help, KeyValue, LinkButton, Notice, Num, OnChain, SectionHeader, Segmented, Sheet, Sigil, Signed, Stages, useFail } from '../ui';
 import { NotYet, PRIVATE, useWallet } from '../wallet';
 import type { MoveDraft, Review, Side } from '../wallet';
 import { assetKey, tokenAt } from '../wallet/holdings';
-import { AddressList, AmountInput, AssetList, AssetPick, Pick, ReviewAmount, ReviewLine, SourceList, SourcePick, SourcePicture, arrivesOf, feeText, useAmount, useSources } from './form';
+import { AddressList, AmountInput, AssetList, AssetPick, Pick, ReviewAmount, SourceList, SourcePick, SourcePicture, arrivesOf, feeText, useAmount, useSources } from './form';
 import { APPROVE_SHOWS, Screen } from './parts';
 
 const DIRECTIONS = [
@@ -168,42 +168,46 @@ export const Move = ({ to: firstTo, token: wantToken, address: wantAddress, only
         <div className="form-top">
           <Segmented label="Direction" options={DIRECTIONS} value={to} onChange={turn} />
         </div>
-        <h2 className="send-label">From</h2>
+        <SectionHeader title="From" />
         {source && (
-          <div className="send-card">
+          <Card list>
             <SourcePick source={source} onClick={to === 'private' && publics.length > 1 ? () => setSheet('source') : undefined} />
             {asset && <AssetPick asset={asset} onClick={() => setSheet('asset')} />}
-          </div>
+          </Card>
         )}
         {gone && (
           <div data-gone role="status">
             <Notice tone="warning">
               {tokens.find((t) => assetKey(t) === chosen?.asset && t.network === chosen.network)?.symbol ?? 'This token'} on {networkName(chosen?.network ?? '')} is not {to === 'private' ? 'at this address' : 'in the private balance'} any more.{' '}
               {(to === 'private' ? publics : [secret]).some((s) => s?.assets.length) && (
-                <button type="button" className="link" onClick={chooseOther}>
+                <LinkButton onClick={chooseOther}>
                   Choose another token
-                </button>
+                </LinkButton>
               )}
             </Notice>
           </div>
         )}
         {!asset && !gone && <p className="send-hint">{to === 'public' ? 'The private balance has nothing.' : publics.some((s) => s.assets.length > 0) ? 'This address has nothing. Choose another one.' : 'No public address has funds.'}</p>}
-        <h2 className="send-label">
-          To
-          {/* What the two balances are: an explanation, behind the "?". */}
-          <Help name="Private and public">
-            {to === 'private'
-              ? 'Private funds are yours only: the chain does not show what you hold or what you do with them.'
-              : 'Public funds sit at your public address, where every site and every person can see them.'}
-          </Help>
-        </h2>
-        <div className="send-card">
+        <SectionHeader
+          title={
+            <>
+              To
+              {/* What the two balances are: an explanation, behind the "?". */}
+              <Help name="Private and public">
+                {to === 'private'
+                  ? 'Private funds are yours only: the chain does not show what you hold or what you do with them.'
+                  : 'Public funds sit at your public address, where every site and every person can see them.'}
+              </Help>
+            </>
+          }
+        />
+        <Card list>
           {to === 'private' ? (
             <Pick name="receiver" picture={<SourcePicture owner={PRIVATE} />} title="Private balance" />
           ) : (
             other && <Pick name="receiver" picture={<Sigil seed={other.address} size={36} />} title={other.label} meta={<span className="mono">{short(other.address)}</span>} onClick={addresses.some((a) => a.address !== other.address) ? () => setSheet('receiver') : undefined} />
           )}
-        </div>
+        </Card>
         {asset && source && <AmountInput value={value} asset={asset} holder={to === 'private' ? source.label : 'The private balance'} inputRef={amountInput} />}
         {problem && (
           <div data-problem role="alert">
@@ -252,32 +256,32 @@ export const Move = ({ to: firstTo, token: wantToken, address: wantAddress, only
             <div className="part">
               {/* The public side only: the title names the private one. The account that pays is named from the address that the core checked, not from the form's choice. */}
               {to === 'private' ? (
-                <ReviewLine label="From">
+                <KeyValue label="From">
                   {review.from ? (addressOf(review.from)?.label ?? short(review.from)) : other.label} · {networkName(asset.token.network)}
-                </ReviewLine>
+                </KeyValue>
               ) : (
-                <ReviewLine label="To">
+                <KeyValue label="To">
                   {other.label} · {networkName(asset.token.network)}
-                </ReviewLine>
+                </KeyValue>
               )}
               {/* The amount is the allowance, just above: the line names who may move it. */}
               {review.kind === 'approve' && (
-                <ReviewLine label="Spender">
+                <KeyValue label="Spender">
                   RAILGUN · <span className="mono">{short(review.to)}</span>
-                </ReviewLine>
+                </KeyValue>
               )}
               {/* RAILGUN's fee rounds up, and what arrives rounds down. The exact values on hover. */}
               {review.railgunFee !== null && (
                 <>
-                  <ReviewLine label="RAILGUN fee">
+                  <KeyValue label="RAILGUN fee">
                     <Num value={review.railgunFee} round="up" /> {symbol}
-                  </ReviewLine>
-                  <ReviewLine label={to === 'private' ? 'Arrives private' : 'Arrives'}>
+                  </KeyValue>
+                  <KeyValue label={to === 'private' ? 'Arrives private' : 'Arrives'}>
                     <Num value={arrives ?? '0'} round="down" /> {symbol}
-                  </ReviewLine>
+                  </KeyValue>
                 </>
               )}
-              <ReviewLine label="Network fee">{feeText(review.fee, native)}</ReviewLine>
+              <KeyValue label="Network fee">{feeText(review.fee, native)}</KeyValue>
             </div>
             <div className="part">
               <OnChain facts={review.kind === 'approve' ? APPROVE_SHOWS : chainShowsMove(to, feePayer)} />

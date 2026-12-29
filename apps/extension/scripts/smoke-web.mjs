@@ -253,7 +253,7 @@ try {
     const openAddress = async () => {
       await click('Public addresses', '.side-nav button');
       await screen('public');
-      await page.locator('[data-screen="public"] > .row-btn').click();
+      await page.locator('[data-screen="public"] > .card-list .row-btn').click();
       await page.waitForSelector('dialog[open] [data-sheet="address"]', { visible: true });
       check(await page.$eval('.address-cover', (el) => el.clientHeight <= 84), 'Address cover takes too much space');
       const colour = await sky('[data-sheet="address"]');
@@ -492,7 +492,7 @@ try {
     check(await visible('.layer:not([hidden]):not(.base)') && await page.$eval('.side-nav [aria-current="page"]', (el) => el.textContent.includes('Networks')), `${theme}: Networks is not selected`);
     check(await page.$eval('.layer:not([hidden])', (el) => getComputedStyle(el).animationName === 'none'), `${theme}: reduced motion still slides the page`);
     check(await page.evaluate(() => window.catalogRequests === 0), `${theme}: network catalog requested before browsing`);
-    await page.$$eval('.net-group img', (icons) => Promise.all(icons.map((icon) => icon.decode())));
+    await page.$$eval('.net-configured img', (icons) => Promise.all(icons.map((icon) => icon.decode())));
     check(!await page.$('.net-page > p[role="status"]'), 'Untouched testnets should be quiet');
     await shoot('networks');
     // A new testnet will be hidden, but it has never been a mainnet.
@@ -584,7 +584,7 @@ try {
     await click('Remove', '[data-sheet="confirm-change"] button');
     await page.waitForSelector('.net-restore button');
     await page.waitForSelector('dialog[open]', { hidden: true });
-    await click('Browse Chainlist', '.net-action');
+    await click('Browse Chainlist', '.net-more .row-btn');
     await page.waitForSelector('.net-results[data-status="failed"] .row');
     check(await page.$eval('.net-results', (el) => el.textContent.includes('Base') && !el.textContent.includes('Sepolia')), `${theme}: missing built-in results or disabled testnets visible`);
     await shoot('networks-offline');
@@ -612,11 +612,11 @@ try {
     await screen('networks');
     check(await page.$eval('.net-configured', (el) => el.textContent.includes('private.example.com')), `${theme}: custom RPC not used`);
     check(!JSON.stringify(await page.evaluate(() => ({ ...localStorage }))).includes('mock-test-key'), `${theme}: key in local storage`);
-    await click('BNB Smart Chain', '.net-group .row-btn');
+    await click('BNB Smart Chain', '.net-configured .row-btn');
     await click('Remove the network', 'dialog button');
     await click('Remove', '[data-sheet="confirm-change"] button');
     await page.waitForFunction(() => document.querySelectorAll('.net-configured .row-btn').length === 3);
-    await click('Browse Chainlist', '.net-action');
+    await click('Browse Chainlist', '.net-more .row-btn');
     await page.waitForSelector('.net-results[data-status="ready"] .row');
     check(await page.$$eval('.net-results .row', (rows) => rows.length === 2), `${theme}: duplicate or hidden testnet in directory`);
     await page.type('.net-search input', '8453');
@@ -632,7 +632,7 @@ try {
     await page.select('.net-provider select', 'https://base.example.com/');
     await click('Add the network');
     await screen('networks');
-    await click('Base', '.net-group .row-btn');
+    await click('Base', '.net-configured .row-btn');
     await click('Edit network', 'dialog button');
     await screen('add-network');
     await click('More settings', '[data-screen="add-network"] summary');
@@ -642,7 +642,7 @@ try {
     await screen('networks');
     check(!await page.$eval('.net-configured', (el) => el.textContent.includes('Base')), `${theme}: hidden testnet still shown`);
     await click('Show testnets', '.net-page .link');
-    await click('Base', '.net-group .row-btn');
+    await click('Base', '.net-configured .row-btn');
     await click('Remove the network', 'dialog button');
     await click('Remove', '[data-sheet="confirm-change"] button');
     await page.waitForSelector('dialog[open]', { hidden: true });

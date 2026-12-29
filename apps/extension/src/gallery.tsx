@@ -6,7 +6,7 @@ import { icons, text, themes } from '@ender/design';
 import type { IconName, ThemeName } from '@ender/design';
 
 import { listingOf } from './registry';
-import { Amount, Button, Caution, Card, Checkbox, Disc, Disclosure, Eye, Fact, Field, Help, HiddenProvider, Icon, IconButton, KeyValue, Menu, Meter, Notice, Num, OnChain, Qr, Row, SectionHeader, Segmented, Sheet, Sigil, Signed, Stages, Switch, TokenMark, ToastProvider, Usd, Veiled, useFail } from './ui';
+import { Amount, Button, Card, Caution, Checkbox, Disc, Disclosure, Eye, Field, Help, HiddenProvider, Icon, IconButton, KeyValue, LinkButton, Menu, Meter, Notice, Num, OnChain, Qr, Row, SectionHeader, Segmented, Sheet, Sigil, Signed, Stages, Switch, ToastProvider, TokenMark, Usd, Veiled, useFail } from './ui';
 
 const kebab = (key: string): string => key.replace(/[A-Z0-9]+/g, (m) => `-${m.toLowerCase()}`);
 
@@ -165,7 +165,7 @@ const Components = ({ theme }: { theme: ThemeName }) => {
               1 ETH = <Num value="3412.504" /> USDC
             </KeyValue>
             <KeyValue label="Network fee">Sponsored</KeyValue>
-            <Fact label="A fact">A sentence below its label.</Fact>
+            <KeyValue stack label="A fact">A sentence below its label.</KeyValue>
             <KeyValue label="Numbers">
               <Num value="32487924" /> · <Num value="0.000024932" round="up" /> · <Signed value="20.000045921729" />
             </KeyValue>
@@ -203,6 +203,12 @@ const Components = ({ theme }: { theme: ThemeName }) => {
           <Row leading={<Disc icon="swap" />} title="ETH to USDC" meta="Private swap · Yesterday" trailing="0.3 ETH" />
           <Row title="Unlock with a passkey" meta="A setting with a switch" end={<Switch label="Unlock with a passkey" checked={checked} onChange={setChecked} />} />
           <Row leading={<Sigil seed="0x2b7d6a1c9e4f8035b2d7c6e1a9f4083b5d2c0a17" />} title="Payroll" meta="A row that is not a choice now" end={<span className="row-value dim">Nothing to send</span>} disabled onClick={() => {}} />
+          <SectionHeader title="On a card" action={<LinkButton onClick={() => {}}>A link</LinkButton>} />
+          <Card list>
+            <Row leading={<Disc icon="lock" />} title="Change the password" meta="It opens something" opens onClick={() => {}} />
+            <Row title="A switch" end={<Switch label="A switch" checked={checked} onChange={setChecked} />} />
+            <Row danger leading={<Disc icon="close" />} title="Delete the wallet" meta="It takes something away" opens onClick={() => {}} />
+          </Card>
         </div>
       </Section>
       <Section title="Meter and notices">
@@ -213,6 +219,7 @@ const Components = ({ theme }: { theme: ThemeName }) => {
           <Stages steps={['Proof', 'Network', 'Confirmed']} at={0} note="40%" />
           <Notice>Make sure that no person and no camera sees this window.</Notice>
           <Notice tone="negative">The two passwords are different.</Notice>
+          <Notice tone="success">The new password is set.</Notice>
           <Caution help="The full reason, one click away.">A caution in one line.</Caution>
           <Fails />
           <Disclosure title="A row that opens">

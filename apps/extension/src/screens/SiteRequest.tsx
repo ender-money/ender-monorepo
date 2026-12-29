@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { short } from '@ender/design';
 import { useStore } from '@ender/react';
 
-import { Button, Caution, Card, Checkbox, Disc, Disclosure, Fact, Help, KeyValue, Notice, Num, Usd } from '../ui';
+import { Button, Card, Caution, Checkbox, Disc, Disclosure, Help, KeyValue, Notice, Num, Usd } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
 import { dappName } from '../registry';
 import { useWallet } from '../wallet';
@@ -264,7 +264,7 @@ const TransactionPart = ({ request, symbol: currency }: { request: Transaction; 
               {short(request.address)}
             </span>
           </KeyValue>
-          <Fact label="Who pays">The address of this site pays the amount and the network fee. Your accounts and your private balance do not pay.</Fact>
+          <KeyValue stack label="Who pays">The address of this site pays the amount and the network fee. Your accounts and your private balance do not pay.</KeyValue>
           {request.kind === 'transaction' && (
             <>
               <KeyValue label="To">{request.to ? <span className="mono" data-part="to">{short(request.to)}</span> : <span data-part="to">A new contract</span>}</KeyValue>
@@ -284,7 +284,7 @@ const TransactionPart = ({ request, symbol: currency }: { request: Transaction; 
 
 /** What each call would do, from its data. */
 const CallLines = ({ lines }: { lines: string[] }) => (
-  <Fact label="What it would do">
+  <KeyValue stack label="What it would do">
     <span data-preview="done">
       {lines.map((line, i) => (
         <span key={i} className="preview-line">
@@ -292,7 +292,7 @@ const CallLines = ({ lines }: { lines: string[] }) => (
         </span>
       ))}
     </span>
-  </Fact>
+  </KeyValue>
 );
 
 /** One call of a batch: its receiver or contract, its amount, and its data. */
@@ -330,16 +330,16 @@ const DataPart = ({ data }: { data: string }) =>
 const PreviewPart = ({ preview }: { preview: TxPreview }) => {
   if (preview.status === 'pending') {
     return (
-      <Fact label="This address would">
+      <KeyValue stack label="This address would">
         <span data-preview="pending">Checking on the network…</span>
-      </Fact>
+      </KeyValue>
     );
   }
   return (
     <>
       <CallLines lines={preview.calls} />
       {preview.simulated && (
-        <Fact label="This address would">
+        <KeyValue stack label="This address would">
           {preview.changes.length ? (
             preview.changes.map((c, i) => (
               <span key={i} className={c.in ? 'preview-line accent' : 'preview-line'} data-change={c.in ? 'in' : 'out'}>
@@ -349,7 +349,7 @@ const PreviewPart = ({ preview }: { preview: TxPreview }) => {
           ) : (
             <span className="preview-line">Show no change of the balances that Ender checked</span>
           )}
-        </Fact>
+        </KeyValue>
       )}
     </>
   );

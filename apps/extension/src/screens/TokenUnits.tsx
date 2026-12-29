@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { BUILT_IN_TOKENS } from '@ender/sdk';
 import { short } from '@ender/design';
 import { useStore } from '@ender/react';
-import { Button, Disclosure, Field, Icon, Notice, Sheet } from '../ui';
+import { Button, Disclosure, Field, Notice, Row, Sheet } from '../ui';
 import { useWallet, type TokenInfo } from '../wallet';
 import { ConfirmChange, DecimalDefault, DecimalWarning } from './ConfirmChange';
 
@@ -31,19 +31,16 @@ export function TokenUnits({ choices }: { choices: TokenInfo[] }) {
     }
   };
   return (
-    <div className="part">
+    <div className="page-more">
       <Disclosure title="Edit token decimals">
         {choices.map((t) => (
-          <button type="button" className="arow unit-option" key={`${t.network}:${t.address}`} onClick={() => {
-            setEditing(t);
-            setValue(String(t.decimals));
-            setConfirming(false);
-            setError('');
-          }}>
-            <span className="row-main"><span className="row-title">{t.symbol} · {name(t)}</span><span className="row-meta">{short(t.address!)}</span></span>
-            <span>{t.decimals} decimals</span>
-            <Icon name="chevronRight" size={16} />
-          </button>
+          <Row key={`${t.network}:${t.address}`} className="unit-option" title={`${t.symbol} · ${name(t)}`} meta={<span className="mono">{short(t.address!)}</span>}
+            end={<span className="row-value">{t.decimals} decimals</span>} opens onClick={() => {
+              setEditing(t);
+              setValue(String(t.decimals));
+              setConfirming(false);
+              setError('');
+            }} />
         ))}
       </Disclosure>
       {editing && !confirming && (

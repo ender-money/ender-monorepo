@@ -4,7 +4,7 @@ import { short, type IconName } from '@ender/design';
 import { useStore } from '@ender/react';
 
 import { useNav } from '../nav';
-import { Disc, Icon, Qr, Row, Sheet } from '../ui';
+import { Card, Disc, Icon, LinkButton, Qr, Row, SectionHeader, Sheet } from '../ui';
 import { PRIVATE, hasPrivate, useWallet } from '../wallet';
 import { listedAddresses, publicAddresses } from '../wallet/addresses';
 import { Pick, SourcePicture, chosenMark } from './form';
@@ -80,8 +80,8 @@ export const Receive = ({ address: first }: { address?: string }) => {
           </CopyButton>
         }
       >
-        <h2 className="send-label">Into</h2>
-        <div className="send-card">
+        <SectionHeader title="Into" />
+        <Card list>
           <Pick
             name="address"
             picture={<SourcePicture owner={entry ? entry.address : PRIVATE} />}
@@ -89,7 +89,7 @@ export const Receive = ({ address: first }: { address?: string }) => {
             meta={entry ? <span className="mono">{short(entry.address)}</span> : undefined}
             onClick={() => setChoosing(true)}
           />
-        </div>
+        </Card>
         <div className="body" style={{ justifyItems: 'center', paddingTop: 18 }}>
           {address ? (
             <>
@@ -116,9 +116,9 @@ export const Receive = ({ address: first }: { address?: string }) => {
                   : `${mains.length > 1 ? `Send on ${OR.format(mains)}: the address is the same on each. ` : ''}Anyone can see the deposit until you make it private.`}
           </p>
           {!entry && publicFirst && (
-            <button type="button" className="link" onClick={() => choose(publicFirst)}>
+            <LinkButton onClick={() => choose(publicFirst)}>
               Receive from an exchange
-            </button>
+            </LinkButton>
           )}
         </div>
       </Screen>

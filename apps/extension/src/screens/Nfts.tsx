@@ -14,13 +14,13 @@ import { useStore } from '@ender/react';
 
 import { useNav } from '../nav';
 import { receiversOf, sameReceiver } from '../send';
-import { Button, Caution, Field, Icon, KeyValue, Notice, Num, OnChain, Row, Sheet, SheetTop, Sigil, Veiled, useFail, useHidden } from '../ui';
+import { Button, Card, Caution, Field, Icon, KeyValue, LinkButton, Notice, Num, OnChain, Row, SectionHeader, Sheet, SheetTop, Sigil, Veiled, useFail, useHidden } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
 import { NotYet, useWallet } from '../wallet';
 import type { Nft, NftSendDraft, Review } from '../wallet';
 import { publicAddresses } from '../wallet/addresses';
 import { PRIVATE_NFT, SITE_NFT, entryKey, nftImageSrc, nftKey, nftTitle } from '../wallet/nfts';
-import { KindMark, Pick, ReceiverField, ReviewLine, UNFINISHED, chosenMark, feeText, useSources } from './form';
+import { KindMark, Pick, ReceiverField, UNFINISHED, chosenMark, feeText, useSources } from './form';
 import { NFT_SHOWS, Screen } from './parts';
 
 const STANDARD: Record<Nft['standard'], string> = { erc721: 'ERC-721', erc1155: 'ERC-1155' };
@@ -98,14 +98,12 @@ const NftFacts = ({ nft, holders }: { nft: Nft; holders: Array<{ address: string
           </Veiled>
         </KeyValue>
       )}
-      <div className="fact">
-        <span>Token ID</span>
+      <KeyValue stack label="Token ID">
         <code className="address">{nft.tokenId}</code>
-      </div>
-      <div className="fact">
-        <span>Contract</span>
+      </KeyValue>
+      <KeyValue stack label="Contract">
         <code className="address">{nft.contract}</code>
-      </div>
+      </KeyValue>
       {!nft.metadata && <p className="caption">No name and picture yet. The wallet tries again later.</p>}
     </>
   );
@@ -190,9 +188,9 @@ export const NftSheet = ({ entry, onClose }: { entry: string | null; onClose: ()
             </Button>
           </div>
           <div className="part" data-part="hide">
-            <button type="button" className="link" onClick={() => setHiding('ask')}>
+            <LinkButton onClick={() => setHiding('ask')}>
               Hide it from the list
-            </button>
+            </LinkButton>
           </div>
         </>
       )}
@@ -263,9 +261,9 @@ export const AddNft = ({ network: first }: { network?: string }) => {
         }
       >
         <div data-added>
-          <div className="send-card" style={{ marginTop: 12 }}>
+          <Card list>
             <Pick name="nft" picture={<NftPicture nft={nft} size={36} />} title={nftTitle(nft)} meta={nft.collection ?? STANDARD[nft.standard]} />
-          </div>
+          </Card>
           <div className="sheet-pad">
             <div>
               <NftFacts nft={nft} holders={added.map((x) => ({ address: x.owner, label: holderOf(x.owner)?.label ?? short(x.owner) }))} />
@@ -288,10 +286,10 @@ export const AddNft = ({ network: first }: { network?: string }) => {
           </Button>
         }
       >
-        <h2 className="send-label">Network</h2>
-        <div className="send-card">
+        <SectionHeader title="Network" />
+        <Card list>
           {chosen && <Pick name="network" picture={<NetworkIcon network={chosen} size={30} />} title={chosen.shortName} onClick={() => setChoosing(true)} />}
-        </div>
+        </Card>
         <form id="add-nft" className="sheet-pad" style={{ paddingTop: 12 }} onSubmit={read}>
           <Field label="Contract address" name="contract" placeholder="0x…" autoComplete="off" spellCheck={false} className="mono" value={contract} onText={typed(setContract)} autoFocus />
           <Field
@@ -445,7 +443,7 @@ export const SendNft = ({ nft: wanted, again }: { nft?: string; again?: NftSendD
           ) : undefined
         }
       >
-        <div className="send-card" style={{ marginTop: 12 }}>
+        <Card list>
           <Pick
             name="nft"
             picture={<NftPicture nft={nft} size={36} />}
@@ -459,8 +457,8 @@ export const SendNft = ({ nft: wanted, again }: { nft?: string; again?: NftSendD
               )
             }
           />
-        </div>
-        <h2 className="send-label">To</h2>
+        </Card>
+        <SectionHeader title="To" />
         <ReceiverField
           to={to}
           onTo={setTo}
@@ -484,7 +482,7 @@ export const SendNft = ({ nft: wanted, again }: { nft?: string; again?: NftSendD
           <>
             {receivers.length > 0 && (
               <section aria-label="Recent">
-                <h2 className="send-label">Recent</h2>
+                <SectionHeader title="Recent" />
                 {receivers.map((r) => (
                   <Row
                     key={r}
@@ -502,7 +500,7 @@ export const SendNft = ({ nft: wanted, again }: { nft?: string; again?: NftSendD
             )}
             {others.length > 0 && (
               <section aria-label="Your addresses">
-                <h2 className="send-label">Your addresses</h2>
+                <SectionHeader title="Your addresses" />
                 {others.map((a) => (
                   <Row key={a.address} leading={<Sigil seed={a.address} />} title={a.label} meta={<span className="mono">{short(a.address)}</span>} onClick={() => setTo(a.address)} />
                 ))}
@@ -512,10 +510,10 @@ export const SendNft = ({ nft: wanted, again }: { nft?: string; again?: NftSendD
         )}
         {kind && (
           <div className="send-rest">
-            <h2 className="send-label">From</h2>
-            <div className="send-card">
+            <SectionHeader title="From" />
+            <Card list>
               <Pick name="source" picture={<Sigil seed={nft.owner} size={36} />} title={holder?.label ?? short(nft.owner)} meta={<span className="mono">{short(nft.owner)}</span>} />
-            </div>
+            </Card>
             {many && (
               <div className="sheet-pad" style={{ paddingTop: 12 }}>
                 <Field
@@ -560,11 +558,11 @@ export const SendNft = ({ nft: wanted, again }: { nft?: string; again?: NftSendD
               {/* The receiver whole: for a name, the address that it gave. */}
               <RecipientReview key={review.id} address={review.to} network={nft.network}
                 name={kind === 'name' ? receiver : undefined} owner={own?.label} />
-              <ReviewLine label="From">
+              <KeyValue label="From">
                 {holder?.label ?? short(nft.owner)} · {networkName(nft.network)}
-              </ReviewLine>
+              </KeyValue>
               {/* How many: the line under the NFT's name. The "From" line names the account that pays the fee. */}
-              <ReviewLine label="Network fee">{feeText(review.fee, native)}</ReviewLine>
+              <KeyValue label="Network fee">{feeText(review.fee, native)}</KeyValue>
             </div>
             <div className="part">
               <OnChain facts={NFT_SHOWS} />

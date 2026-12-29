@@ -10,7 +10,7 @@ import { useStore } from '@ender/react';
 import { TILES, find, recentOf, searchIndex } from '../search';
 import { useNav } from '../nav';
 import type { Hit, Lead } from '../search';
-import { Disc, Icon, IconButton, Num, Sigil, TokenMark, Veiled, wide } from '../ui';
+import { Disc, Icon, IconButton, Num, SectionHeader, Sigil, TokenMark, Veiled, wide } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
 import { useWallet } from '../wallet';
 import { listedAddresses } from '../wallet/addresses';
@@ -208,7 +208,7 @@ export const Search = ({
           <div style={nth(1)}>
             {recent.length > 0 && (
               <>
-                <h2 className="search-label">Recent</h2>
+                <SectionHeader title="Recent" />
                 <div className="search-recent">
                   {recent.map((h) => (
                     <button key={keyOf(h)} type="button" title={h.title} onClick={() => pick(h)}>

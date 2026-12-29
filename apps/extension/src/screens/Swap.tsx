@@ -10,11 +10,11 @@ import { chainShowsSwap, divide, fromUnits, short, toUnits } from '@ender/design
 import { useNav } from '../nav';
 import { assetOf, onPrivateNetworks, sameAsset, sameToken, sourceFor, wantOf } from '../send';
 import type { Asset, Source, Want } from '../send';
-import { Button, Caution, Help, Icon, Notice, Num, OnChain, Row, Sheet, Signed, Stages, TokenMark, useFail } from '../ui';
+import { Button, Card, Caution, Help, Icon, KeyValue, Notice, Num, OnChain, Row, SectionHeader, Sheet, Signed, Stages, TokenMark, useFail } from '../ui';
 import { NotYet, PRIVATE, useWallet } from '../wallet';
 import type { Review, Side, SwapDraft, SwapReview } from '../wallet';
 import { assetKey, tokenAt } from '../wallet/holdings';
-import { AmountInput, AssetList, AssetPick, Pick, ReviewAmount, ReviewLine, SourceList, SourcePick, chosenMark, feeText, useAmount, useSources } from './form';
+import { AmountInput, AssetList, AssetPick, Pick, ReviewAmount, SourceList, SourcePick, chosenMark, feeText, useAmount, useSources } from './form';
 import { APPROVE_SWAP_SHOWS, Screen } from './parts';
 
 const SHEETS = { source: 'Swap in', asset: 'You pay', get: 'You get', review: 'Check the swap' } as const;
@@ -183,12 +183,12 @@ export const Swap = ({ from: wantToken, again }: { from?: string; again?: SwapDr
         }
       >
         {source && <div className="swap-source"><SourcePick source={source} onClick={() => setSheet('source')} /></div>}
-        <div className="send-card swap-leg">
-          <h2 className="send-label">You pay</h2>
+        <Card list className="swap-leg">
+          <SectionHeader title="You pay" />
           {asset && <AssetPick asset={asset} onClick={() => setSheet('asset')} />}
           {asset && source && <AmountInput value={value} asset={asset} holder={secret ? 'The private balance' : source.label} inputRef={amountInput} />}
           {!asset && <p className="send-hint">{sources.some((s) => s.assets.length > 0) ? 'This source has nothing. Choose another one.' : 'The wallet has nothing to swap. Receive a token first.'}</p>}
-        </div>
+        </Card>
         {asset && source && get && (
           <>
             {reverse && (
@@ -199,8 +199,8 @@ export const Swap = ({ from: wantToken, again }: { from?: string; again?: SwapDr
                 <Icon name="swap" size={18} />
               </button>
             )}
-            <div className="send-card swap-leg">
-              <h2 className="send-label">You receive</h2>
+            <Card list className="swap-leg">
+              <SectionHeader title="You receive" />
               <Pick
                 name="get"
                 picture={<TokenMark token={get} size={36} />}
@@ -220,7 +220,7 @@ export const Swap = ({ from: wantToken, again }: { from?: string; again?: SwapDr
                   {estimate ? 'Refresh' : 'Get estimate'}
                 </button>}
               </div>
-            </div>
+            </Card>
             <p className="swap-info"><Icon name={secret ? 'shield' : 'globe'} size={17} />
               <span><strong>{secret ? 'Private swap' : 'Public swap'}</strong>Review updates the quote and shows the minimum received and fees.</span>
             </p>
@@ -288,34 +288,34 @@ export const Swap = ({ from: wantToken, again }: { from?: string; again?: SwapDr
               {review.swap && (
                 <>
                   {/* The quote: what the route gives now. "At least": the least that the swap takes. */}
-                  <ReviewLine label="You get">{of(review.swap.quote)}</ReviewLine>
-                  <ReviewLine label="At least">{of(review.swap.least)}</ReviewLine>
-                  <ReviewLine label="Through">{review.swap.service}</ReviewLine>
+                  <KeyValue label="You get">{of(review.swap.quote)}</KeyValue>
+                  <KeyValue label="At least">{of(review.swap.least)}</KeyValue>
+                  <KeyValue label="Through">{review.swap.service}</KeyValue>
                   {rate && (
-                    <ReviewLine label="Rate">
+                    <KeyValue label="Rate">
                       1 {symbol} = <Num value={rate} /> {got?.symbol ?? ''}
-                    </ReviewLine>
+                    </KeyValue>
                   )}
                 </>
               )}
               {/* The amount is the allowance, just above. */}
               {review.kind === 'approve' && (
-                <ReviewLine label="Spender">
+                <KeyValue label="Spender">
                   {review.spender} · <span className="mono">{short(review.to)}</span>
-                </ReviewLine>
+                </KeyValue>
               )}
               {/* RAILGUN takes its fee on the way out and on what comes back. A fee rounds up. */}
               {review.railgunFee !== null && (
-                <ReviewLine label="RAILGUN fee">
+                <KeyValue label="RAILGUN fee">
                   <Num value={review.railgunFee} round="up" /> {symbol}
                   {review.swap?.backFee ? ` + ${review.swap.backFee / 100}% of what comes back` : ''}
-                </ReviewLine>
+                </KeyValue>
               )}
-              {review.swap && review.swap.arrives !== review.swap.least && <ReviewLine label="Arrives private">At least {of(review.swap.arrives)}</ReviewLine>}
-              <ReviewLine label="In">
+              {review.swap && review.swap.arrives !== review.swap.least && <KeyValue label="Arrives private">At least {of(review.swap.arrives)}</KeyValue>}
+              <KeyValue label="In">
                 {source.label} · {networkName(asset.token.network)}
-              </ReviewLine>
-              <ReviewLine label="Network fee">{feeText(review.fee, native)}</ReviewLine>
+              </KeyValue>
+              <KeyValue label="Network fee">{feeText(review.fee, native)}</KeyValue>
             </div>
             <div className="part">
               <OnChain facts={review.kind === 'approve' ? APPROVE_SWAP_SHOWS : chainShowsSwap(side, feePayer)} />

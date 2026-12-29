@@ -511,21 +511,24 @@ export const IconButton = ({ icon, label, className, ...rest }: ButtonHTMLAttrib
   </button>
 );
 
-export const Card = ({ children, className }: { children: ReactNode; className?: string }) => <div className={cx('card', className)}>{children}</div>;
+/** The words of an action in a line of text, or at the end of a row: "Try again", "Disconnect". What takes the press is larger than the words. */
+export const LinkButton = ({ className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement>) => <button type="button" {...rest} className={cx('link', className)} />;
 
-/** One line of a card: a label and its value. */
-export const KeyValue = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div className="kv">
-    <span>{label}</span>
-    <span>{children}</span>
-  </div>
-);
+/** What lies on the page: lines (`KeyValue`), or with `list` rows (`Row`), which go to its edges. */
+export const Card = ({ list, className, ...rest }: HTMLAttributes<HTMLDivElement> & { list?: boolean }) => <div {...rest} className={cx('card', list && 'card-list', className)} />;
 
-/** A fact in a card whose value is a sentence: the label above, the sentence below. */
-export const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div className="fact">
-    <span>{label}</span>
-    <p>{children}</p>
+/**
+ * A label and its value, in a card, a sheet or a review. `stack`: a value that is a sentence or a
+ * whole address goes below its label. `after`: a second value at the end.
+ */
+export const KeyValue = ({ label, icon, stack, after, children, ...rest }: HTMLAttributes<HTMLDivElement> & { label: string; icon?: IconName; stack?: boolean; after?: ReactNode }) => (
+  <div {...rest} className="kv" data-stack={stack || undefined}>
+    <span className="k">
+      {icon && <Icon name={icon} size={15} />}
+      {label}
+    </span>
+    <span className="q">{children}</span>
+    {after && <span className="kv-after">{after}</span>}
   </div>
 );
 
@@ -571,21 +574,26 @@ export const Field = ({ label, hideLabel, icon, trailing, error, hint, rows, onT
   );
 };
 
-type RowProps = {
+type RowProps = Omit<HTMLAttributes<HTMLElement>, 'title' | 'onClick'> & {
   leading?: ReactNode;
   title: ReactNode;
   meta?: ReactNode;
   trailing?: ReactNode;
   trailingMeta?: ReactNode;
-  /** A control or a mark at the end, as it is: a switch, a link, an arrow. */
+  /** A control or a mark at the end, as it is: a switch, a link. */
   end?: ReactNode;
+  /** An arrow at the end: the row opens something. */
+  opens?: boolean;
+  /** An action that takes something away. */
+  danger?: boolean;
   /** With it, the row is a button. */
   onClick?: () => void;
   /** A row that is a button, and is not a choice now. */
   disabled?: boolean;
 };
 
-export const Row = ({ leading, title, meta, trailing, trailingMeta, end, onClick, disabled }: RowProps) => {
+/** A row of a list: a token, an activity, an address, a network, a setting, a choice of a form. */
+export const Row = ({ leading, title, meta, trailing, trailingMeta, end, opens, danger, onClick, disabled, className, ...rest }: RowProps) => {
   const body = (
     <>
       {leading}
@@ -600,14 +608,22 @@ export const Row = ({ leading, title, meta, trailing, trailingMeta, end, onClick
         </span>
       )}
       {end}
+      {opens && (
+        <span className="chev">
+          <Icon name="chevronRight" size={16} />
+        </span>
+      )}
     </>
   );
+  const name = cx('row', onClick && 'row-btn', danger && 'row-danger', className);
   return onClick ? (
-    <button type="button" className="row row-btn" onClick={onClick} disabled={disabled}>
+    <button type="button" {...rest} className={name} onClick={onClick} disabled={disabled}>
       {body}
     </button>
   ) : (
-    <div className="row">{body}</div>
+    <div {...rest} className={name}>
+      {body}
+    </div>
   );
 };
 
@@ -1078,8 +1094,8 @@ export const Switch = ({ label, checked, onChange, disabled }: { label: string; 
   </button>
 );
 
-/** The head of a list: its name, and one action at the end. */
-export const SectionHeader = ({ title, action }: { title: string; action?: ReactNode }) => (
+/** The name of what comes below it: a list, a card, a part of a form or of a sheet. One action can be at its end. */
+export const SectionHeader = ({ title, action }: { title: ReactNode; action?: ReactNode }) => (
   <div className="sec">
     <h2>{title}</h2>
     {action}

@@ -5,7 +5,7 @@ import { short } from '@ender/design';
 import { useStore } from '@ender/react';
 
 import { useNav } from '../nav';
-import { Button, Caution, Field, Help, KeyValue, Notice, Num, Row, Sheet, TokenMark, Veiled, useFail } from '../ui';
+import { Button, Card, Caution, Field, Help, KeyValue, Notice, Num, Row, SectionHeader, Sheet, TokenMark, Veiled, useFail } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
 import { standing } from '../registry';
 import { useWallet } from '../wallet';
@@ -34,11 +34,15 @@ export const Tokens = () => {
         </Button>
       }
     >
-      <p className="caption" style={{ padding: '12px 24px 4px' }}>
-        Not built in
-        <Help name="These tokens">The tokens that you added by their contract, and the tokens that the wallet found. One with an icon is in Ender's registry, which says what it is. The wallet does not know the others: their names are their contracts' own words.</Help>
-      </p>
-      {added.map((t) => {
+      <SectionHeader
+        title={
+          <>
+            Not built in
+            <Help name="These tokens">The tokens that you added by their contract, and the tokens that the wallet found. One with an icon is in Ender's registry, which says what it is. The wallet does not know the others: their names are their contracts' own words.</Help>
+          </>
+        }
+      />
+      {added.length > 0 && <Card list>{added.map((t) => {
         const has = amountOf(holdings, tokens, { asset: assetKey(t) });
         return (
           <Row
@@ -64,7 +68,7 @@ export const Tokens = () => {
             onClick={() => nav.open({ token: assetKey(t) })}
           />
         );
-      })}
+      })}</Card>}
       {added.length === 0 && <p className="list-note">No token yet.</p>}
       {!!contracts.length && <TokenUnits choices={contracts} />}
     </Screen>
@@ -128,9 +132,9 @@ export const AddToken = ({ network: first }: { network?: string }) => {
         }
       >
         <div data-added>
-          <div className="send-card" style={{ marginTop: 12 }}>
+          <Card list>
             <Pick name="token" picture={<TokenMark token={added} size={36} />} title={added.name} meta={<TokenNote token={added} />} />
-          </div>
+          </Card>
           <div className="sheet-pad">
             {/* The name is the title above. */}
             <div>
@@ -138,10 +142,9 @@ export const AddToken = ({ network: first }: { network?: string }) => {
               <KeyValue label="Decimals">{added.decimals}</KeyValue>
               <KeyValue label="Network">{networks.find((n) => n.key === added.network)?.shortName ?? added.network}</KeyValue>
             </div>
-            <div className="fact">
-              <span>Contract</span>
+            <KeyValue stack label="Contract">
               <code className="address">{added.address}</code>
-            </div>
+            </KeyValue>
             {added.listed ? (
               <p className="caption">This contract is in Ender's registry. {standing(added.listed)}.</p>
             ) : (
@@ -174,10 +177,10 @@ export const AddToken = ({ network: first }: { network?: string }) => {
           </Button>
         }
       >
-        <h2 className="send-label">Network</h2>
-        <div className="send-card">
+        <SectionHeader title="Network" />
+        <Card list>
           {chosen && <Pick name="network" picture={<NetworkIcon network={chosen} size={30} />} title={chosen.shortName} onClick={() => setChoosing(true)} />}
-        </div>
+        </Card>
         <form id="add-token" className="sheet-pad" style={{ paddingTop: 12 }} onSubmit={read}>
           <Field
             label="Contract address"

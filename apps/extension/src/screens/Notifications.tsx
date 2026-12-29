@@ -4,7 +4,7 @@
  */
 import { useStore } from '@ender/react';
 
-import { Icon, Meter, Sheet, useFail } from '../ui';
+import { Icon, LinkButton, Meter, Sheet, useFail } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
 import { useWallet } from '../wallet';
 import type { Scan } from '../wallet';
@@ -83,9 +83,9 @@ export const NotificationsSheet = ({ open, onClose }: { open: boolean; onClose: 
                   )}
                 </span>
                 {s.status === 'failed' && (
-                  <button type="button" className="link" onClick={() => void wallet.portfolio.refresh().catch(fail)}>
+                  <LinkButton onClick={() => void wallet.portfolio.refresh().catch(fail)}>
                     Try now
-                  </button>
+                  </LinkButton>
                 )}
               </li>
             );
