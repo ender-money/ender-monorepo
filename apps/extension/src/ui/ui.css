@@ -71,6 +71,8 @@ button { cursor: pointer; }
 .grow { flex: 1; min-width: 0; }
 .stack { display: grid; gap: 12px; }
 
+@property --hole { syntax: '<length>'; inherits: false; initial-value: 0px; }
+
 /* ---------- components ---------- */
 .icon { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; display: block; }
 .eye { display: block; flex: none; }
@@ -102,16 +104,20 @@ button { cursor: pointer; }
 .btn-block { display: flex; width: 100%; }
 .btn:not(:disabled):active { transform: scale(0.97); }
 .btn-primary { background: var(--mint); color: #092a1b; }
-.btn-primary:not(:disabled):hover { background: color-mix(in srgb, var(--mint) 90%, white); }
+@media (hover: hover) { .btn-primary:not(:disabled):hover { background: color-mix(in srgb, var(--mint) 90%, white); } }
 .btn-secondary { background: var(--surface); border-color: var(--line-2); color: var(--fg); box-shadow: var(--shadow-edge), var(--shadow-lift); }
-.btn-secondary:not(:disabled):hover { background: var(--surface-2); }
+@media (hover: hover) { .btn-secondary:not(:disabled):hover { background: var(--surface-2); } }
 .btn-danger { background: transparent; border-color: color-mix(in srgb, var(--negative) 45%, transparent); color: var(--negative); }
-.btn-danger:not(:disabled):hover { background: color-mix(in srgb, var(--negative) 10%, transparent); }
+@media (hover: hover) { .btn-danger:not(:disabled):hover { background: color-mix(in srgb, var(--negative) 10%, transparent); } }
 .btn:disabled { opacity: 0.4; cursor: default; }
 
 .icon-btn { width: 36px; height: 36px; border-radius: 50%; border: 0; background: none; display: inline-grid; place-items: center; color: var(--fg-2); flex: none; transition: background-color var(--time-quick), color var(--time-quick), transform var(--time-state) var(--ease); }
-.icon-btn:hover { background: var(--surface-2); color: var(--fg); }
+@media (hover: hover) { .icon-btn:hover { background: var(--surface-2); color: var(--fg); } }
 .icon-btn:active { transform: scale(0.92); }
+/* A finger needs about 44 px. The control keeps its look, and what takes the press is larger. */
+.icon-btn, .menu-btn, .tabrow .seg label { position: relative; }
+.icon-btn::before, .menu-btn::before, .tabrow .seg label::before { content: ''; position: absolute; inset: -4px; }
+.menu-btn::before, .tabrow .seg label::before { inset-inline: 0; }
 
 .card { border-radius: var(--radius-card); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-edge), var(--shadow-lift); padding: 4px 16px; }
 .kv { display: flex; justify-content: space-between; align-items: center; gap: 14px; min-height: 42px; border-bottom: 1px solid var(--line); font-size: var(--size-detail); line-height: 18px; }
@@ -139,7 +145,8 @@ button { cursor: pointer; }
 /* A row of a list: a token, an activity, an address, a setting. */
 .row { display: flex; align-items: center; gap: 12px; width: calc(100% - 24px); min-height: 62px; margin: 0 12px; padding: 0 12px; border-radius: 16px; }
 .row-btn { border: 0; background: none; text-align: left; transition: background-color var(--time-quick); }
-.row-btn:hover { background: color-mix(in srgb, var(--fg) 5%, transparent); }
+@media (hover: hover) { .row-btn:hover { background: color-mix(in srgb, var(--fg) 5%, transparent); } }
+.row-btn:focus-visible { outline-offset: -2px; }
 .row-btn:active { background: color-mix(in srgb, var(--fg) 9%, transparent); }
 .row-btn:disabled { opacity: 0.5; cursor: default; background: none; }
 .row-main { flex: 1; min-width: 0; display: grid; }
@@ -174,7 +181,7 @@ button { cursor: pointer; }
 .carried > .thumb, .carried > .lens { transition: scale var(--time-state) var(--ease); }
 .seg label { position: relative; flex: 1; min-width: 0; cursor: pointer; }
 .seg span { display: grid; place-items: center; height: 100%; border-radius: 15px; font: 600 var(--size-label)/18px var(--font-ui); color: var(--fg-2); transition: color var(--time-state); }
-.seg label:hover span { color: var(--fg); }
+@media (hover: hover) { .seg label:hover span { color: var(--fg); } }
 .seg input:checked + span { color: var(--selected-ink); }
 .tabrow .seg input:checked + span { color: var(--fg); }
 .seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -213,7 +220,7 @@ button { cursor: pointer; }
 .sec { display: flex; justify-content: space-between; align-items: baseline; padding: 22px 24px 6px; color: var(--fg-2); }
 .sec h2 { font: 600 var(--size-label)/18px var(--font-ui); }
 .link { border: 0; padding: 0; background: none; font: 500 var(--size-caption)/18px var(--font-ui); color: var(--accent); }
-.link:hover { text-decoration: underline; text-underline-offset: 3px; }
+@media (hover: hover) { .link:hover { text-decoration: underline; text-underline-offset: 3px; } }
 
 .switch { width: 40px; height: 24px; padding: 2px; border-radius: var(--radius-pill); border: 1px solid var(--line); background: var(--surface-2); flex: none; transition: background-color var(--time-quick); }
 .switch i { display: block; width: 18px; height: 18px; border-radius: 50%; background: var(--fg-2); transition: transform var(--time-state) var(--ease), background-color var(--time-quick); }
@@ -223,7 +230,7 @@ button { cursor: pointer; }
 
 /* A line of quiet text that opens: it does not ask for attention next to the content above it. */
 .more summary { display: inline-flex; align-items: center; gap: 4px; padding: 4px 0; border-radius: 6px; font: 400 var(--size-caption)/18px var(--font-ui); color: var(--fg-2); cursor: pointer; list-style: none; }
-.more summary:hover { color: var(--fg); }
+@media (hover: hover) { .more summary:hover { color: var(--fg); } }
 .more summary::-webkit-details-marker { display: none; }
 .more summary .icon { transition: transform var(--time-quick); }
 .more[open] summary .icon { transform: rotate(180deg); }
@@ -231,7 +238,7 @@ button { cursor: pointer; }
 
 /* A list of choices that opens below its button: the browser's popover, at the button's right edge. The component gives the two their anchor name. */
 .menu-btn { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 36px; padding: 0 10px 0 12px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-lift); color: var(--fg-2); font: 600 var(--size-caption)/16px var(--font-ui); transition: background-color var(--time-quick), color var(--time-quick), transform var(--time-state) var(--ease); }
-.menu-btn:hover { background: var(--surface-2); color: var(--fg); }
+@media (hover: hover) { .menu-btn:hover { background: var(--surface-2); color: var(--fg); } }
 .menu-btn:active { transform: scale(0.97); }
 .menu-btn.on { color: var(--fg); }
 .menu { position: fixed; inset: auto; top: calc(anchor(bottom) + 6px); right: anchor(right); min-width: 196px; margin: 0; padding: 6px; border-radius: 18px; background: var(--raised); border: 1px solid var(--line-2); box-shadow: var(--shadow-pop); color: var(--fg); opacity: 0; transform: translateY(-6px) scale(0.97); transform-origin: 100% 0; transition: opacity 0.18s, transform var(--time-move) var(--ease), display var(--time-move) allow-discrete, overlay var(--time-move) allow-discrete; }
@@ -240,7 +247,7 @@ button { cursor: pointer; }
 .menu fieldset { display: grid; margin: 0; padding: 0; border: 0; min-width: 0; }
 .menu label { cursor: pointer; }
 .menu label > span { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 10px; border-radius: 12px; font: 500 var(--size-detail)/18px var(--font-ui); }
-.menu label:hover > span { background: color-mix(in srgb, var(--fg) 7%, transparent); }
+@media (hover: hover) { .menu label:hover > span { background: color-mix(in srgb, var(--fg) 7%, transparent); } }
 .menu input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
 .menu label .icon:first-child { color: var(--fg-2); }
 .menu label .icon:last-child { margin-left: auto; color: var(--accent); opacity: 0; }
@@ -265,12 +272,13 @@ button { cursor: pointer; }
   .base[data-motion="unlock"] .scenery::before {
     content: ''; position: absolute; inset: 0 0 auto; height: var(--valley-height);
     background: var(--unlock-art) center / 100% 100%; pointer-events: none;
-    opacity: 0; animation: dissolve-valley 460ms ease-out;
+    mask: radial-gradient(circle at 74% 58%, transparent var(--hole), #000 calc(var(--hole) + 1px)); --hole: 130cqw; animation: open-valley 420ms cubic-bezier(.32, .72, 0, 1);
   }
   .base[data-motion="unlock"] .endy { animation: settle-endy 520ms cubic-bezier(.24,.76,.24,1); }
   .base[data-motion="unlock"] .scenery > :not(.endy),
   .base[data-motion="unlock"] .bar-top { animation: reveal-wallet 340ms 115ms var(--ease) backwards; }
-  @keyframes dissolve-valley { from { opacity: 1; } }
+  /* The home opens from Endy as a circle: the two pictures never show one through the other. */
+  @keyframes open-valley { from { --hole: 0px; } }
   @keyframes settle-endy {
     from { transform: translate(calc(-46cqw + 50%), calc(var(--valley-height) * .44 - 70px - 50%)) scale(1.34); }
     64% { transform: translate(-6%, -6%) rotate(5deg); }
@@ -324,7 +332,7 @@ button { cursor: pointer; }
 .view-head { display: flex; align-items: center; gap: 8px; padding: 4px 16px 14px 24px; }
 .view-head h1 { flex: 1; min-width: 0; font: 600 24px/30px var(--font-ui); letter-spacing: -0.3px; }
 .icon-btn.ring { width: 40px; height: 40px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow-lift); }
-.icon-btn.ring:hover { background: var(--surface-2); }
+@media (hover: hover) { .icon-btn.ring:hover { background: var(--surface-2); } }
 .marks { display: inline-flex; align-items: center; gap: 6px; flex: none; color: var(--accent); }
 .marks > span { display: grid; }
 /* A token that is not built in: a plain mark and its contract, next to its name or amount. */
@@ -356,7 +364,7 @@ button { cursor: pointer; }
   text-align: left; border: 0; background: none; border-radius: 0; outline-offset: -3px;
 }
 .net-group > * + *::before { content: ''; position: absolute; top: 0; left: 64px; right: 16px; height: 1px; background: var(--line); }
-.net-group button:hover { background: var(--surface-2); }
+@media (hover: hover) { .net-group button:hover { background: var(--surface-2); } }
 .net-group .row-value { font: 600 var(--size-body)/20px var(--font-ui); }
 .net-group .row-meta { margin-top: 3px; }
 .net-group .chev { color: var(--fg-3); }
@@ -408,7 +416,7 @@ button { cursor: pointer; }
 .tinted .btn-primary { color: var(--on-tint); }
 .tinted .sheet-body { --on-sheet: var(--surface); }
 .tinted .acts .btn-secondary { background: var(--surface-2); }
-.tinted .acts .btn-secondary:hover { background: color-mix(in srgb, var(--surface-2) 88%, var(--fg)); }
+@media (hover: hover) { .tinted .acts .btn-secondary:hover { background: color-mix(in srgb, var(--surface-2) 88%, var(--fg)); } }
 .tinted .private-total { background: var(--surface); border-color: var(--line-2); color: var(--highlight); }
 .tinted .capsule button[aria-current='page'] { color: light-dark(var(--highlight), var(--mint)); }
 
@@ -430,7 +438,7 @@ button { cursor: pointer; }
   background: linear-gradient(155deg, var(--sky) 41%, var(--haze) 41% 65%, var(--ridge) 65%);
 }
 .palette-option .mint-swatch { background: #60eba5; }
-.palette-option:hover { background: var(--surface-2); }
+@media (hover: hover) { .palette-option:hover { background: var(--surface-2); } }
 .palette-grid input:checked + span { color: var(--highlight, var(--accent)); border-color: currentColor; font-weight: 650; }
 .palette-grid input:focus-visible + span { outline: 2px solid var(--fg); outline-offset: 2px; }
 .palette-option .icon:last-child:not(:first-child) { margin-left: auto; }
@@ -451,7 +459,7 @@ button { cursor: pointer; }
 .scrim { position: absolute; z-index: 6; left: 0; right: 0; bottom: 0; height: 116px; background: linear-gradient(color-mix(in srgb, var(--bg) 0%, transparent), var(--bg) 40px); pointer-events: none; animation-name: fade; }
 .dock { position: absolute; z-index: 9; left: 16px; right: 16px; bottom: 16px; height: 60px; animation-name: fade; }
 @keyframes fade { from { opacity: 0; } }
-.capsule { position: absolute; left: 0; right: 64px; top: 6px; display: flex; touch-action: pan-y; height: 54px; padding: 4px 5px; border-radius: 30px; border: 1px solid var(--glass-line); background: var(--glass); backdrop-filter: blur(22px) saturate(1.4); box-shadow: var(--shadow-glass); transition: opacity 0.25s, transform var(--time-enter) var(--ease); }
+.capsule { position: absolute; left: 0; right: 64px; top: 6px; display: flex; touch-action: pan-y; height: 54px; padding: 4px 5px; border-radius: 30px; border: 1px solid var(--glass-line); background: var(--glass); backdrop-filter: blur(22px) saturate(1.4); box-shadow: var(--shadow-glass); transition: opacity var(--time-quick), transform 240ms var(--ease); }
 .lens { position: absolute; top: 4px; bottom: 4px; left: 5px; width: calc((100% - 10px) * .46); border-radius: 25px; background: var(--selected); box-shadow: light-dark(#151e1d21,transparent) 0 2px 5px, 0 0 0 1px var(--line); translate: calc(var(--i) * 100% * 27 / 46); scale: var(--pull, 1) 1; transition: translate 260ms var(--ease), scale var(--time-state) var(--ease); }
 .capsule button { position: relative; flex: 0 0 27%; min-width: 0; display: flex; gap: 5px; align-items: center; justify-content: center; font-size: var(--size-label); font-weight: 600; padding: 0; border: 0; border-radius: 25px; background: none; color: var(--fg-3); transition: flex-basis 260ms var(--ease), color 180ms, transform var(--time-state) var(--ease); }
 @media (prefers-reduced-motion: no-preference) {
@@ -462,7 +470,7 @@ button { cursor: pointer; }
   .capsule button { gap: 3px; font-size: var(--size-small); }
   .capsule button .icon { width: 16px; }
 }
-.capsule button:hover { color: var(--fg-2); }
+@media (hover: hover) { .capsule button:hover { color: var(--fg-2); } }
 .capsule button:active { transform: scale(0.9); }
 .capsule button[aria-current='page'] { flex-basis: 46%; color: var(--selected-ink); }
 .search-open .capsule { opacity: 0; transform: translateX(-14px) scale(0.97); pointer-events: none; }
@@ -474,34 +482,36 @@ button { cursor: pointer; }
    place, and the cut opens: no size changes, so the page does no new layout while it moves.
    Open, the cut is 1px outside the field. Chrome puts the field on whole pixels of the display and
    does not do that for the cut: at a display scale of 125 %, a cut on the border took a part of it away. */
-.search-bar { position: absolute; z-index: 9; left: 16px; right: 16px; bottom: 16px; height: 60px; animation: none; display: flex; align-items: center; padding-left: 20px; border-radius: 30px; border: 1px solid var(--line-2); background: var(--surface); backdrop-filter: blur(22px); clip-path: inset(0 0 0 calc(100% - 60px) round 30px); opacity: 0; visibility: hidden; transition: clip-path var(--time-enter) var(--ease), opacity var(--time-state) 0.1s, visibility 0s var(--time-enter), border-color var(--time-move); }
-.search-open .search-bar { clip-path: inset(-1px -1px -1px -1px round 31px); opacity: 1; visibility: visible; transition: clip-path var(--time-enter) var(--ease), opacity 0.12s, border-color var(--time-move); }
+.search-bar { position: absolute; z-index: 9; left: 16px; right: 16px; bottom: 16px; height: 60px; animation: none; display: flex; align-items: center; padding-left: 20px; border-radius: 30px; border: 1px solid var(--line-2); background: var(--surface); backdrop-filter: blur(22px); clip-path: inset(0 0 0 calc(100% - 60px) round 30px); opacity: 0; visibility: hidden; pointer-events: none; transition: clip-path 200ms var(--ease), opacity 120ms 80ms, visibility 0s 200ms, border-color var(--time-move); }
+.search-open .search-bar { clip-path: inset(-1px -1px -1px -1px round 31px); opacity: 1; visibility: visible; pointer-events: auto; transition: clip-path 280ms var(--ease), opacity 80ms, border-color var(--time-move); }
 .search-open .search-bar:focus-within { border-color: color-mix(in srgb, var(--highlight, var(--fg-2)) 70%, var(--surface)); }
 :is(.side, .search-bar, .search-panel) button:focus-visible, .search-btn:focus-visible { outline-color: var(--highlight, var(--fg-2)); }
 .search-bar > .icon { flex: none; margin-right: 12px; color: var(--fg-2); }
 .search-bar input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: none; font: 500 var(--size-title)/22px var(--font-ui); opacity: 0; transition: opacity var(--time-state); }
 .search-bar input::placeholder { color: var(--fg-3); opacity: 1; }
-.search-open .search-bar input { opacity: 1; transition: opacity var(--time-move) 0.15s; }
+.search-open .search-bar input { opacity: 1; transition: opacity var(--time-quick) 60ms; }
 .search-bar .icon-btn { margin-right: 11px; }
 /* The view goes behind a blur while the search is open. */
-.veil { position: absolute; z-index: 7; inset: 0; border: 0; padding: 0; background: color-mix(in srgb, var(--bg) 60%, transparent); backdrop-filter: blur(16px); opacity: 0; pointer-events: none; cursor: default; transition: opacity 0.35s; animation: none; }
+.veil { position: absolute; z-index: 7; inset: 0; border: 0; padding: 0; background: color-mix(in srgb, var(--bg) 60%, transparent); backdrop-filter: blur(16px); opacity: 0; pointer-events: none; cursor: default; transition: opacity var(--time-state); animation: none; }
 .search-open .veil { opacity: 1; pointer-events: auto; }
 /* What the search shows stands on the field, and grows up from it. A panel that is too short for it scrolls. */
 .search-panel { position: absolute; z-index: 8; left: 0; right: 0; top: 0; bottom: 88px; display: flex; flex-direction: column; padding: 16px 16px 0; overflow-y: auto; scrollbar-width: none; pointer-events: none; animation: none; }
-.search-panel > * { flex: none; opacity: 0; transform: translateY(16px); transition: opacity var(--time-quick), transform 0.25s var(--ease); }
+.search-panel > * { flex: none; opacity: 0; transform: translateY(8px); transition: opacity var(--time-quick), transform 0.25s var(--ease); }
 .search-panel > :first-child { margin-top: auto; }
-.search-open .search-panel > * { opacity: 1; transform: none; pointer-events: auto; transition: opacity 0.35s calc(var(--n, 0) * var(--stagger) + 90ms), transform 0.6s var(--ease) calc(var(--n, 0) * var(--stagger) + 90ms); }
+.search-open .search-panel > * { opacity: 1; transform: none; pointer-events: auto; transition: opacity var(--time-quick) calc(var(--n, 0) * 20ms + 20ms), transform 280ms var(--ease) calc(var(--n, 0) * 20ms + 20ms); }
+/* A key opened it: a person who uses the keys does this many times a day, and waits for no motion. */
+.search-open .quick, .search-open .quick *, .search-open .quick.search-bar input, .search-open:has(.quick) :is(.capsule, .search-btn) { transition: none; }
 .search-label { padding: 0 6px 6px; color: var(--fg-2); font: 600 var(--size-caption)/16px var(--font-ui); }
 /* The last receivers and tokens: a picture, and a name below it. */
 .search-recent { display: flex; gap: 2px; margin: 0 -4px 16px; }
 .search-recent button { flex: 1; min-width: 0; display: grid; justify-items: center; gap: 7px; padding: 8px 2px; border: 0; border-radius: 16px; background: none; transition: background-color var(--time-quick), transform var(--time-state) var(--ease); }
-.search-recent button:hover { background: color-mix(in srgb, var(--fg) 7%, transparent); }
+@media (hover: hover) { .search-recent button:hover { background: color-mix(in srgb, var(--fg) 7%, transparent); } }
 .search-recent button:active { transform: scale(0.95); }
 .search-recent button > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-2); font: 500 11.5px/14px var(--font-ui); }
 /* The places and the sites: tiles with a hairline between them. */
 .search-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; overflow: hidden; border-radius: 22px; background: var(--line); border: 1px solid var(--line); box-shadow: var(--shadow-pop); }
 .search-grid button { position: relative; display: grid; justify-items: center; align-content: center; gap: 9px; height: 92px; padding: 0 6px; border: 0; background: var(--tile); font: 600 var(--size-caption)/15px var(--font-ui); text-align: center; transition: background-color var(--time-quick); }
-.search-grid button:hover { background: var(--surface-2); }
+@media (hover: hover) { .search-grid button:hover { background: var(--surface-2); } }
 .search-grid button:active { background: color-mix(in srgb, var(--fg) 8%, var(--surface-2)); }
 .search-grid button:focus-visible { outline-offset: -3px; border-radius: 12px; }
 /* The mark of a tile that leaves the wallet. */
@@ -511,7 +521,7 @@ button { cursor: pointer; }
 /* The results: the best one is next to the field. */
 .search-results { display: flex; flex-direction: column-reverse; gap: 2px; padding: 6px; border-radius: 22px; background: var(--tile); border: 1px solid var(--line); box-shadow: var(--shadow-pop); }
 .search-results button { display: flex; align-items: center; gap: 12px; width: 100%; height: 54px; padding: 0 10px; border: 0; border-radius: 16px; background: none; text-align: left; }
-.search-results button:hover { background: color-mix(in srgb, var(--fg) 5%, transparent); }
+@media (hover: hover) { .search-results button:hover { background: color-mix(in srgb, var(--fg) 5%, transparent); } }
 .search-results button[aria-selected='true'] { background: color-mix(in srgb, var(--fg) 9%, transparent); }
 .search-results .kind { flex: none; color: var(--fg-3); font: 500 var(--size-small)/16px var(--font-ui); }
 .search-results p { padding: 10px 6px; color: var(--fg-2); font: 400 var(--size-detail)/20px var(--font-ui); }
@@ -574,7 +584,7 @@ button { cursor: pointer; }
 .prog { margin: 4px 16px 0; padding: 6px 6px 16px; border-radius: 22px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-edge), var(--shadow-lift); }
 .prog.bad { border-color: color-mix(in srgb, var(--negative) 45%, transparent); }
 .prog-top { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 10px; border: 0; border-radius: 16px; background: none; text-align: left; transition: background-color var(--time-quick); }
-.prog-top:hover { background: color-mix(in srgb, var(--fg) 5%, transparent); }
+@media (hover: hover) { .prog-top:hover { background: color-mix(in srgb, var(--fg) 5%, transparent); } }
 .prog .chev { color: var(--fg-3); flex: none; }
 .prog .stages { margin: 8px 10px 0; }
 .prog-note { padding: 4px 10px 0; color: var(--fg-2); font: 400 var(--size-caption)/17px var(--font-ui); }
@@ -590,7 +600,7 @@ button { cursor: pointer; }
 .sum-eye { display: flex; align-items: center; gap: 6px; }
 /* The way out of the public balance: the accent, as a line. */
 .sum .btn { flex: none; height: 36px; padding: 0 15px; font-size: var(--size-label); background: none; border-color: color-mix(in srgb, var(--accent) 45%, transparent); box-shadow: none; color: var(--accent); }
-.sum .btn:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+@media (hover: hover) { .sum .btn:not(:disabled):hover { background: color-mix(in srgb, var(--accent) 12%, transparent); } }
 
 /* ---------- pages of a flow ---------- */
 /* A page of a flow: its content from the top, and its actions at the bottom of the screen. When
@@ -601,7 +611,7 @@ button { cursor: pointer; }
 .unlock { padding: 0; }
 .unlock-card { display: contents; }
 .tinted .unlock .btn-secondary { background: var(--surface-2); }
-.tinted .unlock .btn-secondary:hover { background: var(--surface); }
+@media (hover: hover) { .tinted .unlock .btn-secondary:hover { background: var(--surface); } }
 /* Draw the valley at its 180 × 166 pixel ratio. On short screens crop the
    bottom first so the moon stays clear of the wordmark. */
 .welcome { padding: 0; container-type: inline-size; }
@@ -624,7 +634,7 @@ button { cursor: pointer; }
 /* The ways to make or to open a wallet. */
 .ways { display: grid; gap: 10px; margin-top: 20px; }
 .way { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px; text-align: left; border-radius: 18px; background: var(--surface); border: 1px solid var(--line-2); transition: background-color var(--time-quick); }
-.way:not(:disabled):hover { background: var(--surface-2); }
+@media (hover: hover) { .way:not(:disabled):hover { background: var(--surface-2); } }
 .way:disabled { cursor: default; }
 .way:disabled:not([aria-busy]) { opacity: .5; }
 .way[data-main] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
@@ -662,7 +672,7 @@ button { cursor: pointer; }
 .unlock .field { height: 53px; }
 @media (prefers-reduced-motion: no-preference) {
   .valley-endy, .endy::before { animation: hover-endy 4s ease-in-out infinite; }
-  .endy:hover::before { rotate: -6deg; }
+  @media (hover: hover) { .endy:hover::before { rotate: -6deg; } }
   @keyframes hover-endy { 50% { transform: translateY(-4px); } }
 }
 
@@ -700,14 +710,17 @@ button { cursor: pointer; }
    makes the screen taller than `--screen`. Chrome has anchors from version 125 (the manifest's minimum). */
 .sheet { position: fixed; inset: auto 0 0 0; position-anchor: --screen; bottom: anchor(bottom); width: 100%; max-width: 480px; max-height: calc(var(--screen) * 0.86); margin: 0 auto; padding: 0; border: 0; border-radius: 26px 26px 0 0; background: none; color: var(--fg); overflow: hidden; }
 /* A closed sheet goes down, and it is on the page and in the top layer for that time. A close is faster than an open. */
-.sheet { transform: translateY(104%); pointer-events: none; transition: transform var(--time-move) ease-in, display var(--time-move) allow-discrete, overlay var(--time-move) allow-discrete; }
+.sheet { --out: 240ms; transform: translateY(104%); pointer-events: none; transition: transform var(--out) cubic-bezier(.32, .72, 0, 1), display var(--out) allow-discrete, overlay var(--out) allow-discrete; }
 .sheet:not([open])::backdrop { pointer-events: none; }
 .sheet[open] { display: flex; transform: none; pointer-events: auto; transition-duration: var(--time-enter); transition-timing-function: var(--ease); }
 @starting-style { .sheet[open] { transform: translateY(104%); } }
-.sheet::backdrop { background: var(--shade); opacity: 0; transition: opacity var(--time-move), display var(--time-move) allow-discrete, overlay var(--time-move) allow-discrete; }
-.sheet[open]::backdrop { opacity: 1; }
+.sheet::backdrop { background: var(--shade); opacity: 0; transition: opacity var(--out, 240ms), display var(--out, 240ms) allow-discrete, overlay var(--out, 240ms) allow-discrete; }
+.sheet[open]::backdrop { opacity: calc(1 - var(--pulled, 0)); }
+/* A finger or a mouse holds the sheet: it is at the pointer with no delay (`useSheetPull`), and the page behind it gets lighter. */
+.sheet.held, .sheet.held::backdrop { transition: none; }
+.sheet:not(.fixed) :is(.sheet-head, .sheet-top) { cursor: grab; touch-action: none; user-select: none; }
 @starting-style { .sheet[open]::backdrop { opacity: 0; } }
-.sheet-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding-bottom: 14px; background: var(--sheet); border: 1px solid var(--line-2); border-bottom: 0; border-radius: 26px 26px 0 0; box-shadow: var(--shadow-sheet); }
+.sheet-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: none; scrollbar-width: none; padding-bottom: 14px; background: var(--sheet); border: 1px solid var(--line-2); border-bottom: 0; border-radius: 26px 26px 0 0; box-shadow: var(--shadow-sheet); }
 .sheet-body::before { content: ''; display: block; width: 36px; height: 4px; margin: 8px auto 0; border-radius: 2px; background: var(--line-2); }
 .sheet-head { display: flex; align-items: center; height: 48px; padding: 0 10px 0 20px; }
 .sheet-head h2 { flex: 1; font: 600 var(--size-button)/20px var(--font-ui); }
@@ -716,7 +729,7 @@ button { cursor: pointer; }
 /* On paper, a sheet has the colour of a card: what lies on it is one step lighter. On black, a card on a sheet is as on the page. */
 .sheet-body { --on-sheet: light-dark(var(--raised), var(--surface)); }
 .sheet .btn-secondary, .sheet .field, .sheet .card, .sheet .address, .sheet .message, .sheet .notice, .sheet .words li { background: var(--on-sheet); }
-.sheet .btn-secondary:not(:disabled):hover { background: var(--surface-2); }
+@media (hover: hover) { .sheet .btn-secondary:not(:disabled):hover { background: var(--surface-2); } }
 /* A sheet about one thing: its mark, its name, its value. */
 .sheet-top { display: flex; align-items: center; gap: 12px; padding: 10px 10px 14px 20px; }
 .sheet-top .row-title { font-size: 17px; line-height: 22px; }
@@ -805,7 +818,7 @@ button { cursor: pointer; }
 [data-instant] > .wallet-tree, [data-instant] > .wallet-tree * { transition: none !important; animation: none !important; }
 .decimal-default { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .unit-option { width: 100%; padding: 8px 0; border: 0; background: none; text-align: left; font-size: var(--size-label); }
-.unit-option:hover { color: var(--accent); }
+@media (hover: hover) { .unit-option:hover { color: var(--accent); } }
 .sheet-acts { display: flex; gap: 8px; padding: 14px 20px 4px; }
 .sheet-acts .btn { flex: 1; min-width: 0; height: 46px; padding: 0 6px; font-size: var(--size-body); }
 .sheet-acts .btn-primary { flex: 1.5; }
@@ -849,7 +862,7 @@ button { cursor: pointer; }
 }
 .swap-estimate strong { display: block; color: var(--fg); font: 600 19px/25px var(--font-ui); overflow-wrap: anywhere; }
 .swap-estimate button { flex: none; padding: 7px 12px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-pill); font-weight: 600; color: var(--accent); }
-.swap-estimate button:hover { border-color: currentColor; }
+@media (hover: hover) { .swap-estimate button:hover { border-color: currentColor; } }
 .swap-info { display: flex; gap: 10px; margin: 18px 16px; padding: 14px; border: 1px solid var(--line); border-radius: 16px; color: var(--fg-2); font-size: var(--size-label); }
 .swap-info strong { display: block; color: var(--fg); margin-bottom: 2px; }
 .swap-info .icon { flex: none; color: var(--accent); }
@@ -872,7 +885,7 @@ button { cursor: pointer; }
 .pick:first-child { border-radius: 21px 21px 0 0; }
 .pick:last-child { border-radius: 0 0 21px 21px; }
 .pick + .pick { border-top: 1px solid var(--line); }
-button.pick:hover { background: color-mix(in srgb, var(--fg) 4%, transparent); }
+@media (hover: hover) { button.pick:hover { background: color-mix(in srgb, var(--fg) 4%, transparent); } }
 .pick:focus-visible { outline-offset: -2px; }
 .pick > .icon { color: var(--fg-3); }
 .bal { flex: none; color: var(--fg-2); font: 500 var(--size-label)/18px var(--font-ui); }
@@ -889,7 +902,7 @@ button.pick:hover { background: color-mix(in srgb, var(--fg) 4%, transparent); }
 .amt-unit { margin-left: 10px; color: var(--fg-2); font: 600 var(--size-button)/20px var(--font-ui); letter-spacing: 0; }
 .amt-tools { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 12px; }
 .tool { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 32px; padding: 0 12px; border-radius: var(--radius-pill); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-lift); color: var(--fg-2); font: 500 var(--size-label)/18px var(--font-ui); transition: background-color var(--time-quick), color var(--time-quick), transform var(--time-state) var(--ease); }
-.tool:hover { background: var(--surface-2); color: var(--fg); }
+@media (hover: hover) { .tool:hover { background: var(--surface-2); color: var(--fg); } }
 .tool:active { transform: scale(0.96); }
 .amt-note { min-height: 18px; margin-top: 8px; color: var(--negative); font: 400 var(--size-label)/18px var(--font-ui); text-align: center; }
 .amt.bad .amt-input, .amt.bad .amt-cur { color: var(--negative); }
@@ -907,7 +920,7 @@ button.pick:hover { background: color-mix(in srgb, var(--fg) 4%, transparent); }
 .sheet-lead { padding: 0 20px 8px; color: var(--fg-2); font: 400 var(--size-caption)/18px var(--font-ui); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 8px; }
 .chip-btn { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: var(--radius-pill); border: 1px solid var(--line); background: none; color: var(--fg-2); font: 600 var(--size-caption)/16px var(--font-ui); transition: background-color var(--time-quick), color var(--time-quick); }
-.chip-btn:hover { color: var(--fg); }
+@media (hover: hover) { .chip-btn:hover { color: var(--fg); } }
 .chip-btn[aria-pressed='true'] { background: var(--surface-2); border-color: var(--line-2); color: var(--fg); }
 .review-amt { padding: 2px 20px 16px; text-align: center; font: 600 34px/40px var(--font-ui); letter-spacing: -0.02em; overflow-wrap: anywhere; }
 .review-amt i, .run-amt i { margin-left: 2px; color: var(--fg-2); font: 600 var(--size-button)/20px var(--font-ui); font-style: normal; letter-spacing: 0; }
@@ -920,7 +933,7 @@ button.pick:hover { background: color-mix(in srgb, var(--fg) 4%, transparent); }
 .recipient-review > .mono { line-height: 19px; user-select: text; }
 .recipient-review button { color: var(--accent); border: 0; background: none; padding: 3px 0; font: inherit; font-weight: 600; }
 .recipient-review button[aria-disabled=true] { cursor: wait; color: var(--fg-2); }
-.recipient-review button:hover:not([aria-disabled=true]) { text-decoration: underline; }
+@media (hover: hover) { .recipient-review button:hover:not([aria-disabled=true]) { text-decoration: underline; } }
 .recipient-review button[aria-expanded] { margin-left: auto; }
 .sheet .part .fact { padding: 0; border: 0; }
 /* The sender's claims: two facts and their note. */
@@ -1016,9 +1029,9 @@ button.pick:hover { background: color-mix(in srgb, var(--fg) 4%, transparent); }
 .zsub { user-select: none; }
 .signed-dim { color: var(--fg-3); }
 .help-btn { display: inline-grid; place-items: center; flex: none; width: 18px; height: 18px; margin-left: 2px; padding: 0; border-radius: 50%; border: 1px solid var(--line-2); background: none; color: var(--fg-2); font: 600 11px/1 var(--font-ui); vertical-align: 1px; cursor: pointer; }
-.help-btn:hover { color: var(--fg); border-color: var(--fg-3); }
+@media (hover: hover) { .help-btn:hover { color: var(--fg); border-color: var(--fg-3); } }
 .help-link { flex: none; padding: 0; border: 0; background: none; color: var(--fg-2); font: 500 var(--size-caption)/18px var(--font-ui); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-.help-link:hover { color: var(--fg); }
+@media (hover: hover) { .help-link:hover { color: var(--fg); } }
 /* Below its button, across the wallet's screen. Above its button when it has no room below (a "?" at the end of a list). */
 .help-pop { position: fixed; inset: auto; top: calc(anchor(bottom) + 6px); position-try-fallbacks: flip-block; left: anchor(--screen left); right: anchor(--screen right); margin: 0 16px; padding: 12px 14px; border-radius: 16px; background: var(--raised); border: 1px solid var(--line-2); box-shadow: var(--shadow-pop); color: var(--fg); font: 400 var(--size-label)/19px var(--font-ui); text-align: left; }
 .caution { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font: 500 var(--size-label)/18px var(--font-ui); color: var(--fg); }
@@ -1080,7 +1093,7 @@ html.web .unlock {
 .lock-header .brand { margin: 0; font-size: 23px; }
 .lock-header .brand img { width: 31px; height: 31px; }
 .lock-header .day-night { color: inherit; width: 40px; height: 40px; border: 1px solid #ffffff30; background: #ffffff24; }
-.lock-header .day-night:hover { background: #ffffff45; }
+@media (hover: hover) { .lock-header .day-night:hover { background: #ffffff45; } }
 html.web .unlock-card {
   position: relative; flex: none; display: block; width: min(100%, 404px); margin-block: auto;
   padding: calc(var(--endy-size) * .43 + 14px) clamp(18px, 4vw, 32px) 32px;
@@ -1176,12 +1189,12 @@ html.web .unlock-card .btn-primary:disabled { opacity: .65; }
   .side > * { flex-shrink: 0; }
   .side-brand { display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 4px; font: 650 21px/24px var(--font-ui); letter-spacing: -.05em; }
   .side-find { display: flex; align-items: center; gap: 9px; height: 38px; padding: 0 8px 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--fg-3); text-align: left; transition: border-color var(--time-quick), color var(--time-quick); }
-  .side-find:hover { border-color: var(--line-2); color: var(--fg-2); }
+  @media (hover: hover) { .side-find:hover { border-color: var(--line-2); color: var(--fg-2); } }
   .side-find span { flex: 1; }
   .side kbd { padding: 0 5px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--surface); color: var(--fg-3); font: 500 11px/16px var(--font-ui); }
   .side-find, .side-wallet { background: var(--bg); }
   .side-wallet { display: flex; align-items: center; border-radius: 16px; border: 1px solid var(--line); }
-  .side-wallet:has(.side-who:hover) { border-color: var(--line-2); }
+  @media (hover: hover) { .side-wallet:has(.side-who:hover) { border-color: var(--line-2); } }
   .side-who {
     flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px; height: 66px; padding: 12px;
     background: none; border: 0; border-radius: inherit; text-align: left;
@@ -1197,7 +1210,7 @@ html.web .unlock-card .btn-primary:disabled { opacity: .65; }
   .side-total .icon-btn[aria-pressed=true]::after { content: ''; position: absolute; width: 18px; height: 1.5px; background: currentColor; transform: rotate(45deg); }
   .side-nav { display: grid; gap: 2px; container-type: inline-size; }
   .side-nav button { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 18px 0 16px; border: 0; border-radius: 22px; background: none; color: var(--fg-2); text-align: left; font: 550 var(--size-detail)/18px var(--font-ui); transition: background-color var(--time-quick), color var(--time-quick); }
-  .side-nav button:hover { background: color-mix(in srgb, var(--fg) 5%, transparent); color: var(--fg); }
+  @media (hover: hover) { .side-nav button:hover { background: color-mix(in srgb, var(--fg) 5%, transparent); color: var(--fg); } }
   .side-nav button[aria-current='page'] {
     background: var(--selected); color: var(--selected-ink);
     box-shadow: light-dark(#151e1d21, transparent) 0 2px 5px, 0 0 0 1px var(--line); font-weight: 650;
@@ -1209,7 +1222,7 @@ html.web .unlock-card .btn-primary:disabled { opacity: .65; }
   .side-rule { height: 1px; margin: 0 18px; background: var(--line); }
   .side-foot { margin-top: auto; display: grid; gap: 8px; }
   .side-rpc { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 12px; border: 1px solid var(--line); background: none; color: var(--fg-2); text-align: left; font: 500 var(--size-small)/16px var(--font-ui); }
-  .side-rpc:hover { border-color: var(--line-2); }
+  @media (hover: hover) { .side-rpc:hover { border-color: var(--line-2); } }
   .side-rpc b { color: var(--fg); font-weight: 600; }
   .side-rpc .live { margin: 0; flex: none; }
   .side-rpc .live.off { background: var(--fg-3); animation: none; }

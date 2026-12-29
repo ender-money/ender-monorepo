@@ -43,6 +43,12 @@ Steps:
 | `poc/mobile` | Works on an Android 14 phone: every check in [research/sdk-poc.md](research/sdk-poc.md) passes |
 | `poc/extension` | Works in Chromium: every check in [research/sdk-poc.md](research/sdk-poc.md) passes |
 
+### Next work
+
+- [ ] **Send and Swap: keep the chosen token.** See "An open Send or Swap form can change its token" in the known issues. It is about payments, so it comes first.
+- [ ] **The website of the registry.** The design needs the owner's approval.
+- [ ] **App wallets.** Each app gets its own wallet, numbered in order. Open: two devices with one recovery phrase can give the same number to different apps.
+
 ### Wallet design follow-ups
 
 - Give Endy reactions to proof progress, syncing, success, failure and unlocking. Keep balance concealment independent and respect reduced motion.

@@ -53,6 +53,8 @@ export const Search = ({
   const activity = useStore(wallet.activity);
   const [text, setText] = useState('');
   const [chosen, setChosen] = useState(0);
+  // A key opened it: it is there at once.
+  const [quick, setQuick] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const list = useId();
@@ -83,6 +85,7 @@ export const Search = ({
   // However it closed (the browser's Back closes it too), the next search starts empty.
   useEffect(() => {
     if (!open) {
+      setQuick(false);
       setText('');
       setChosen(0);
     }
@@ -112,6 +115,7 @@ export const Search = ({
       const asks = (e.key === '/' && !typing) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k');
       if (!asks || !ready || above) return;
       e.preventDefault();
+      setQuick(true);
       onOpen(true);
     };
     addEventListener('keydown', onKey);
@@ -138,11 +142,11 @@ export const Search = ({
   return (
     <>
       {/* A click on the view behind the search closes the search. Escape and the field's own button do the same. */}
-      <div className="veil" onClick={() => close()} />
+      <div className={`veil${quick ? ' quick' : ''}`} onClick={() => close()} />
       <button ref={button} type="button" className="search-btn" aria-label="Search" title="Search ( / )" aria-expanded={open} tabIndex={open ? -1 : 0} onClick={() => onOpen(true)}>
         <Icon name="search" size={22} />
       </button>
-      <div className="search-bar" role="search">
+      <div className={`search-bar${quick ? ' quick' : ''}`} role="search">
         <Icon name="search" size={20} />
         <input
           ref={input}
@@ -167,7 +171,7 @@ export const Search = ({
         <IconButton icon="close" label="Close the search" onClick={() => close()} />
       </div>
       {/* After the field in the page: Tab goes from the field into what it shows. */}
-      <div className="search-panel" inert={!open}>
+      <div className={`search-panel${quick ? ' quick' : ''}`} inert={!open}>
         {typed ? (
           hits.length > 0 ? (
             <div className="search-results" id={list} role="listbox" aria-label="Results" style={nth(1)}>

@@ -35,12 +35,11 @@ const ALL = '';
 
 const REST_COMES = 110;
 const SETTLED = 1050;
-const COUNT = 760;
-/** The time of the count when the total changes after the first show. */
+/** The time of the count when the total changes while home is in view. */
 const CHANGE = 700;
 
-/** The place of a part in the order of the first show. */
-const nth = (i: number): CSSProperties => ({ '--i': i }) as CSSProperties;
+/** The place of a part in the order of the first show. A long list does not wait for its last rows. */
+const nth = (i: number): CSSProperties => ({ '--i': Math.min(i, 10) }) as CSSProperties;
 
 /** A transaction that the user must still see: one that runs, one that did not go through, or an approve whose make private is next. */
 type Live = TransferState & { draft: NonNullable<TransferState['draft']> };
@@ -189,8 +188,12 @@ export const Home = ({
   const [step, setStep] = useState<'pre' | 'show' | 'settled'>(() => lessMotion() ? 'settled' : 'pre');
   const total = worthOf(holdings, tokens);
   const privateTotal = worthText(holdings, tokens, { side: 'private' });
-  // The total in view: it counts up from 0 at the first show, and from the old total at each change after it.
-  const counted = useCount(step === 'pre' ? 0 : total, step === 'settled' ? CHANGE : COUNT);
+  // The total in view: right from the first frame, and it counts from the old total at each change after that. What the first read finds is no change.
+  const reads = useRef(loading);
+  const counted = useCount(total, step === 'settled' && !reads.current ? CHANGE : 0);
+  useEffect(() => {
+    reads.current = loading;
+  }, [loading]);
   useEffect(() => {
     if (step === 'settled') return;
     const timers = [setTimeout(() => setStep('show'), REST_COMES), setTimeout(() => setStep('settled'), SETTLED)];
@@ -470,8 +473,11 @@ export const Home = ({
       <div ref={list} data-list={tab}>
         {lists[tab]}
       </div>
-      {tab === 'tokens' && <Row leading={<Disc icon="plus" />} title="Add a token" meta="By its contract" onClick={() => nav.go({ name: 'add-token', ...(network && { network }) })} />}
-      {tab === 'nfts' && <Row leading={<Disc icon="plus" />} title="Add an NFT" meta="By its contract and token ID" onClick={() => nav.go({ name: 'add-nft', ...(network && { network }) })} />}
+      {/* The last row, so it comes in last. */}
+      <div style={nth((tab === 'nfts' ? nfts.length : held.length) + 4)}>
+        {tab === 'tokens' && <Row leading={<Disc icon="plus" />} title="Add a token" meta="By its contract" onClick={() => nav.go({ name: 'add-token', ...(network && { network }) })} />}
+        {tab === 'nfts' && <Row leading={<Disc icon="plus" />} title="Add an NFT" meta="By its contract and token ID" onClick={() => nav.go({ name: 'add-nft', ...(network && { network }) })} />}
+      </div>
       <div className="tail" />
     </div>
   );
