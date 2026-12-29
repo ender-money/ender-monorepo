@@ -215,7 +215,7 @@ const Components = ({ theme }: { theme: ThemeName }) => {
       </Section>
       <Section title="Code and sheet">
         <div className="gallery-row">
-          <Qr text="0x4f2a9c1b7e3d5a6082f1b4c7d9e0a3b5c6d7c81e" size={120} label="A code of an address" />
+          <Qr text="0x4f2a9c1b7e3d5a6082f1b4c7d9e0a3b5c6d7c81e" label="A code of an address" />
           <Button variant="secondary" onClick={() => setSheet(true)}>
             Open a sheet
           </Button>

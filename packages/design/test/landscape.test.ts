@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { addressPalette, avatarSvg, landscapeSvg, paletteNames, walletPalettes } from '../src';
+import { addressPalette, avatarSvg, landscapeLayers, landscapeSvg, paletteNames, walletPalettes } from '../src';
 import { featureSize, featureSvg } from '../src/sprites';
 import { terrainOf, terrains } from '../src/terrain';
 
@@ -220,4 +220,23 @@ test('each sky object has a round, fading glow only in landscapes', () => {
   }
   expect(seen.size).toBe(3);
   expect(glows.size).toBe(3);
+});
+
+test('the two layers of a scene are the scene, without its sun, moon and shade', () => {
+  for (const seed of [address, 'wallet-1', 'wallet-2', 'wallet-3']) {
+    for (const theme of ['light', 'dark'] as const) {
+      const { sky, land } = landscapeLayers(seed, theme);
+      const whole = landscapeSvg(seed, theme);
+      // The sky fills its picture. The land does not: the sky, and what is between them, shows above it.
+      expect(sky).toContain('fill="url(#sky)"');
+      expect(land).not.toContain('fill="url(#sky)"');
+      for (const layer of [sky, land]) {
+        expect(layer).not.toContain('url(#halo)');
+        expect(layer).not.toContain('fill="url(#veil)"');
+      }
+      // Each part of the two is in the whole picture too.
+      for (const layer of [sky, land]) for (const [part] of layer.matchAll(/<path [^>]*>/g)) expect(whole).toContain(part);
+      expect(landscapeLayers(seed.toUpperCase(), theme)).toEqual({ sky, land });
+    }
+  }
 });

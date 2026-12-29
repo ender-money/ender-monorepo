@@ -256,6 +256,7 @@ try {
   };
 
   // Receive: the private address first, then one public address from the list, each as a code and as text.
+  await page.evaluate(() => (navigator.share = async (what) => (window.shared = what.text)));
   await click('Receive');
   await screen('receive');
   await pageMotion('push-page');
@@ -280,9 +281,23 @@ try {
   if (!/^0x[0-9a-f]{40}$/.test(await text('[data-address="public"]'))) errors.push('receive does not show the public address');
   if (!(await text('[data-pick="address"]')).includes('Account 1')) errors.push('receive does not name the public address that it shows');
   if (!(await page.$('.qr path'))) errors.push('receive shows no code');
+  if (!(await page.$eval('.receive-nets', (el) => el.getAttribute('aria-label'))).startsWith('Works on Ethereum')) errors.push('receive does not name the networks of the address');
+  // The address opens and closes. A press on the code copies it, as the button does, and Share gives it to the browser.
+  const middle = () => page.$eval('.receive-address code span', (el) => parseFloat(getComputedStyle(el).fontSize) > 0);
+  if (await middle()) errors.push('receive shows the whole address before a press on it');
+  await page.locator('.receive-address').click();
+  if (!(await middle())) errors.push('receive does not show the whole address after a press on it');
+  await page.evaluate(() => (navigator.clipboard.writeText = async (what) => void (window.copied = what)));
+  await page.waitForSelector('.moon:not([data-down])');
+  await page.locator('.moon-code').click();
+  await page.waitForSelector('.actions button[aria-label="Copied"]', { timeout: 1_500 });
+  await page.locator('button[aria-label="Share the address"]').click();
+  const given = await page.evaluate(() => [window.copied, window.shared]);
+  if (given.some((what) => !/^0x[0-9a-fA-F]{40}$/.test(what))) errors.push(`receive copies and shares ${given}`);
+  await page.waitForSelector('button[aria-label="Copy the address"]');
   // The browser refuses the clipboard: the page says so, and has no error.
   await page.evaluate(() => (navigator.clipboard.writeText = () => Promise.reject(new DOMException('refused', 'NotAllowedError'))));
-  await click('Copy the address');
+  await page.locator('button[aria-label="Copy the address"]').click();
   await page.waitForSelector('.actions [role="alert"]', { timeout: 5_000 });
   await page.evaluate(() => delete navigator.clipboard.writeText);
   await back();

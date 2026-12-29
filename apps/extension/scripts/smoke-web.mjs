@@ -821,7 +821,7 @@ try {
     await page.screenshot({ path: join(shots, 'add-funds.png') });
     await click('An exchange or another wallet');
     await page.waitForSelector('code[data-address="public"]', { visible: true, timeout: 20_000 });
-    check(await page.$eval('[data-screen="receive"]', (el) => /The same address on Ethereum.+ and /.test(el.textContent)), 'Receive does not name the networks for an exchange');
+    check(await page.$eval('[data-screen="receive"]', (el) => /^Works on Ethereum.+ and /.test(el.querySelector('.receive-nets').getAttribute('aria-label'))), 'Receive does not name the networks for an exchange');
     await wait(400);
     await page.screenshot({ path: join(shots, 'receive-public.png') });
     // The first deposit: public, and the wallet offers to make it private until the user says no.

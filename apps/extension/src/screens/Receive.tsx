@@ -1,13 +1,15 @@
-/** The address of one account, as a code to scan and as text to copy. The account's row is the way to another one. */
+/** The address of one account, as a code to scan and as text to copy. The account's name is the way to another one. The pictures say what a text would: private or public, and the networks. */
 import { useState } from 'react';
-import type { IconName, Side } from '@ender/design';
+import type { IconName } from '@ender/design';
 import { useStore } from '@ender/react';
 
 import { useNav } from '../nav';
-import { Card, Disc, Icon, LinkButton, Qr, Sheet, Veiled, useLandscape } from '../ui';
+import { Button, Disc, Icon, IconButton, Sheet, Veiled } from '../ui';
+import { NetworkIcon } from '../ui/NetworkIcon';
 import { PRIVATE, hasPrivate, useWallet } from '../wallet';
+import { Moon } from './Moon';
 import { AccountList, SourcePicture, useSources } from './form';
-import { AccountLine, CopyButton, Screen, usePrivateAccount } from './parts';
+import { CopyRefused, Screen, useCopy, usePrivateAccount } from './parts';
 
 const AND = new Intl.ListFormat('en', { type: 'conjunction' });
 
@@ -44,102 +46,96 @@ export const Way = ({ icon, title, tag, meta, busy, disabled, onClick }: { icon:
   </button>
 );
 
-/** The address in full. Its first and last characters stand out: they are the ones that people compare. */
-const Address = ({ address, side }: { address: string; side: Side }) => (
-  <code className="address" data-address={side}>
-    <b>{address.slice(0, 7)}</b>
-    {address.slice(7, -5)}
-    <b>{address.slice(-5)}</b>
-  </code>
-);
+/** The most networks that the screen shows by their icons. */
+const MOST = 6;
 
 /** `address`: the public address that shows first. Without it: the Railgun account. */
 export const Receive = ({ address: first }: { address?: string }) => {
+  const nav = useNav();
   const { sources, addressOf, networks, privateLabel } = useSources();
-  const { accounts } = useStore(useWallet().accounts);
   const railgun = usePrivateAccount();
   // `PRIVATE`, or one public address.
   const [chosen, setChosen] = useState(first ?? PRIVATE);
   const [choosing, setChoosing] = useState(false);
+  const [whole, setWhole] = useState(false);
+  const [wave, setWave] = useState<{ n: number; at: readonly [number, number] }>({ n: 0, at: [50, 50] });
 
   // The address stays the choice when the list has it no more: its last funds went while this screen was open.
   const entry = addressOf(chosen);
   const owner = entry?.address ?? PRIVATE;
-  const side: Side = entry ? 'public' : 'private';
   const address = entry?.address ?? railgun.address;
-  const landscape = useLandscape(address, 'banner', entry ? undefined : railgun.palette);
-  // Where a deposit can become private: the networks to name to an exchange.
-  const mains = networks.filter((n) => !n.isTestnet && hasPrivate(networks, n.key)).map((n) => n.shortName);
-  const publicFirst = accounts.find((a) => !a.archived)?.address;
+  const name = entry ? entry.label : privateLabel;
+  const { state, copy } = useCopy(address);
+  // The networks where a payment to this address arrives.
+  const works = networks.filter((n) => !n.isTestnet && (entry || hasPrivate(networks, n.key)));
   const choose = (next: string): void => {
     setChosen(next);
+    setWhole(false);
     setChoosing(false);
   };
+  /** From the button the wave comes from below, and from a press on the code it comes from there. */
+  const take = (at: readonly [number, number] = [50, 115]): void => {
+    copy();
+    setWave(({ n }) => ({ n: n + 1, at }));
+  };
+  // The user can close the browser's own sheet: there is nothing to say then.
+  const share = (): void => void navigator.share({ text: address }).catch(() => {});
 
   return (
     <>
-      <Screen
-        name="receive"
-        title="Receive"
-        footer={
-          // A new button for another address: "Copied" is about the address that was copied.
-          <CopyButton key={address} text={address} size="lg" block disabled={!address}>
-            Copy the address
-          </CopyButton>
-        }
-      >
-        <Card className="share">
-          {/* Night for the private account, day for a public one, in both themes: the difference shows before a word is read. */}
-          <div className="share-art" data-sky={entry ? 'day' : 'night'} style={address ? landscape : undefined} aria-hidden="true" />
-          <button type="button" className="share-who" data-pick="address" aria-haspopup="dialog" onClick={() => setChoosing(true)}>
-            <SourcePicture owner={owner} size={44} />
-            <span className="row-main">
-              <span className="row-title">{entry ? entry.label : privateLabel}</span>
-              <span className="row-meta">
-                <AccountLine owner={owner} />
+      {/* The night and the ground are dark in both themes. */}
+      <div className="receive tinted" data-theme="dark" data-kind={entry ? 'day' : 'night'}>
+        <div className="receive-in">
+          <Moon address={address} night={!entry} palette={entry ? undefined : railgun.palette} label={`A code of the address of ${name}`} wave={state === 'copied' ? wave.n : 0} at={wave.at} onTouch={take} />
+          <header className="bar">
+            <IconButton icon="back" label="Back" onClick={nav.back} />
+            <h1 className="sr">Receive</h1>
+            <button type="button" className="receive-who" data-pick="address" aria-haspopup="dialog" onClick={() => setChoosing(true)}>
+              <SourcePicture owner={owner} size={28} />
+              <span className="row-title">{name}</span>
+              <Icon name="chevronDown" size={16} />
+            </button>
+          </header>
+          <main className="receive-foot" data-screen="receive">
+            <span className="receive-nets" role="img" aria-label={`Works on ${AND.format(works.map((n) => n.shortName))}`}>
+              {works.slice(0, MOST).map((n) => (
+                <NetworkIcon key={n.key} network={n} size={24} />
+              ))}
+              {works.length > MOST && <i>+{works.length - MOST}</i>}
+            </span>
+            {address ? (
+              // The first and the last characters stand out: they are the ones that people compare.
+              <button type="button" className="receive-address" aria-expanded={whole} aria-label={whole ? 'Show less of the address' : 'Show the whole address'} onClick={() => setWhole(!whole)}>
+                <code data-address={entry ? 'public' : 'private'}>
+                  <b>{address.slice(0, 7)}</b>
+                  <span>{address.slice(7, -5)}</span>
+                  <b>{address.slice(-5)}</b>
+                </code>
+              </button>
+            ) : (
+              // The private address comes from RAILGUN's engine, which starts after the unlock.
+              <span className="receive-address" data-address="coming" role="status">
+                <span className="sr">The address comes when Railgun opens.</span>
               </span>
-            </span>
-            <span className="share-more">
-              <Icon name="chevronDown" size={18} />
-            </span>
-          </button>
-          {address ? (
-            <>
-              <Qr text={address} size={184} label={`A code of the address of ${entry ? entry.label : privateLabel}`} />
-              <Address address={address} side={side} />
-            </>
-          ) : (
-            // The private address comes from RAILGUN's engine, which starts after the unlock.
-            <div className="ghost qr-wait" data-address="coming">
-              <i />
-              The address comes when Railgun opens.
-            </div>
-          )}
-        </Card>
-        <ul className="share-facts">
-          <li>
-            <Icon name="check" size={16} />
-            {!entry ? 'Only a RAILGUN wallet can pay it' : entry.site ? `Only ${entry.label} uses this address` : 'Any wallet or exchange can pay it'}
-          </li>
-          {entry && !entry.site && mains.length > 1 && (
-            <li>
-              <Icon name="nodes" size={16} />
-              The same address on {AND.format(mains)}
-            </li>
-          )}
-          <li>
-            <Icon name={entry ? 'show' : 'hide'} size={16} />
-            {!entry ? 'The chain hides who pays, and how much' : entry.account?.autoShield ? 'Anyone can see it arrive. Then the wallet makes it private' : 'Anyone can see who pays, and how much'}
-          </li>
-        </ul>
-        {!entry && publicFirst && (
-          <p className="share-other">
-            <LinkButton onClick={() => choose(publicFirst)}>
-              Receive from an exchange
-            </LinkButton>
-          </p>
-        )}
-      </Screen>
+            )}
+          </main>
+          <div className="actions receive-acts">
+            {state === 'refused' && <CopyRefused />}
+            <Button size="lg" aria-label={state === 'copied' ? 'Copied' : 'Copy the address'} data-state={state} disabled={!address} onClick={() => take()}>
+              <span className="swap-icon">
+                <Icon name="copy" size={20} />
+                <Icon name="check" size={20} />
+              </span>
+            </Button>
+            {/* Not every browser can share. */}
+            {'share' in navigator && (
+              <Button variant="secondary" size="lg" aria-label="Share the address" disabled={!address} onClick={share}>
+                <Icon name="share" size={20} />
+              </Button>
+            )}
+          </div>
+        </div>
+      </div>
       <Sheet title="Receive into" open={choosing} onClose={() => setChoosing(false)}>
         <AccountList name="receive-into" accounts={sources.map((s) => ({ ...s, note: s.worth && <Veiled>{s.worth}</Veiled> }))} chosen={owner} onPick={choose} />
       </Sheet>

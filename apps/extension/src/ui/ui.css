@@ -629,7 +629,6 @@ button { cursor: pointer; }
 /* The empty lists of home. */
 [data-list] > .list-note { padding-block: 20px 10px; text-align: center; }
 .ghost { display: flex; align-items: center; gap: 12px; height: 54px; margin: 6px 24px 0; padding: 0 12px; border: 1px dashed var(--line-2); border-radius: var(--radius-control); color: var(--fg-3); font: 400 var(--size-label)/18px var(--font-ui); }
-.qr-wait { flex-direction: column; justify-content: center; width: 184px; height: 184px; margin: 0; padding: 20px; border-radius: var(--radius-control); text-align: center; }
 /* A transaction that runs, at the top of the activity. */
 .prog { margin: 4px 16px 0; padding: 6px 6px 16px; }
 .prog.bad { border-color: color-mix(in srgb, var(--negative) 45%, transparent); }
@@ -659,33 +658,85 @@ button { cursor: pointer; }
 .account-list { min-height: calc(var(--rows) * 62px); }
 .account-list > .list-note { text-align: center; }
 
-/* Receive: one account's picture, code and address on one card. */
-.share { display: grid; justify-items: center; overflow: hidden; margin: 0 16px; padding: 0 0 14px; }
-.share-art { width: 100%; aspect-ratio: 328 / 76; background-size: 100% 100%; }
-[data-sky=day] { background-image: var(--landscape-day); }
 [data-sky=night] { background-image: var(--landscape-night); }
-.share-who { display: flex; align-items: center; gap: 14px; width: 100%; padding: 8px 14px 12px 16px; border: 0; background: none; text-align: left; }
-/* The picture stands on the edge of the landscape. */
-.share-who > :first-child { margin-top: -20px; }
-.share-who .sigil { box-shadow: 0 0 0 3px var(--surface); }
-.share-who .row-title { font-size: var(--size-title); line-height: 22px; }
-.share-more { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--surface-2); transition: background-color var(--time-quick), transform var(--time-state) var(--ease); }
-.share-who:active .share-more { transform: scale(0.94); }
-@media (hover: hover) { .share-who:hover .share-more { background: color-mix(in srgb, var(--fg) 12%, var(--surface-2)); } }
-.share .qr { border-radius: var(--radius-small); }
-/* A 0zk address has four lines, and its last characters do not stand alone. */
-.share .address { max-width: calc(34ch + 2px); padding: 12px 0 0; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--fg-2); font-size: var(--size-small); line-height: 17px; text-align: center; }
-.share .address[data-address=public] { max-width: 100%; }
-.share .address b { color: var(--fg); font-weight: 600; }
-.share-facts { display: grid; gap: 8px; margin: 0; padding: 14px 24px 0; list-style: none; }
-.share-facts li { display: flex; align-items: flex-start; gap: 10px; font: 500 var(--size-label)/18px var(--font-ui); }
-.share-facts .icon { flex: none; margin-top: 1px; color: var(--fg-2); }
-/* A short window, as the browser's popup: what the chain shows stays in view. */
-@media (max-height: 640px) {
-  .share-art { aspect-ratio: auto; height: 52px; }
-  .share .qr { width: 156px; height: 156px; }
+
+/* Receive: the place of an account from edge to edge, with its code as the moon or the sun. The land
+   stands on `--shore`, and the moon has the space between the bar and the hills. */
+.receive { flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-width: none; container-type: size; background: none; }
+.receive-in {
+  --h: max(100cqh, 500px); --foot: 178px; --shore: calc(var(--h) - var(--foot));
+  --land: min(73.4cqw, var(--h) * .36); --sky-space: calc(var(--shore) - var(--land) * .5 - 66px);
+  --moon: min(90cqw, var(--sky-space), 460px); --moon-top: calc(66px + (var(--sky-space) - var(--moon)) / 2);
+  position: relative; display: flex; flex-direction: column; height: var(--h); overflow: hidden; background: var(--bg);
 }
-.share-other { padding: 14px 24px 0; text-align: center; }
+.receive-in > :not(.place) { position: relative; z-index: 1; }
+.place, .place-sky, .place-land { position: absolute; inset: 0; }
+.place-sky { background: var(--sky-art) 0 calc(var(--shore) - var(--land)) / 100% var(--land) no-repeat, var(--top); }
+.place-land { background: var(--land-art) 0 calc(var(--shore) - var(--land)) / 100% var(--land) no-repeat, linear-gradient(var(--ground), var(--bg) 74px) 0 calc(var(--shore) - 1px) / 100% 100% no-repeat; pointer-events: none; }
+.moon { position: absolute; left: calc(50% - var(--moon) / 2); top: var(--moon-top); width: var(--moon); height: var(--moon); transition: translate 640ms var(--ease); }
+/* Below the horizon: the water hides all of it. */
+.moon[data-down] { translate: 0 calc(var(--shore) - var(--land) * .2 - var(--moon-top)); transition: translate 280ms cubic-bezier(.77, 0, .175, 1); }
+/* No address yet: there is no land to hide it. */
+.moon:not(:has(.moon-code)) { visibility: hidden; }
+@starting-style { .moon { translate: 0 calc(var(--shore) - var(--land) * .2 - var(--moon-top)); } }
+.moon::before { content: ''; position: absolute; inset: -34%; border-radius: 50%; background: radial-gradient(closest-side, #e4f3ff66 55%, #e4f3ff1f 74%, transparent); }
+.moon[data-kind=day]::before { background: radial-gradient(closest-side, #ffe9a8cc 55%, #ffe9a84d 76%, transparent); }
+.moon-face { position: absolute; inset: 0; display: grid; place-items: center; border-radius: 50%; background: #fff9d8; color: #1c2340; }
+/* The craters stay away from the code. */
+[data-kind=night] > .moon-face {
+  background: radial-gradient(circle at 8.5% 41%, #dfeaf2 calc(var(--moon) * .034), transparent calc(var(--moon) * .035)), radial-gradient(circle at 52% 95.5%, #dfeaf2 calc(var(--moon) * .028), transparent calc(var(--moon) * .029)), radial-gradient(circle at 93% 62%, #e4eef5 calc(var(--moon) * .025), transparent calc(var(--moon) * .026)), radial-gradient(circle at 40% 6%, #e4eef5 calc(var(--moon) * .025), transparent calc(var(--moon) * .026)), #fafeff;
+  color: #0a1a2c;
+}
+.moon-code { display: grid; width: 68%; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.moon-code > * { grid-area: 1 / 1; }
+/* A copy goes through the code as a wave of light. The dots do not move: a camera can read them all the time. */
+@property --reach { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
+.moon-wave { pointer-events: none; color: #2f86be; mask: radial-gradient(circle at var(--x) var(--y), transparent calc(var(--reach) - 34%), #000 calc(var(--reach) - 14%), transparent var(--reach)); animation: wave 900ms cubic-bezier(.33, 0, .5, 1) both; }
+@keyframes wave { to { --reach: 136%; } }
+.place [data-fresh] { animation: dawn 420ms ease both; }
+@keyframes dawn { from { opacity: 0; } }
+.receive .bar { justify-content: space-between; height: 66px; padding: 0 12px; }
+/* Its colour changes with the sky, after the moon set. */
+.receive .bar > .icon-btn { width: 44px; height: 44px; color: #fff; transition: color 300ms 280ms, background-color var(--time-quick); }
+.receive[data-kind=day] .bar > .icon-btn { color: #172636; }
+@media (hover: hover) { .receive .bar > .icon-btn:hover { background: #0c121833; } }
+/* In the middle of the bar: the button at the left has its space at the right too. */
+.receive-who { display: flex; align-items: center; gap: 9px; min-width: 0; max-width: calc(100% - 112px); height: 44px; margin: 0 auto; translate: -22px 0; padding: 0 14px 0 9px; border: 0; border-radius: var(--radius-pill); background: #0c1218b8; backdrop-filter: blur(10px); color: #fff; transition: transform var(--time-quick) var(--ease), background-color var(--time-quick); }
+.receive-who:active { transform: scale(.97); }
+@media (hover: hover) { .receive-who:hover { background: #0c1218d9; } }
+.receive-who > .icon { flex: none; }
+/* The moon below takes a press too. */
+.receive-foot { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 8px; min-height: 0; padding: 0 20px; pointer-events: none; }
+.receive-foot > * { pointer-events: auto; }
+.receive-nets { display: flex; align-items: center; }
+.receive-nets > * + * { margin-left: -6px; }
+.receive-nets > .network-icon { border-radius: 50%; box-shadow: 0 0 0 2px var(--bg); }
+.receive-nets > i { display: grid; place-items: center; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 12px; background: var(--surface-2); box-shadow: 0 0 0 2px var(--bg); font: 600 var(--size-tag)/1 var(--font-ui); }
+.receive-address { min-height: 32px; padding: 6px 12px; border: 0; border-radius: var(--radius-control); background: none; color: var(--fg-2); font: 500 var(--size-body)/20px var(--font-mono); transition: background-color var(--time-quick); }
+.receive-address code { font: inherit; }
+.receive-address b { color: var(--fg); font-weight: 600; }
+/* Closed, dots stand for the middle. The text stays whole for a reader of the screen. */
+.receive-address[aria-expanded=false] span { font-size: 0; line-height: 0; }
+.receive-address[aria-expanded=false] span::before { content: '…'; font-size: var(--size-body); }
+/* Open, it goes up over the water, on a ground of its own. A 0zk address has four lines. */
+.receive-address[aria-expanded=true] { max-width: calc(34ch + 26px); padding: 10px 12px; background: #08090ad9; backdrop-filter: blur(10px); font-size: var(--size-small); line-height: 17px; overflow-wrap: anywhere; user-select: text; }
+@media (hover: hover) { .receive-address:is(button):hover { background: #08090ad9; } }
+[data-address=coming]::after { content: ''; display: block; width: 120px; height: 12px; margin: 4px 0; border-radius: var(--radius-tag); background: var(--surface-2); }
+.actions.receive-acts { display: flex; flex-wrap: wrap; width: 100%; max-width: 452px; margin: 0 auto; }
+.receive-acts > .notice { flex: 0 0 100%; }
+.receive-acts > .btn { flex: 1; }
+.receive-acts > .btn-primary { flex: 3; }
+/* The copy icon becomes a check. */
+.swap-icon { display: grid; }
+.swap-icon > .icon { grid-area: 1 / 1; transition: opacity 180ms ease, scale 180ms var(--ease), filter 180ms ease; }
+.swap-icon > :last-child, [data-state=copied] > .swap-icon > :first-child { opacity: 0; scale: .8; filter: blur(3px); }
+[data-state=copied] > .swap-icon > :last-child { opacity: 1; scale: 1; filter: none; }
+@media (prefers-reduced-motion: reduce) {
+  .moon, .moon[data-down] { transition: none; }
+  .moon-wave { display: none; }
+  .place [data-fresh] { animation-duration: 150ms; }
+  .swap-icon > .icon { transition: opacity 150ms ease; scale: 1; filter: none; }
+}
 
 /* ---------- pages of a flow ---------- */
 /* A page of a flow: its content from the top, and its actions at the bottom of the screen. When
@@ -901,7 +952,8 @@ button { cursor: pointer; }
 .sheet-acts { display: flex; gap: 8px; padding: 14px 20px 4px; }
 .sheet-acts .btn { flex: 1; min-width: 0; height: 46px; padding: 0 6px; font-size: var(--size-body); }
 .sheet-acts .btn-primary { flex: 1.5; }
-.qr { display: block; border-radius: var(--radius-control); }
+.qr { display: block; width: 100%; fill: currentColor; }
+.qr-ring { fill: none; stroke: currentColor; }
 
 /* ---------- the screens of the open wallet ---------- */
 .body { padding: 4px 16px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; }
@@ -1204,6 +1256,9 @@ html.web .unlock-card .btn-primary:disabled { opacity: .65; }
   html.web #root:has(.side) { position: fixed; inset: 0 0 0 var(--side); height: auto; display: block; overflow: hidden; }
   html.web .app:has(.side) { max-width: none; height: 100%; min-height: 0; max-height: none; }
   html.web .app > .layer { padding-inline: max(0px, (100% - 720px) / 2); }
+  /* Receive goes from edge to edge, as a wide picture. */
+  html.web .app > .layer:has(> .receive) { padding-inline: 0; }
+  html.web .receive-in { --land: min(36.7cqw, var(--h) * .46); }
   html.web :is(.dock, .scrim, .search-btn) { display: none; }
   html.web .tail { height: 48px; }
   /* More room: a wider gap, and with it the headings and the notes of a card. */

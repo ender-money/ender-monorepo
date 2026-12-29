@@ -16,12 +16,11 @@ import { amountOf, privatePart, tokenAt } from '../wallet/holdings';
 import type { Where } from '../wallet/holdings';
 import { nftImageSrc, sentTitle } from '../wallet/nfts';
 
-/**
- * A button that copies `text`. It says "Copied" for a short time. The browser can refuse the
- * clipboard, for example to a page that does not have the focus: the button then says so.
- */
-export const CopyButton = ({ text, children, ...button }: { text: string; children: string } & Pick<ComponentProps<typeof Button>, 'variant' | 'size' | 'block' | 'disabled'>) => {
+/** Copies `text`, and says "copied" for a short time. The browser can refuse the clipboard, for example to a page that does not have the focus. */
+export const useCopy = (text: string) => {
   const [state, setState] = useState<'idle' | 'copied' | 'refused'>('idle');
+  // "Copied" is about the text that was copied.
+  useEffect(() => setState('idle'), [text]);
   useEffect(() => {
     if (state !== 'copied') return;
     const timer = setTimeout(() => setState('idle'), 1600);
@@ -32,9 +31,18 @@ export const CopyButton = ({ text, children, ...button }: { text: string; childr
       () => setState('copied'),
       () => setState('refused'),
     );
+  return { state, copy };
+};
+
+/** The browser did not give the clipboard. */
+export const CopyRefused = () => <Notice tone="negative">The browser did not allow the copy.</Notice>;
+
+/** A button that copies `text`. It says "Copied" for a short time, or that the browser refused. */
+export const CopyButton = ({ text, children, ...button }: { text: string; children: string } & Pick<ComponentProps<typeof Button>, 'variant' | 'size' | 'block' | 'disabled'>) => {
+  const { state, copy } = useCopy(text);
   return (
     <>
-      {state === 'refused' && <Notice tone="negative">The browser did not allow the copy.</Notice>}
+      {state === 'refused' && <CopyRefused />}
       <Button {...button} icon={state === 'copied' ? 'check' : 'copy'} onClick={copy}>
         {state === 'copied' ? 'Copied' : children}
       </Button>
