@@ -79,10 +79,6 @@ button { cursor: pointer; }
 
 /* ---------- components ---------- */
 .icon { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; display: block; }
-.eye { display: block; flex: none; }
-/* Half of the width, at the nearest whole multiple of the 32-pixel grid, so that every pixel of the
-   drawing is a square of whole pixels. A browser without `round()` takes the plain 50%. */
-.eye-fluid { width: 50%; width: round(nearest, 50%, 32px); height: auto; aspect-ratio: 1; }
 .disc.sigil { overflow: hidden; border: 0; box-shadow: 0 0 0 1px var(--line); }
 .sigil svg { display: block; width: 100%; height: 100%; }
 .disc { border-radius: 50%; background: var(--surface-2); border: 1px solid var(--line); display: inline-grid; place-items: center; color: var(--accent); flex: none; }
@@ -678,7 +674,7 @@ button { cursor: pointer; }
 .share .address b { color: var(--fg); font-weight: 600; }
 .share-facts { display: grid; gap: 8px; margin: 0; padding: 14px 24px 0; list-style: none; }
 .share-facts li { display: flex; align-items: flex-start; gap: 10px; font: 500 var(--size-label)/18px var(--font-ui); }
-.share-facts :is(.icon, .eye) { flex: none; margin-top: 1px; color: var(--fg-2); }
+.share-facts .icon { flex: none; margin-top: 1px; color: var(--fg-2); }
 /* A short window, as the browser's popup: what the chain shows stays in view. */
 @media (max-height: 640px) {
   .share-art { aspect-ratio: auto; height: 52px; }
@@ -1112,7 +1108,7 @@ button { cursor: pointer; }
 .caution > span:first-of-type { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 .chain { display: grid; gap: 6px; }
 .chain-line { display: flex; align-items: center; gap: 8px; font: 500 var(--size-body)/18px var(--font-ui); }
-.chain-line > .eye, .chain-line > .icon { flex: none; }
+.chain-line > .icon { flex: none; color: var(--fg-2); }
 .chain-line > span:not(.sr) { min-width: 0; }
 .chain-key { flex: none; width: 50px; color: var(--fg-3); }
 .chain-hides { color: var(--fg-2); }

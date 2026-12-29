@@ -1,7 +1,7 @@
 /**
  * What the public chain shows of a transaction, and what it hides. The wallet says this before the
  * user confirms: it is the reason for the two balances. Facts as data, in short words: each app
- * draws them as lines, with the eye open for what the chain shows and shut for what it hides.
+ * draws them as lines, with an eye for what the chain shows, and a crossed one for what it hides.
  */
 import type { AddressKind } from './format';
 

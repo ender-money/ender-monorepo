@@ -4,7 +4,7 @@ import type { IconName, Side } from '@ender/design';
 import { useStore } from '@ender/react';
 
 import { useNav } from '../nav';
-import { Card, Disc, Eye, Icon, LinkButton, Qr, Sheet, Veiled, useLandscape } from '../ui';
+import { Card, Disc, Icon, LinkButton, Qr, Sheet, Veiled, useLandscape } from '../ui';
 import { PRIVATE, hasPrivate, useWallet } from '../wallet';
 import { AccountList, SourcePicture, useSources } from './form';
 import { AccountLine, CopyButton, Screen, usePrivateAccount } from './parts';
@@ -128,7 +128,7 @@ export const Receive = ({ address: first }: { address?: string }) => {
             </li>
           )}
           <li>
-            <Eye size={16} still shut={!entry} />
+            <Icon name={entry ? 'show' : 'hide'} size={16} />
             {!entry ? 'The chain hides who pays, and how much' : entry.account?.autoShield ? 'Anyone can see it arrive. Then the wallet makes it private' : 'Anyone can see who pays, and how much'}
           </li>
         </ul>

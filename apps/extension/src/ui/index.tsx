@@ -6,7 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useMemo, useR
 import { createPortal } from 'react-dom';
 import qrcode from 'qrcode-generator';
 import type { ButtonHTMLAttributes, CSSProperties, HTMLAttributes, InputHTMLAttributes, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
-import { BLINK, EYE_16, EYE_32, avatarSvg, blinkClosure, exactParts, eyeRuns, icons, landscapeSvg, motion, rounded, usd, walletPalettes, addressPalette } from '@ender/design';
+import { avatarSvg, exactParts, icons, landscapeSvg, motion, rounded, usd, walletPalettes, addressPalette } from '@ender/design';
 import type { ChainFacts, IconName, IconShape, Round, WalletPalette } from '@ender/design';
 import { useSheetStep } from '../back';
 import { paletteStyle } from '../theme';
@@ -189,62 +189,6 @@ export const useSlide = <E extends HTMLElement>(count: number, chosen: number, p
     };
   }, []);
   return box;
-};
-
-/** The times of the lids when the eye shuts to hide the balances, and when it opens again, in milliseconds. */
-const SHUT = 170;
-const OPEN = 260;
-
-/**
- * The eye. `size` must be a multiple of 16: a multiple of 32 uses the large drawing, and the other
- * sizes the small one. `fluid` in place of a size: half of the width that it is in, for the large eye
- * of a page. It blinks unless `still` is set or the system asks for less motion. `shut` closes the
- * lids, and they stay closed. A number from 0 to 1 closes them that far: an eye at rest.
- */
-export const Eye = ({ size = 64, fluid = false, still = false, shut = false, label }: { size?: number; fluid?: boolean; still?: boolean; shut?: boolean | number; label?: string }) => {
-  const eye = fluid || size % 32 === 0 ? EYE_32 : EYE_16;
-  const half = eye.size / 2;
-  const to = Number(shut);
-  // The lid in whole rows, so that a frame that moves no row draws nothing.
-  const [lid, setLid] = useState(Math.round(to * half));
-  // The same number, for a move that starts where the last one stopped.
-  const at = useRef(lid);
-  useEffect(() => {
-    const set = (rows: number): void => {
-      at.current = rows;
-      setLid(rows);
-    };
-    if (lessMotion()) return set(Math.round(to * half));
-    let frame = 0;
-    /** Moves the lids for `total` milliseconds. `closure` gives how far they are shut, 0 to 1, at each time. */
-    const run = (closure: (ms: number) => number, total: number): void => {
-      const start = performance.now();
-      const step = (now: number): void => {
-        const ms = Math.min(now - start, total);
-        set(Math.round(closure(ms) * half));
-        if (ms < total) frame = requestAnimationFrame(step);
-      };
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(step);
-    };
-    const from = at.current / half;
-    const time = to > from ? SHUT : OPEN;
-    if (from !== to) run((ms) => from + (to - from) * (ms / time), time);
-    // Only an open eye blinks.
-    const timer = to > 0 || still ? undefined : setInterval(() => run(blinkClosure, BLINK.close + BLINK.hold + BLINK.open), BLINK.every);
-    return () => {
-      clearInterval(timer);
-      cancelAnimationFrame(frame);
-    };
-  }, [to, still, half]);
-  const runs = useMemo(() => eyeRuns(eye, lid / half), [eye, lid, half]);
-  return (
-    <svg className={fluid ? 'eye eye-fluid' : 'eye'} width={fluid ? undefined : size} height={fluid ? undefined : size} viewBox={`0 0 ${eye.size} ${eye.size}`} shapeRendering="crispEdges" role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
-      {runs.map((r) => (
-        <rect key={`${r.x}-${r.y}`} x={r.x} y={r.y} width={r.width} height={1} fill={r.color} />
-      ))}
-    </svg>
-  );
 };
 
 /** The small, theme-independent version of this address's landscape. */
@@ -441,15 +385,15 @@ export const Caution = ({ children, help }: { children: ReactNode; help?: ReactN
 );
 
 /**
- * What the public chain shows of a transaction ("Public", the eye open) and what it hides
- * ("Hidden", the eye shut), in short words. The two words carry the meaning: at 16 pixels the eye
+ * What the public chain shows of a transaction ("Public", an eye) and what it hides
+ * ("Hidden", an eye with a line through it), in short words. The two words carry the meaning: the eye
  * alone does not, and a line that needs a click to be understood is not said. A reader hears the
  * longer words before each list.
  */
 export const OnChain = ({ facts }: { facts: ChainFacts }) => (
   <div className="chain" data-chain>
     <p className="chain-line" title="Anyone can read this on the chain">
-      <Eye size={16} still />
+      <Icon name="show" size={16} />
       <span className="chain-key" aria-hidden="true">
         Public
       </span>
@@ -458,7 +402,7 @@ export const OnChain = ({ facts }: { facts: ChainFacts }) => (
     </p>
     {facts.hides.length > 0 && (
       <p className="chain-line chain-hides" title="The chain does not show this">
-        <Eye size={16} still shut />
+        <Icon name="hide" size={16} />
         <span className="chain-key" aria-hidden="true">
           Hidden
         </span>
