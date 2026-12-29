@@ -368,7 +368,7 @@ try {
   await page.waitForSelector('.seg .live.bad', { timeout: 20_000 });
   await page.waitForSelector('.prog.bad');
   await shoot('home-failed');
-  await page.locator('.prog-top').click();
+  await page.locator('.prog .row-btn').click();
   await screen('send-failed');
   await click('Close');
   await screen('home');
@@ -408,9 +408,9 @@ try {
   // The public addresses: one address in its sheet, a new address, the archive.
   await view('Public addresses', 'public');
   await shoot('public');
-  const addressRows = () => page.$$eval('[data-screen="public"] > .row .row-title:first-child', (titles) => titles.map((el) => el.textContent));
+  const addressRows = () => page.$$eval('[data-screen="public"] > .card-list .row-main > .row-title', (titles) => titles.map((el) => el.textContent));
   if ((await addressRows()).join() !== 'Account 1,NFT drops,Payroll,Uniswap') errors.push(`the public addresses are ${await addressRows()}`);
-  if ((await page.$$('[data-screen="public"] .marks [role="img"]')).length !== 2) errors.push('the list does not mark the address of the connected site and the address that makes incoming funds private');
+  if ((await page.$$('[data-screen="public"] > .card-list [data-state]')).length !== 2) errors.push('the list does not mark the address of the connected site and the address that makes incoming funds private');
   await click('Account 1');
   await sheetIs('address');
   if (!/^0x[0-9a-f]{40}$/.test(await text('dialog[open] .address'))) errors.push('the sheet of an address does not show the address');
@@ -492,7 +492,7 @@ try {
   // RAILGUN's fee rounds up and what arrives rounds down; the exact values are on hover.
   for (const part of ['0.149877 ETH', 'FromAccount 1 · Ethereum', 'RAILGUN fee~0.0003747 ETH', 'Arrives private~0.1495 ETH', 'Network fee≤ $0.42', 'ThenPrivate'])
     if (!moved.includes(part)) errors.push('the review of "make private" does not show "' + part + '"');
-  const exactOf = (label) => page.$eval('dialog[open] [data-sheet="review"]', (el, label) => [...el.querySelectorAll('.kvrow')].find((r) => r.querySelector('.k')?.textContent === label)?.querySelector('.num')?.title, label);
+  const exactOf = (label) => page.$eval('dialog[open] [data-sheet="review"]', (el, label) => [...el.querySelectorAll('.kv')].find((r) => r.querySelector('.k')?.textContent === label)?.querySelector('.num')?.title, label);
   if ((await exactOf('RAILGUN fee')) !== '0.0003746925' || (await exactOf('Arrives private')) !== '0.1495023075') errors.push('the review of "make private" does not have the exact fee and the exact amount that arrives on hover');
   // The title names the private balance; the network is on the line "From".
   for (const part of ['ToPrivate balance', 'NetworkEthereum']) if (moved.includes(part)) errors.push(`the review of "make private" repeats "${part}"`);
@@ -913,13 +913,13 @@ try {
 
   // Settings: the theme, the wallet's name, the networks.
   await view('Settings', 'settings');
-  if (!(await text('[data-opens]')).includes('Extension display')) errors.push('Extension display has no visible label');
+  if (!(await text('[data-screen="settings"]')).includes('The toolbar icon opens')) errors.push('the choice of what the toolbar icon opens has no visible label');
   await shoot('settings');
   const forced = () => page.evaluate(() => document.documentElement.dataset.theme ?? null);
   await click('Dark', 'label');
   if ((await forced()) !== 'dark') errors.push('the dark theme is not set on the page');
   // The Home override changes the wallet's art only. Automatic restores the address palette.
-  const artwork = () => page.$$eval('.bar-top .wname .sigil, [data-screen="public"] > .row .sigil', (marks) => marks.map((el) => el.innerHTML));
+  const artwork = () => page.$$eval('.bar-top .wname .sigil, [data-screen="public"] > .card-list .row .sigil', (marks) => marks.map((el) => el.innerHTML));
   const [originalAvatar, ...addresses] = await artwork();
   await click('System', 'label');
   await click('Home palette');
@@ -1017,11 +1017,11 @@ try {
   await click('Networks');
   await screen('networks');
   if ((await page.$eval(testnets, (el) => el.getAttribute('aria-checked'))) !== 'false') errors.push('a new wallet has the test networks on');
-  const mainnets = await page.$$eval('[data-screen="networks"] .row .row-title', (titles) => titles.map((el) => el.textContent));
+  const mainnets = await page.$$eval('.net-configured .row-main > .row-title', (titles) => titles.map((el) => el.textContent));
   if (mainnets.join() !== 'Ethereum,Arbitrum,Polygon,BSC') errors.push(`with the test networks off, the networks are ${mainnets}`);
   await page.locator(testnets).click();
   await page.waitForSelector(`${testnets}[aria-checked="true"]`);
-  const nets = await page.$$eval('[data-screen="networks"] .row', (rows) => rows.map((row) => row.textContent));
+  const nets = await page.$$eval('.net-configured .row', (rows) => rows.map((row) => row.textContent));
   if (nets.length !== 5 || !/^EthereumChain 1 · eth\.drpc\.org\$[\d,]+\.\d\d$/.test(nets[0]) || !nets[4].endsWith('$0.00')) errors.push('the networks are ' + nets.join(' | '));
   if ((await page.$$('.net-configured button.row')).length !== 5) errors.push('a pre-added network cannot be opened');
   await shoot('networks');
@@ -1246,9 +1246,9 @@ try {
   await back('settings');
   // A site that is not connected keeps its address. The address is in the list while it has funds.
   await view('Public addresses', 'public');
-  const afterDisconnect = await page.$$eval('[data-screen="public"] > .row .row-title:first-child', (titles) => titles.map((el) => el.textContent));
+  const afterDisconnect = await page.$$eval('[data-screen="public"] > .card-list .row-main > .row-title', (titles) => titles.map((el) => el.textContent));
   if (!afterDisconnect.includes('Uniswap') || afterDisconnect.includes('app.example.org')) errors.push(`after the two disconnects, the public addresses are ${afterDisconnect}`);
-  if (await page.$('[data-screen="public"] .marks [aria-label="The site is connected"]')) errors.push('a site that is not connected has the mark of a connected site');
+  if (await page.$('[data-screen="public"] [data-state="connected"]')) errors.push('a site that is not connected has the mark of a connected site');
 
   // A balance that is too small for the amount field: an address gets a very small amount, and
   // "Max" moves all of it. In dollars the field shows nothing of it, and in the token all its digits:
@@ -1531,7 +1531,7 @@ try {
     if (url.includes('rpc.example.com')) await shoot('add-network-refused');
   }
   if ((await addNetwork('31337', `http://127.0.0.1:8545/${KEY_IN_URL}`)) !== null) errors.push('the network was not added');
-  const netRows = await page.$$eval('[data-screen="networks"] .row', (rows) => rows.map((row) => row.textContent));
+  const netRows = await page.$$eval('.net-configured .row', (rows) => rows.map((row) => row.textContent));
   if (netRows.length !== 6 || !netRows[5].startsWith('LocalChain 31337 · 127.0.0.1:8545')) errors.push(`the networks after the add: ${netRows.join(' | ')}`);
   // Every network opens, regardless of how it was added.
   if ((await page.$$('.net-configured button.row')).length !== 6) errors.push('a network could not be opened');
@@ -1541,7 +1541,7 @@ try {
   // A token by its contract, on that network: a refusal, then what the wallet read, with the way back.
   await click('Tokens', 'button.row');
   await screen('tokens');
-  if ((await page.$$('[data-screen="tokens"] .row')).length !== 1) errors.push('the list of the tokens that are not built in does not have the sample "USDC"');
+  if ((await page.$$('[data-screen="tokens"] .card-list .row')).length !== 1) errors.push('the list of the tokens that are not built in does not have the sample "USDC"');
   await shoot('tokens');
   await click('Add a token');
   await screen('add-token');
@@ -1580,7 +1580,7 @@ try {
   await readToken();
   await click('Done');
   await screen('tokens');
-  if ((await page.$$('[data-screen="tokens"] .row')).length !== 2) errors.push('the list of the tokens does not have the token that the user added');
+  if ((await page.$$('[data-screen="tokens"] .card-list .row')).length !== 2) errors.push('the list of the tokens does not have the token that the user added');
   await shoot('tokens-added');
   await back('settings');
   await view('Home', 'home');
@@ -1661,7 +1661,7 @@ try {
   if (!(await text('[data-sheet="confirm-change"]')).includes('funds stay on the chain')) errors.push('missing network removal explanation');
   await click('Remove', 'button', '[data-sheet="confirm-change"]');
   await sheetGone();
-  await page.waitForFunction(() => document.querySelectorAll('[data-screen="networks"] .row').length === 5);
+  await page.waitForFunction(() => document.querySelectorAll('.net-configured .row').length === 5);
   // No page has the URL, with its key: only its host.
   if ((await page.content()).includes(KEY_IN_URL) || JSON.stringify(await page.evaluate(() => ({ ...localStorage }))).includes(KEY_IN_URL)) errors.push('a page or its storage has the URL of the network that the user added');
   await back('settings');

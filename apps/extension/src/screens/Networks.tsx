@@ -5,14 +5,13 @@ import { BUILT_IN_NETWORKS } from '@ender/sdk';
 
 import { useNav } from '../nav';
 import { bundledDirectory, networkLabel, rpcPrivacy, searchDirectory, type DirectoryNetwork } from '../network-directory';
-import { Button, Caution, Disclosure, Field, Icon, IconButton, KeyValue, Notice, Row, Segmented, Sheet, SheetTop, Switch, Veiled, useFail } from '../ui';
+import { Button, Card, Caution, Disc, Disclosure, Field, IconButton, KeyValue, LinkButton, Notice, Row, SectionHeader, Segmented, Sheet, SheetTop, Switch, Veiled, useFail } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
 import { useWallet, type Network, type NetworkForm } from '../wallet';
 import { worthText } from '../wallet/holdings';
 import { Screen } from './parts';
 import { ConfirmChange, DecimalDefault, DecimalWarning } from './ConfirmChange';
 
-const chevron = <span className="chev"><Icon name="chevronRight" size={16} /></span>;
 const samples = [{ name: 'Base', chainId: 8453 }, { name: 'Optimism', chainId: 10 }, { name: 'Avalanche', chainId: 43114 }];
 
 export const Networks = () => {
@@ -31,51 +30,44 @@ export const Networks = () => {
     <>
       <Screen name="networks" title="Networks">
         <div className="net-page">
-          <div className="net-heading">
-            <h2>My networks</h2>
-            <span>Testnets <Switch label="Show testnets" checked={showTestnets} onChange={(on) => void wallet.networks.setShowTestnets(on).catch(fail)} /></span>
-          </div>
+          <SectionHeader
+            title="My networks"
+            action={<span className="sec-switch">Testnets <Switch label="Show testnets" checked={showTestnets} onChange={(on) => void wallet.networks.setShowTestnets(on).catch(fail)} /></span>}
+          />
           {!!hiddenSavedTestnets && (
             <p className="caption" role="status">
               {hiddenSavedTestnets} {hiddenSavedTestnets === 1 ? 'testnet' : 'testnets'} hidden.{' '}
-              <button type="button" className="link" onClick={() => void wallet.networks.setShowTestnets(true).catch(fail)}>Show testnets</button>
+              <LinkButton onClick={() => void wallet.networks.setShowTestnets(true).catch(fail)}>Show testnets</LinkButton>
             </p>
           )}
           {!networks.length && <p className="caption">Add or restore a network to see balances here.</p>}
-          {!!networks.length && <div className="net-group net-configured">
+          {!!networks.length && <Card list className="net-configured">
             {networks.map((n) => {
               const worth = n.isTestnet || n.builtIn ? worthText(holdings, tokens, { network: n.key }) : null;
               const waiting = loading && !holdings.some((h) => h.network === n.key);
               return (
                 <Row key={n.key} leading={<NetworkIcon network={n} />} title={n.shortName}
                   meta={`Chain ${n.chainId} · ${n.isTestnet ? 'Testnet' : n.rpcHost ?? networkLabel(n)}`}
-                  end={<><span className="row-value"><Veiled>{waiting ? '…' : worth ?? '—'}</Veiled></span>{chevron}</>}
+                  trailing={<Veiled>{waiting ? '…' : worth ?? '—'}</Veiled>} opens
                   onClick={() => setOpen(n.key)} />
               );
             })}
-          </div>}
-          <h2>More networks</h2>
-          <div className="net-group">
-            <button type="button" className="net-action" onClick={() => setBrowse(true)}>
-              <span className="net-action-icon"><Icon name="search" size={19} /></span>
-              <span className="row-main"><strong className="row-title">Browse Chainlist</strong><span className="row-meta">Search by name or chain ID</span></span>
-              <span className="net-samples">{samples.map((n) => <NetworkIcon key={n.chainId} network={n} size={24} />)}</span>
-              {chevron}
-            </button>
-            <button type="button" className="net-action" onClick={() => nav.go({ name: 'add-network' })}>
-              <span className="net-action-icon"><Icon name="plus" size={20} /></span>
-              <span className="row-main"><strong className="row-title">Add a network</strong><span className="row-meta">Enter details manually</span></span>
-              {chevron}
-            </button>
-          </div>
+          </Card>}
+          <SectionHeader title="More networks" />
+          <Card list className="net-more">
+            <Row leading={<Disc icon="search" />} title="Browse Chainlist" meta="Search by name or chain ID" opens
+              end={<span className="net-samples">{samples.map((n) => <NetworkIcon key={n.chainId} network={n} size={24} />)}</span>}
+              onClick={() => setBrowse(true)} />
+            <Row leading={<Disc icon="plus" />} title="Add a network" meta="Enter details manually" opens onClick={() => nav.go({ name: 'add-network' })} />
+          </Card>
           <p className="caption">Private balances are available on supported chains only.</p>
           {!!removed.length && <>
-            <h2>Restore networks</h2>
-            <div className="net-group net-restore">
+            <SectionHeader title="Restore networks" />
+            <Card list className="net-restore">
               {removed.map((n) => <Row key={n.key} leading={<NetworkIcon network={n} />} title={n.shortName}
-                meta={`Chain ${n.chainId}`} end={<span className="net-link">Restore</span>}
+                meta={`Chain ${n.chainId}`} end={<span className="link">Restore</span>}
                 onClick={() => void wallet.networks.restore(n.key).catch(fail)} />)}
-            </div>
+            </Card>
           </>}
         </div>
       </Screen>
@@ -147,7 +139,7 @@ const Directory = ({ configured, showTestnets, onPick }: {
         {results.slice(0, limit).map((n) => (
           <Row key={n.chainId} title={n.name} leading={<NetworkIcon network={n} />}
             meta={`Chain ${n.chainId} · ${n.symbol}${n.isTestnet ? ' · Testnet' : ''}`}
-            end={chevron} onClick={() => onPick(n)} />
+            opens onClick={() => onPick(n)} />
         ))}
         {results.length > limit && <Button variant="secondary" block onClick={() => setLimit(limit + PAGE)}>Show more</Button>}
       </div>
@@ -296,11 +288,11 @@ export const AddNetwork = ({ preset, edit }: { preset?: DirectoryNetwork; edit?:
               <NetworkIcon network={preset} size={44} />
               <div><h2>{preset.name}</h2><p className="caption">{source.bundled ? 'Built-in list' : 'Network directory'} · {preset.isTestnet ? 'Testnet' : 'Mainnet'}</p></div>
             </div>
-            <div className="card">
+            <Card>
               <KeyValue label="Chain ID">{preset.chainId}</KeyValue>
               <KeyValue label="Currency">{preset.symbol}</KeyValue>
               <KeyValue label="Explorer">{preset.explorer ? hostOf(preset.explorer) : 'None'}</KeyValue>
-            </div>
+            </Card>
             <Field label="Decimals" name="decimals" inputMode="numeric" value={form.decimals} onText={set('decimals')} error={decimals <= 36 ? null : 'Use 0 to 36.'} />
             <DecimalDefault decimals={defaultDecimals} value={decimals} onReset={set('decimals')} />
           </>

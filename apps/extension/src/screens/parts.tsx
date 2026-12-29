@@ -6,7 +6,7 @@ import type { ChainFacts, IconName } from '@ender/design';
 import { useStore } from '@ender/react';
 
 import { useNav } from '../nav';
-import { Button, Disclosure, Help, Icon, IconButton, Notice, Num, Ring, Sigil, useFail } from '../ui';
+import { Button, Disclosure, Help, Icon, IconButton, LinkButton, Notice, Num, Ring, Sigil, useFail } from '../ui';
 import { useWallet } from '../wallet';
 import type { Holding, Place, Scan, Site, TokenInfo, Transfer, TransferState } from '../wallet';
 import type { PublicAddress } from '../wallet/addresses';
@@ -141,9 +141,9 @@ export const UnreadHistory = ({ scans }: { scans: Scan[] }) => {
       {scans.map((s) => (
         <Notice key={s.network} tone="negative">
           The private activity on {networks.find((n) => n.key === s.network)?.shortName ?? s.network} did not load. {s.history}{' '}
-          <button type="button" className="link" onClick={() => void wallet.portfolio.refresh().catch(fail)}>
+          <LinkButton onClick={() => void wallet.portfolio.refresh().catch(fail)}>
             Try again
-          </button>
+          </LinkButton>
         </Notice>
       ))}
     </div>

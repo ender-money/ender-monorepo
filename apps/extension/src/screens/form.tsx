@@ -10,7 +10,7 @@ import { useStore } from '@ender/react';
 
 import { countOf, sameToken, sourcesOf } from '../send';
 import type { Asset, Source } from '../send';
-import { Disc, Icon, IconButton, Num, Row, Signed, Sigil, TokenMark, Usd, lessMotion } from '../ui';
+import { Card, Disc, Icon, IconButton, Num, Row, Sigil, Signed, TokenMark, Usd, lessMotion } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
 import { PRIVATE, useWallet } from '../wallet';
 import type { TokenInfo } from '../wallet';
@@ -64,7 +64,7 @@ export const UNFINISHED = /^(0x[0-9a-fA-F]{0,40}|0zk[0-9a-z]*|[a-z0-9-]+(\.[a-z0
  */
 export const ReceiverField = ({ to, onTo, chosen, placeholder, hint }: { to: string; onTo: (to: string) => void; chosen: { title: ReactNode; meta?: ReactNode } | null; placeholder: string; hint: string | null }) => (
   <>
-    <div className="send-card">
+    <Card list>
       {chosen ? (
         <div className="to-row" data-to="chosen">
           <Sigil seed={to.trim()} size={36} />
@@ -92,7 +92,7 @@ export const ReceiverField = ({ to, onTo, chosen, placeholder, hint }: { to: str
           />
         </div>
       )}
-    </div>
+    </Card>
     <p id="send-hint" className={hint ? 'send-hint bad' : 'send-hint'} role={hint ? 'alert' : undefined}>
       {hint ?? (to.trim() && !chosen ? 'Type the whole address, or a name such as mira.eth.' : '')}
     </p>
@@ -124,28 +124,22 @@ export const chosenMark = (
 );
 
 /** One row of a form's card. With `onClick` it opens a sheet to choose from. */
-export const Pick = ({ name, picture, title, meta, end, onClick }: { name: string; picture: ReactNode; title: string; meta?: ReactNode; end?: ReactNode; onClick?: () => void }) => {
-  const body = (
-    <>
-      {picture}
-      <span className="row-main">
-        <span className="row-title">{title}</span>
-        {meta && <span className="row-meta">{meta}</span>}
-      </span>
-      {end}
-      {onClick && <Icon name="chevronDown" size={16} />}
-    </>
-  );
-  return onClick ? (
-    <button type="button" className="pick" aria-haspopup="dialog" data-pick={name} onClick={onClick}>
-      {body}
-    </button>
-  ) : (
-    <div className="pick" data-pick={name}>
-      {body}
-    </div>
-  );
-};
+export const Pick = ({ name, picture, end, onClick, ...row }: { name: string; picture: ReactNode; title: string; meta?: ReactNode; end?: ReactNode; onClick?: () => void }) => (
+  <Row
+    {...row}
+    className="pick"
+    data-pick={name}
+    aria-haspopup={onClick && 'dialog'}
+    leading={picture}
+    end={
+      <>
+        {end}
+        {onClick && <Icon name="chevronDown" size={16} />}
+      </>
+    }
+    onClick={onClick}
+  />
+);
 
 /** The row of a source in a form's card. */
 export const SourcePick = ({ source, onClick }: { source: Source; onClick?: () => void }) => (
@@ -464,11 +458,3 @@ export const feeText = (fee: string | null, native: TokenInfo | undefined): Reac
 
 /** What arrives of an amount, after RAILGUN's fee: exact, from the texts. */
 export const arrivesOf = (count: string, railgunFee: string, decimals: number): string => fromUnits(toUnits(count, decimals)! - toUnits(railgunFee, decimals)!, decimals);
-
-/** A line of a review: a name and its value. */
-export const ReviewLine = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div className="kvrow">
-    <span className="k">{label}</span>
-    <span className="q">{children}</span>
-  </div>
-);

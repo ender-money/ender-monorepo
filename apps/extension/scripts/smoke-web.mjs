@@ -153,13 +153,8 @@ try {
     const automaticColour = await primaryColour('.acts');
     const canvas = () => page.$eval('.layer:not([hidden])', (el) => getComputedStyle(el).backgroundColor);
     const homeCanvas = await canvas();
-    // The page of a palette is nearly black in the dark theme: its colour is a hint, never a tint that competes with the artwork.
-    const nearBlack = () => page.$eval('.layer:not([hidden])', (el) => {
-      const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
-      ctx.fillStyle = getComputedStyle(el).backgroundColor;
-      ctx.fillRect(0, 0, 1, 1);
-      return Math.max(...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)) <= 24;
-    });
+    // The dark page is the same for every palette: the colour is in the artwork, not around it.
+    const DARK_PAGE = 'rgb(8, 9, 10)';
     // The icons of the tokens and the networks draw under the page's policy, and none is a request: the web host must not see what the user has.
     const marks = await page.$$eval(':is([data-list="tokens"] .token-mark, .network-icon) img', (images) => images.map((el) => ({ inline: el.src.startsWith('data:'), drawn: el.complete && el.naturalWidth > 0 })));
     check(marks.length > 1 && marks.every((m) => m.inline && m.drawn), `${theme}: the icons are ${JSON.stringify(marks)}`);
@@ -253,7 +248,7 @@ try {
     const openAddress = async () => {
       await click('Public addresses', '.side-nav button');
       await screen('public');
-      await page.locator('[data-screen="public"] > .row-btn').click();
+      await page.locator('[data-screen="public"] > .card-list .row-btn').click();
       await page.waitForSelector('dialog[open] [data-sheet="address"]', { visible: true });
       check(await page.$eval('.address-cover', (el) => el.clientHeight <= 84), 'Address cover takes too much space');
       const colour = await sky('[data-sheet="address"]');
@@ -345,7 +340,7 @@ try {
     }
     check(!await page.$('#background-darkness'), 'Unexpected darkness slider');
     if (theme === 'dark') {
-      check(await nearBlack(), 'Dark mode should have a nearly black page');
+      check(homeCanvas === DARK_PAGE, `the dark page is ${homeCanvas}`);
       await click('Light', '.setting label');
       check(await canvas() !== homeCanvas, 'Light mode retained the dark background');
       await click('System', '.setting label');
@@ -391,7 +386,7 @@ try {
         `${theme}: inconsistent ${preset} palette`);
       colours.add(colour);
       await checkContrast(preset);
-      if (theme === 'dark') check(await nearBlack(), `${preset} makes the dark page too bright`);
+      if (theme === 'dark') check(await canvas() === DARK_PAGE, `${preset} colours the dark page`);
       await page.evaluate(async (name) => {
         const image = new Image();
         image.src = `art/unlock-${name}.svg`;
@@ -401,12 +396,12 @@ try {
     check(colours.size === presets.length, `${theme}: two presets used the same colour`);
     await click('Original mint', '.palette-grid label');
     await checkContrast('Original mint');
-    if (theme === 'dark') check(await canvas() === 'rgb(8, 9, 10)', 'Original mint changed the dark background');
+    if (theme === 'dark') check(await canvas() === DARK_PAGE, 'Original mint changed the dark background');
     check(!await sky('.side') && !await sky('dialog[open] .sheet-body'), `${theme}: mint retained the previous tint`);
     await click('Iris', '.palette-grid label');
     await wait(350);
     const irisCanvas = await canvas();
-    check(irisCanvas !== homeCanvas, `${theme}: unexpected Iris background`);
+    check(theme === 'dark' ? irisCanvas === DARK_PAGE : irisCanvas !== homeCanvas, `${theme}: unexpected Iris background`);
     await shoot('palette');
     await click('Done', 'dialog button');
     await page.waitForFunction(() => !document.querySelector('dialog[open]'));
@@ -492,7 +487,7 @@ try {
     check(await visible('.layer:not([hidden]):not(.base)') && await page.$eval('.side-nav [aria-current="page"]', (el) => el.textContent.includes('Networks')), `${theme}: Networks is not selected`);
     check(await page.$eval('.layer:not([hidden])', (el) => getComputedStyle(el).animationName === 'none'), `${theme}: reduced motion still slides the page`);
     check(await page.evaluate(() => window.catalogRequests === 0), `${theme}: network catalog requested before browsing`);
-    await page.$$eval('.net-group img', (icons) => Promise.all(icons.map((icon) => icon.decode())));
+    await page.$$eval('.net-configured img', (icons) => Promise.all(icons.map((icon) => icon.decode())));
     check(!await page.$('.net-page > p[role="status"]'), 'Untouched testnets should be quiet');
     await shoot('networks');
     // A new testnet will be hidden, but it has never been a mainnet.
@@ -584,7 +579,7 @@ try {
     await click('Remove', '[data-sheet="confirm-change"] button');
     await page.waitForSelector('.net-restore button');
     await page.waitForSelector('dialog[open]', { hidden: true });
-    await click('Browse Chainlist', '.net-action');
+    await click('Browse Chainlist', '.net-more .row-btn');
     await page.waitForSelector('.net-results[data-status="failed"] .row');
     check(await page.$eval('.net-results', (el) => el.textContent.includes('Base') && !el.textContent.includes('Sepolia')), `${theme}: missing built-in results or disabled testnets visible`);
     await shoot('networks-offline');
@@ -612,11 +607,11 @@ try {
     await screen('networks');
     check(await page.$eval('.net-configured', (el) => el.textContent.includes('private.example.com')), `${theme}: custom RPC not used`);
     check(!JSON.stringify(await page.evaluate(() => ({ ...localStorage }))).includes('mock-test-key'), `${theme}: key in local storage`);
-    await click('BNB Smart Chain', '.net-group .row-btn');
+    await click('BNB Smart Chain', '.net-configured .row-btn');
     await click('Remove the network', 'dialog button');
     await click('Remove', '[data-sheet="confirm-change"] button');
     await page.waitForFunction(() => document.querySelectorAll('.net-configured .row-btn').length === 3);
-    await click('Browse Chainlist', '.net-action');
+    await click('Browse Chainlist', '.net-more .row-btn');
     await page.waitForSelector('.net-results[data-status="ready"] .row');
     check(await page.$$eval('.net-results .row', (rows) => rows.length === 2), `${theme}: duplicate or hidden testnet in directory`);
     await page.type('.net-search input', '8453');
@@ -632,7 +627,7 @@ try {
     await page.select('.net-provider select', 'https://base.example.com/');
     await click('Add the network');
     await screen('networks');
-    await click('Base', '.net-group .row-btn');
+    await click('Base', '.net-configured .row-btn');
     await click('Edit network', 'dialog button');
     await screen('add-network');
     await click('More settings', '[data-screen="add-network"] summary');
@@ -642,7 +637,7 @@ try {
     await screen('networks');
     check(!await page.$eval('.net-configured', (el) => el.textContent.includes('Base')), `${theme}: hidden testnet still shown`);
     await click('Show testnets', '.net-page .link');
-    await click('Base', '.net-group .row-btn');
+    await click('Base', '.net-configured .row-btn');
     await click('Remove the network', 'dialog button');
     await click('Remove', '[data-sheet="confirm-change"] button');
     await page.waitForSelector('dialog[open]', { hidden: true });

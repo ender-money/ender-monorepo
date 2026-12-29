@@ -609,7 +609,7 @@ try {
   // 1. The local chain, and the keyed RPC as a second network. The list shows where each one reads from: its host.
   check((await networkForm({ chainId: 31337, rpcUrl: ANVIL_RPC })) === null, 'the form did not add the local chain');
   check((await networkForm({ name: 'Keyed', chainId: 31338, rpcUrl: KEYED_RPC })) === null, 'the form did not add the network of the keyed RPC');
-  const netRows = await page.$$eval('[data-screen="networks"] .row', (rows) => rows.map((r) => r.textContent));
+  const netRows = await page.$$eval('.net-configured .row', (rows) => rows.map((r) => r.textContent));
   check(netRows.some((t) => t.startsWith('AnvilChain 31337 · 127.0.0.1:18545')) && netRows.some((t) => t.startsWith('KeyedChain 31338 · 127.0.0.1:18546')), `the networks after the add: ${netRows.join(' | ')}`);
   await shoot('networks-added');
   // An error of a payment on the keyed network, whose RPC fails: ethers quotes the URL, and the page gets its host.
@@ -660,7 +660,7 @@ try {
   await shoot('read-public');
   await click('Account 1', '.row');
   await page.waitForSelector(`${sheet} [data-sheet="address"]`, { visible: true });
-  const has = await page.$$eval(`${sheet} [data-sheet="address"] .arow`, (rows) => rows.map((r) => r.textContent));
+  const has = await page.$$eval(`${sheet} [data-sheet="address"] .part .row`, (rows) => rows.map((r) => r.textContent));
   check(has.some((t) => t.includes('Anvil ETH') && t.includes('Anvil') && /3 ETH/.test(t)), `the sheet of Account 1 does not have 3 ETH on Anvil: ${has.join(' | ')}`);
 
   // "Make incoming private" is not there yet: a toast says so, and the switch stays off.
@@ -704,9 +704,9 @@ try {
   check(!!saved, 'the rename is not in the address book');
   check(!(await fromCore([['accounts', 'setArchived', [saved?.index, true]]])).answers[1]?.error, 'the archive failed');
   await page
-    .waitForFunction(() => ![...document.querySelectorAll('[data-screen="public"] .row')].some((r) => r.textContent.includes('Rainy day') && !r.querySelector('[aria-label="In the archive"]')), { timeout: 10_000 })
+    .waitForFunction(() => ![...document.querySelectorAll('[data-screen="public"] .row')].some((r) => r.textContent.includes('Rainy day') && !r.querySelector('[data-state="archived"]')), { timeout: 10_000 })
     .catch(() => {});
-  const rainy = await page.$$eval('[data-screen="public"] .row', (rows) => rows.filter((r) => r.textContent.includes('Rainy day')).map((r) => !!r.querySelector('[aria-label="In the archive"]')));
+  const rainy = await page.$$eval('[data-screen="public"] .row', (rows) => rows.filter((r) => r.textContent.includes('Rainy day')).map((r) => !!r.querySelector('[data-state="archived"]')));
   check(rainy.length === 0 || rainy.every(Boolean), 'the archived address is in the list without the mark');
 
   // Receive: a public address, and the private address once the engine has the wallet.
@@ -815,7 +815,7 @@ try {
     await second.$$eval('label', (labels) => labels.find((l) => l.textContent.trim() === 'Activity')?.click());
     await second.waitForSelector('[data-screen="home"] [data-progress="pending"]', { visible: true, timeout: 60_000 }).catch(() => check(false, 'a page that opens while a payment waits for a block does not show it on home'));
     check(((await second.$eval('[data-progress="pending"]', (el) => el.textContent).catch(() => '')) ?? '').includes('0.5'), 'the payment on the home of a new page does not show its amount');
-    await second.locator('[data-progress="pending"] .prog-top').click();
+    await second.locator('[data-progress="pending"] .row-btn').click();
     await second.waitForSelector('[data-screen="send-running"][data-phase="pending"]', { visible: true, timeout: 10_000 }).catch(() => check(false, 'the new page does not open the screen of the payment that runs'));
     // After the block, while the second page is in front.
     return async () => {

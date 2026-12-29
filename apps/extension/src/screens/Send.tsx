@@ -10,11 +10,11 @@ import { useStore } from '@ender/react';
 import { useNav } from '../nav';
 import { assetOf, paidTo, receiversOf, sameAsset, sameReceiver, sourceFor, wantOf } from '../send';
 import type { Asset, Source, Want } from '../send';
-import { Button, Caution, Notice, Num, OnChain, Row, Sheet, Sigil, useFail } from '../ui';
+import { Button, Card, Caution, KeyValue, Notice, Num, OnChain, Row, SectionHeader, Sheet, Sigil, useFail } from '../ui';
 import { NotYet, PRIVATE, useWallet } from '../wallet';
 import type { Review, SendDraft } from '../wallet';
 import { assetKey, tokenAt } from '../wallet/holdings';
-import { AmountInput, AssetList, AssetPick, KindMark, NewTag, ReceiverField, ReviewAmount, ReviewLine, SourceList, SourcePick, SourcePicture, UNFINISHED, arrivesOf, feeText, useAmount, useSources } from './form';
+import { AmountInput, AssetList, AssetPick, KindMark, NewTag, ReceiverField, ReviewAmount, SourceList, SourcePick, SourcePicture, UNFINISHED, arrivesOf, feeText, useAmount, useSources } from './form';
 import { RecipientReview } from './RecipientReview';
 import { Screen } from './parts';
 
@@ -159,7 +159,7 @@ export const Send = ({ token: wantToken, to: wantTo, from: wantOwner, again }: {
           ) : undefined
         }
       >
-        <h2 className="send-label">To</h2>
+        <SectionHeader title="To" />
         <ReceiverField
           to={to}
           onTo={setTo}
@@ -186,7 +186,7 @@ export const Send = ({ token: wantToken, to: wantTo, from: wantOwner, again }: {
           <>
             {receivers.length > 0 && (
               <section aria-label="Recent">
-                <h2 className="send-label">Recent</h2>
+                <SectionHeader title="Recent" />
                 {receivers.map((r) => (
                   <Row
                     key={r}
@@ -204,7 +204,7 @@ export const Send = ({ token: wantToken, to: wantTo, from: wantOwner, again }: {
             )}
             {(privateAddress || addresses.length > 0) && (
               <section aria-label="Your addresses">
-                <h2 className="send-label">Your addresses</h2>
+                <SectionHeader title="Your addresses" />
                 {privateAddress && <Row leading={<SourcePicture owner={PRIVATE} size={40} />} title="Private balance" meta="Make public funds private" onClick={makePrivate} />}
                 {addresses.map((a) => (
                   <Row key={a.address} leading={<Sigil seed={a.address} />} title={a.label} meta={<span className="mono">{short(a.address)}</span>} onClick={() => setTo(a.address)} />
@@ -218,11 +218,11 @@ export const Send = ({ token: wantToken, to: wantTo, from: wantOwner, again }: {
         {kind && !home && !asset && <p className="send-hint">The wallet has nothing to send. Receive a token first.</p>}
         {kind && !home && asset && source && (
           <div className="send-rest">
-            <h2 className="send-label">From</h2>
-            <div className="send-card">
+            <SectionHeader title="From" />
+            <Card list>
               <SourcePick source={source} onClick={() => setSheet('source')} />
               <AssetPick asset={asset} onClick={() => setSheet('asset')} />
-            </div>
+            </Card>
             <AmountInput value={value} asset={asset} holder={secret ? 'The private balance' : source.label} inputRef={amountInput} />
             {problem && (
               <div data-problem role="alert">
@@ -247,22 +247,22 @@ export const Send = ({ token: wantToken, to: wantTo, from: wantOwner, again }: {
               <RecipientReview key={review.id} address={review.to} network={asset.token.network}
                 name={kind === 'name' ? receiver : undefined} owner={own?.label}
                 fresh={!own && paidTo(activity, review.to).times === 0} />
-              <ReviewLine label="From">
+              <KeyValue label="From">
                 {source.label} · {networkName(asset.token.network)}
-              </ReviewLine>
+              </KeyValue>
               {/* A payment from the private balance to a public address leaves it: RAILGUN keeps its fee from the amount. */}
               {review.railgunFee !== null && (
                 <>
-                  <ReviewLine label="RAILGUN fee">
+                  <KeyValue label="RAILGUN fee">
                     <Num value={review.railgunFee} round="up" /> {asset.token.symbol}
-                  </ReviewLine>
-                  <ReviewLine label="Arrives">
+                  </KeyValue>
+                  <KeyValue label="Arrives">
                     <Num value={arrivesOf(review.amount, review.railgunFee, asset.token.decimals)} round="down" /> {asset.token.symbol}
-                  </ReviewLine>
+                  </KeyValue>
                 </>
               )}
               {/* The account that pays: the line of what the chain shows names it, with the link. */}
-              <ReviewLine label="Network fee">{feeText(review.fee, native)}</ReviewLine>
+              <KeyValue label="Network fee">{feeText(review.fee, native)}</KeyValue>
             </div>
             <div className="part">
               <OnChain facts={chainShowsSend(side, paysTo ?? 'public', payer)} />

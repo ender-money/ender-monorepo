@@ -4,7 +4,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { useStore } from '@ender/react';
 import { isAcceptablePassword, scorePassword } from '@ender/sdk';
 
-import { Button, Checkbox, Field, Meter, Notice, Row, SectionHeader, Sheet, Switch } from '../ui';
+import { Button, Card, Checkbox, Field, Meter, Notice, Row, SectionHeader, Sheet, Switch } from '../ui';
 import { useWallet } from '../wallet';
 import { CopyPhrase, Screen } from './parts';
 
@@ -206,27 +206,32 @@ export const Security = ({ phrase }: { phrase?: true }) => {
   return (
     <Screen name="security" title="Security">
       <SectionHeader title="Unlock" />
-      {vault.passkey ? (
-        <Row title="Your passkey opens this wallet" meta={vault.passkey.synced ? 'Saved in your password manager' : 'On this device only'} />
-      ) : (
-        <>
-          <Row
-            title="Unlock with a passkey"
-            meta="Fingerprint, face or PIN"
-            end={<Switch label="Unlock with a passkey" checked={vault.quickUnlock} disabled={vault.busy !== null} onChange={(on) => (on ? open('passkey') : passkeyOff())} />}
-          />
-          <Row title="Change the password" onClick={() => open('password')} />
-        </>
-      )}
+      <Card list>
+        {vault.passkey ? (
+          <Row title="Your passkey opens this wallet" meta={vault.passkey.synced ? 'Saved in your password manager' : 'On this device only'} />
+        ) : (
+          <>
+            <Row
+              title="Unlock with a passkey"
+              meta="Fingerprint, face or PIN"
+              end={<Switch label="Unlock with a passkey" checked={vault.quickUnlock} disabled={vault.busy !== null} onChange={(on) => (on ? open('passkey') : passkeyOff())} />}
+            />
+            <Row title="Change the password" opens onClick={() => open('password')} />
+          </>
+        )}
+      </Card>
       <SectionHeader title="Recovery" />
-      <Row title="Show the recovery phrase" meta={vault.passkey ? `${vault.passkey.saved ? '' : 'Not saved yet. '}The way back if you lose your passkey` : 'The only way to get the wallet back'} onClick={() => open('phrase')} />
-      <div className="body" aria-live="polite">
+      <Card list>
+        <Row title="Show the recovery phrase" opens meta={vault.passkey ? `${vault.passkey.saved ? '' : 'Not saved yet. '}The way back if you lose your passkey` : 'The only way to get the wallet back'} onClick={() => open('phrase')} />
+      </Card>
+      <div className="said" aria-live="polite">
         {note && <Notice tone="success">{note}</Notice>}
         {error && <Notice tone="negative">{error}</Notice>}
-        <Button variant="danger" size="lg" block onClick={() => open('delete')}>
-          Delete the wallet from this browser
-        </Button>
       </div>
+      {/* Apart from the rest: the one action here that takes something away. */}
+      <Card list className="apart">
+        <Row danger title="Delete the wallet from this browser" meta={vault.passkey ? 'Your passkey or the recovery phrase gets it back' : 'You need the recovery phrase to get it back'} opens onClick={() => open('delete')} />
+      </Card>
 
       {/* `secret`: a password is in these forms, and an operation that ends after a close must find its form gone (`here`). */}
       <Sheet title="Turn on the passkey" open={sheet === 'passkey'} onClose={close} secret>

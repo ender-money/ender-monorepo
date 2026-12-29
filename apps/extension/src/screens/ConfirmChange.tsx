@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { fromUnits } from '@ender/design';
-import { Button, KeyValue, Notice, Sheet } from '../ui';
+import { Button, KeyValue, LinkButton, Notice, Sheet } from '../ui';
 
 export function ConfirmChange({ title, action, danger, busy, onConfirm, onCancel, children }: {
   title: string;
@@ -29,7 +29,7 @@ export function DecimalDefault({ decimals, value, onReset }: { decimals?: number
   return (
     <div className="decimal-default caption">
       <span>Ender default · {decimals} decimals</span>
-      {value !== decimals && <button type="button" className="link" onClick={() => onReset(String(decimals))}>Use default</button>}
+      {value !== decimals && <LinkButton onClick={() => onReset(String(decimals))}>Use default</LinkButton>}
     </div>
   );
 }

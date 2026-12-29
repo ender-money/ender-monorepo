@@ -207,12 +207,23 @@ export const text = {
   /** The title of a bar and of a sheet. */
   section: { font: 'ui', size: 15, line: 20, weight: 600 },
   /** The first line of a row. */
-  body: { font: 'ui', size: 14.5, line: 19, weight: 600 },
+  body: { font: 'ui', size: 15, line: 20, weight: 600 },
   /** The second line of a row. */
-  meta: { font: 'ui', size: 12.5, line: 17, weight: 400 },
+  meta: { font: 'ui', size: 13, line: 18, weight: 400 },
   caption: { font: 'ui', size: 12, line: 16, weight: 500 },
-  address: { font: 'mono', size: 13.5, line: 19, weight: 500 },
+  address: { font: 'mono', size: 13, line: 19, weight: 500 },
 } satisfies Record<string, TextStyle>;
 
-/** Corner radii in points. Buttons, chips and the dock are pills. */
-export const radius = { pill: 999, card: 22, field: 18 };
+/** Corner radii in points, all of them. */
+export const radius = {
+  /** A chip, a row of choices, the dock. */
+  pill: 999,
+  /** A sheet, and the wallet's own panel on a wide screen. */
+  sheet: 26,
+  card: 22,
+  /** What the user touches: a button, a field, a row, a notice. */
+  control: 16,
+  /** What lies in a control: an option of a menu, a small picture. */
+  small: 12,
+  tag: 6,
+};

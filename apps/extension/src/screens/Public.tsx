@@ -9,7 +9,7 @@ import { useStore } from '@ender/react';
 
 import { useNav } from '../nav';
 import type { Route } from '../nav';
-import { Button, Field, Help, Icon, IconButton, Num, Row, Sheet, SheetTop, Sigil, Switch, TokenMark, Usd, Veiled, useFail, useLandscape } from '../ui';
+import { Button, Card, Field, Help, Icon, IconButton, KeyValue, LinkButton, Num, Row, SectionHeader, Sheet, SheetTop, Sigil, Switch, TokenMark, Usd, Veiled, useFail, useLandscape } from '../ui';
 import { useWallet } from '../wallet';
 import type { TokenInfo } from '../wallet';
 import { listedAddresses, publicAddresses } from '../wallet/addresses';
@@ -49,7 +49,7 @@ export const Public = ({ open, onOpen: setOpen }: { open: PublicSheet; onOpen: (
           New
         </Button>
       </div>
-      <div className="sum">
+      <Card className="sum">
         <div className="grow">
           <div className="sum-value">
             <span data-balance="public">
@@ -69,29 +69,18 @@ export const Public = ({ open, onOpen: setOpen }: { open: PublicSheet; onOpen: (
         <Button variant="secondary" onClick={() => nav.go({ name: 'move', to: 'private' })}>
           Make private
         </Button>
-      </div>
-      {shown.map((a) => (
+      </Card>
+      <Card list>{shown.map((a) => (
         <Row
           key={a.address}
           leading={<AddressMark entry={a} />}
           title={a.label}
-          meta={<span className="mono">{short(a.address)}</span>}
-          end={
-            <>
-              <Marks entry={a} old={holdings.find((h) => h.owner === a.address && h.old)?.old} />
-              {worth(a.address) !== null && (
-                <span className="row-title">
-                  <Veiled>{worth(a.address)}</Veiled>
-                </span>
-              )}
-              <span className="chev">
-                <Icon name="chevronRight" size={16} />
-              </span>
-            </>
-          }
+          meta={<><span className="mono">{short(a.address)}</span><States entry={a} old={holdings.find((h) => h.owner === a.address && h.old)?.old} /></>}
+          trailing={worth(a.address) !== null && <Veiled>{worth(a.address)}</Veiled>}
+          opens
           onClick={() => setOpen({ kind: 'address', address: a.address })}
         />
-      ))}
+      ))}</Card>
       <div className="tail" />
 
       <Sheet
@@ -126,9 +115,9 @@ export const Public = ({ open, onOpen: setOpen }: { open: PublicSheet; onOpen: (
                 title={a.label}
                 meta={<span className="mono">{short(a.address)}</span>}
                 end={
-                  <button type="button" className="link" onClick={() => void wallet.accounts.setArchived(a.index, false).catch(fail)}>
+                  <LinkButton onClick={() => void wallet.accounts.setArchived(a.index, false).catch(fail)}>
                     Restore
-                  </button>
+                  </LinkButton>
                 }
               />
             ))}
@@ -145,26 +134,26 @@ export const Public = ({ open, onOpen: setOpen }: { open: PublicSheet; onOpen: (
   );
 };
 
-/** The marks of an address in the list: an old amount, it is in the archive, its site is connected, and it makes what comes in private. */
-const Marks = ({ entry, old }: { entry: PublicAddress; old?: string }) => (
-  <span className="marks">
-    {old && <OldMark reason={old} />}
-    {entry.account?.archived && (
-      <span role="img" aria-label="In the archive" title="In the archive. It is in the list while it has funds.">
-        <Icon name="archive" size={15} />
-      </span>
-    )}
+/** What is special about an address in the list, in words after it: its site is connected, what comes in becomes private, it is in the archive, or its amount is old. */
+const States = ({ entry, old }: { entry: PublicAddress; old?: string }) => (
+  <>
     {entry.site?.connected && (
-      <span role="img" aria-label="The site is connected" title={`Connected: ${entry.label}`}>
-        <Icon name="link" size={15} />
+      <span data-state="connected" title={`Connected: ${entry.label}`}>
+        {' · '}Connected
       </span>
     )}
     {entry.account?.autoShield && (
-      <span role="img" aria-label="It makes what comes in private" title="What comes in goes to the private balance">
-        <Icon name="shield" size={15} />
+      <span data-state="private" title="What comes in goes to the private balance">
+        {' · '}Goes private
       </span>
     )}
-  </span>
+    {entry.account?.archived && (
+      <span data-state="archived" title="In the archive. It is in the list while it has funds.">
+        {' · '}Archived
+      </span>
+    )}
+    {old && <OldMark reason={old} />}
+  </>
 );
 
 type HoldingRow = { token: TokenInfo; network: string; amount: string; old?: string; worth: number };
@@ -202,36 +191,33 @@ const Address = ({ entry, last, rows, onClose }: { entry: PublicAddress; last: b
       {account && <Rename index={account.index} label={account.label} />}
       {site && (
         <div className="part">
-          <div className="kvrow">
-            <span className="k">
-              <Icon name="link" size={15} />
-              {new URL(site.origin).host}
-            </span>
-            <span className={site.connected ? 'q' : 'zero'}>{site.connected ? 'Connected' : 'Not connected'}</span>
-          </div>
+          <KeyValue icon="link" label={new URL(site.origin).host}>
+            {site.connected ? 'Connected' : <span className="zero">Not connected</span>}
+          </KeyValue>
         </div>
       )}
       {account && (
         <div className="part">
-          <div className="arow">
-            <span className="row-main">
-              <span className="row-title">
+          <Row
+            title={
+              <>
                 Make incoming private
                 <Help name="Make incoming private">What arrives here goes into the private balance.</Help>
-              </span>
-            </span>
-            <Switch label="Make incoming private" checked={account.autoShield} onChange={(on) => void wallet.accounts.setAutoShield(account.index, on).catch(fail)} />
-          </div>
+              </>
+            }
+            end={<Switch label="Make incoming private" checked={account.autoShield} onChange={(on) => void wallet.accounts.setAutoShield(account.index, on).catch(fail)} />}
+          />
         </div>
       )}
       <div className="part">
-        <div className="part-title">What it has</div>
+        <SectionHeader title="What it has" />
         {rows.map((h) => (
-          <div key={`${h.token.network} ${h.token.address}`} className="arow">
-            <TokenMark token={h.token} size={32} />
-            <span className="row-main">
-              <span className="row-title">{h.token.name}</span>
-              <span className="row-meta">
+          <Row
+            key={`${h.token.network} ${h.token.address}`}
+            leading={<TokenMark token={h.token} size={32} />}
+            title={h.token.name}
+            meta={
+              <>
                 {h.network}
                 {h.old && (
                   <>
@@ -245,26 +231,26 @@ const Address = ({ entry, last, rows, onClose }: { entry: PublicAddress; last: b
                     <TokenNote token={h.token} />
                   </>
                 )}
-              </span>
-            </span>
-            <span className="row-end">
-              {/* A token with no price has no dollar value. */}
-              {h.token.price !== null && (
-                <span className="q">
-                  <Veiled>
-                    <Usd value={h.worth} round="down" />
-                  </Veiled>
-                </span>
-              )}
-              {/* A sheet: what the address has, rounded down, with the mark. */}
-              <span className="row-meta">
+              </>
+            }
+            // A token with no price has no dollar value.
+            trailing={
+              h.token.price !== null && (
+                <Veiled>
+                  <Usd value={h.worth} round="down" />
+                </Veiled>
+              )
+            }
+            // A sheet: what the address has, rounded down, with the mark.
+            trailingMeta={
+              <>
                 <Veiled unit={h.token.symbol}>
                   <Num value={h.amount} round="down" />
                 </Veiled>
                 {h.old && <OldMark reason={h.old} />}
-              </span>
-            </span>
-          </div>
+              </>
+            }
+          />
         ))}
         {rows.length === 0 && <p className="zero">Nothing.</p>}
       </div>
@@ -338,15 +324,15 @@ const NewAddress = ({ next, onClose }: { next: string; onClose: () => void }) =>
   return (
     <form className="sheet-pad" data-sheet="new" onSubmit={make}>
       <Field label="Name" placeholder={next} value={label} onText={setLabel} maxLength={32} data-autofocus hint="A name for you only." />
-      <div className="arow">
-        <span className="row-main">
-          <span className="row-title">
+      <Row
+        title={
+          <>
             Make incoming private
             <Help name="Make incoming private">What arrives here goes into the private balance.</Help>
-          </span>
-        </span>
-        <Switch label="Make incoming private" checked={autoShield} onChange={setAutoShield} />
-      </div>
+          </>
+        }
+        end={<Switch label="Make incoming private" checked={autoShield} onChange={setAutoShield} />}
+      />
       <Button type="submit" size="lg" block busy={busy}>
         Make the address
       </Button>

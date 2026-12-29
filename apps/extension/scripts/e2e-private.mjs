@@ -480,7 +480,7 @@ try {
   };
   /** The exact value of a line of the open review: the `title` of its number, which the line rounds. Null with no such line. */
   const exactOf = (name) =>
-    page.$$eval(`${review} .kvrow`, (rows, name) => rows.find((r) => r.querySelector('.k')?.textContent === name)?.querySelector('.q .num')?.title.replaceAll(',', '') ?? null, name);
+    page.$$eval(`${review} .kv`, (rows, name) => rows.find((r) => r.querySelector('.k')?.textContent === name)?.querySelector('.q .num')?.title.replaceAll(',', '') ?? null, name);
   /** What the chain shows, hides and links, as the review's lines say it. */
   const chainSays = (shown, kind, facts) => shown.includes(`The chain ${kind}: ${facts}`);
   /** Confirms a review, and waits for the result screen. Gives the newest record. */
@@ -566,7 +566,7 @@ try {
   check(!!railgun && (await allowanceOf(me.address, railgun)) === units('0.02'), 'the allowance after the approve is not exactly 0.02 WETH');
   paid = await feeOf(record.hash);
   check((await ethOf(me.address)) === eth - paid && paid <= units(approveFee ?? '0'), 'the approve did not cost exactly its fee, within the review');
-  await page.locator('[data-progress="done"] .prog-top').click();
+  await page.locator('[data-progress="done"] .row-btn').click();
   await screen('move-done');
   await shoot('shield-weth-approve-done');
   await click('Go to the next step');
@@ -800,7 +800,7 @@ try {
   await shoot('unshield-eth-reopened', '[data-progress]');
   circuits.held = null;
   giveCircuits();
-  await page.locator('[data-progress] .prog-top').click();
+  await page.locator('[data-progress] .row-btn').click();
   let r = await spendDone('Make public', 'move', 'unshield-eth');
   await spendRecord(r, 'unshield', second, 'make public 0.005 ETH');
   check((await ethOf(me.address)) === spent - railgunFeeOf(spent), `Account 1 has ${await ethOf(me.address)} wei after make public, not what the review said arrives`);
@@ -1030,7 +1030,7 @@ try {
   paid = r ? await feeOf(r.hash) : 0n;
   check((await permit2Allowance(me.address)) === spent, `Permit2's allowance of the router is ${await permit2Allowance(me.address)}, not exactly 5 USDC`);
   check((await ethOf(me.address)) === ethBefore - paid && paid <= units(fee ?? '0'), "Permit2's approve did not cost exactly its fee, within the review");
-  await page.locator('[data-progress="done"] .prog-top').click();
+  await page.locator('[data-progress="done"] .row-btn').click();
   await screen('swap-done');
   await click('Go to the next step');
   await page.waitForSelector(review, { visible: true, timeout: 120_000 });

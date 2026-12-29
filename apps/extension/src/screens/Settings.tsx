@@ -9,7 +9,7 @@ import { rpcPrivacy } from '../network-directory';
 import { useNav } from '../nav';
 import { saveOpens, watchOpens, type Opens } from '../opens';
 import { homePalette, paletteStyle, setHomePalette, setTheme, useHomePalette, useTheme, type HomePalette } from '../theme';
-import { Button, Caution, Field, Help, Icon, Notice, Row, SectionHeader, Segmented, Sheet, Sigil, Switch, useFail, useLandscape } from '../ui';
+import { Button, Card, Caution, Field, Help, Icon, LinkButton, Notice, Row, SectionHeader, Segmented, Sheet, Sigil, Switch, useFail, useLandscape } from '../ui';
 import { dappName } from '../registry';
 import { useWallet } from '../wallet';
 import { Screen, SiteMark } from './parts';
@@ -35,18 +35,8 @@ const RPC_MODES = [
 /** The name of a wallet that the user gave no name. */
 export const NO_NAME = 'My wallet';
 
-const chevron = (
-  <span className="chev">
-    <Icon name="chevronRight" size={16} />
-  </span>
-);
-/** A menu row's value, and the arrow that says it opens something. */
-const opens = (value?: string) => (
-  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-    {value && <span className="dim row-value">{value}</span>}
-    {chevron}
-  </span>
-);
+/** What a menu row is set to, before its arrow. */
+const set = (value: string) => <span className="row-value">{value}</span>;
 
 export const Settings = () => {
   const wallet = useWallet();
@@ -59,7 +49,10 @@ export const Settings = () => {
   const vault = useStore(wallet.vault);
   const theme = useTheme();
   const { autoEns } = useStore(wallet.rpc);
-  const [naming, setNaming] = useState(false);
+  const { privateAddress } = useStore(wallet.accounts);
+  const choice = useHomePalette();
+  const [sheet, setSheet] = useState<'name' | 'palette' | null>(null);
+  const close = (): void => setSheet(null);
   // What the last action of the developer rows did.
   const [note, setNote] = useState<string | null>(null);
 
@@ -73,77 +66,76 @@ export const Settings = () => {
 
   return (
     <>
-      <h1 className="view-title">Settings</h1>
+      <div className="view-head">
+        <h1>Settings</h1>
+      </div>
       <SectionHeader title="Wallet" />
-      <Row title="Wallet name" end={opens(name ?? NO_NAME)} onClick={() => setNaming(true)} />
-      <Row title="Networks" end={opens(String(networks.length))} onClick={() => nav.go({ name: 'networks' })} />
-      <Row title="Tokens" meta="Added tokens and decimals" end={opens(String(tokens.filter((t) => !t.builtIn && t.address !== null).length))} onClick={() => nav.go({ name: 'tokens' })} />
-      {/* The web build connects to no site. */}
-      {!__WEB__ && <Row title="Connected sites" end={opens(String(sites.length))} onClick={() => nav.go({ name: 'sites' })} />}
-      <Row title="Security" meta="Passkey, password, recovery phrase" end={opens(vault.quickUnlock ? 'Passkey on' : undefined)} onClick={() => nav.go({ name: 'security' })} />
+      <Card list>
+        <Row title="Wallet name" end={set(name ?? NO_NAME)} opens onClick={() => setSheet('name')} />
+        <Row title="Networks" end={set(String(networks.length))} opens onClick={() => nav.go({ name: 'networks' })} />
+        <Row title="Tokens" meta="Added tokens and decimals" end={set(String(tokens.filter((t) => !t.builtIn && t.address !== null).length))} opens onClick={() => nav.go({ name: 'tokens' })} />
+        {/* The web build connects to no site. */}
+        {!__WEB__ && <Row title="Connected sites" end={set(String(sites.length))} opens onClick={() => nav.go({ name: 'sites' })} />}
+        <Row title="Security" meta="Passkey, password, recovery phrase" end={vault.quickUnlock && set('Passkey on')} opens onClick={() => nav.go({ name: 'security' })} />
+      </Card>
 
       <SectionHeader title="Privacy" />
-      <RpcMode />
-      <Row title="Automatic ENS lookup" meta="Check public recipients via Ethereum RPC"
-        end={<Switch label="Automatic ENS lookup" checked={autoEns} onChange={(on) => void wallet.rpc.setAutoEns(on).catch(fail)} />} />
+      <Card list>
+        <RpcMode />
+        <Row title="Automatic ENS lookup" meta="Check public recipients via Ethereum RPC"
+          end={<Switch label="Automatic ENS lookup" checked={autoEns} onChange={(on) => void wallet.rpc.setAutoEns(on).catch(fail)} />} />
+      </Card>
 
       <SectionHeader title="Look" />
-      <div className="setting">
-        <Segmented label="Theme" options={THEMES} value={theme} onChange={setTheme} />
-      </div>
-      <HomePaletteSetting />
+      <Card list>
+        <div className="setting">
+          <Segmented label="Theme" options={THEMES} value={theme} onChange={setTheme} />
+        </div>
+        <Row title="Home palette" leading={<Sigil seed={privateAddress} palette={homePalette(privateAddress, choice)} size={32} />} end={set(choice)} opens onClick={() => setSheet('palette')} />
+      </Card>
       {/* A page of a site has no toolbar icon. */}
       {!__WEB__ && <WhereOpens />}
 
       {wallet.mock && (
         <>
           <SectionHeader title="Developer" />
-          <Row title="A site asks to connect" meta="In 5 seconds. Close the side panel to see its own window." onClick={() => ask('connect')} />
-          <Row title="A site asks for a signature" meta="In 5 seconds" onClick={() => ask('sign')} />
-          <Row title="A site asks to send a transaction" meta="In 5 seconds" onClick={() => ask('transaction')} />
-          <Row title="A site asks to send calls" meta="In 5 seconds. With a warning." onClick={() => ask('calls')} />
-          <Row
-            title="Reset the balances and the activity"
-            meta="The connected sites too"
-            onClick={() => {
-              wallet.mock?.reset();
-              setNote('The balances and the activity are reset.');
-            }}
-          />
-          <div style={{ padding: '6px 16px 0' }} aria-live="polite">
+          <Card list>
+            <Row title="A site asks to connect" meta="In 5 seconds. Close the side panel to see its own window." onClick={() => ask('connect')} />
+            <Row title="A site asks for a signature" meta="In 5 seconds" onClick={() => ask('sign')} />
+            <Row title="A site asks to send a transaction" meta="In 5 seconds" onClick={() => ask('transaction')} />
+            <Row title="A site asks to send calls" meta="In 5 seconds. With a warning." onClick={() => ask('calls')} />
+            <Row
+              title="Reset the balances and the activity"
+              meta="The connected sites too"
+              onClick={() => {
+                wallet.mock?.reset();
+                setNote('The balances and the activity are reset.');
+              }}
+            />
+          </Card>
+          <div className="said" aria-live="polite">
             {note && <Notice tone="success">{note}</Notice>}
           </div>
         </>
       )}
 
       <SectionHeader title="About" />
-      <Row title="Ender Wallet" end={<span className="dim">{__VERSION__}</span>} />
+      <Card list>
+        <Row title="Ender Wallet" end={set(__VERSION__)} />
+      </Card>
       <div className="tail" />
 
-      <Sheet title="Wallet name" open={naming} onClose={() => setNaming(false)}>
-        <WalletName name={name} onClose={() => setNaming(false)} />
+      <Sheet title="Wallet name" open={sheet === 'name'} onClose={close}>
+        <WalletName name={name} onClose={close} />
+      </Sheet>
+      <Sheet title="Home palette" open={sheet === 'palette'} onClose={close}>
+        <PalettePicker address={privateAddress} choice={choice} onClose={close} />
       </Sheet>
     </>
   );
 };
 
 const PALETTE_CHOICES: readonly HomePalette[] = ['Automatic', 'Original mint', ...paletteNames];
-
-const HomePaletteSetting = () => {
-  const { privateAddress } = useStore(useWallet().accounts);
-  const [open, setOpen] = useState(false);
-  const choice = useHomePalette();
-  const palette = homePalette(privateAddress, choice);
-  const close = () => setOpen(false);
-  return (
-    <>
-      <Row title="Home palette" leading={<Sigil seed={privateAddress} palette={palette} size={32} />} end={opens(choice)} onClick={() => setOpen(true)} />
-      <Sheet title="Home palette" open={open} onClose={close}>
-        <PalettePicker address={privateAddress} choice={choice} onClose={close} />
-      </Sheet>
-    </>
-  );
-};
 
 const PalettePicker = ({ address, choice, onClose }: { address: string; choice: HomePalette; onClose: () => void }) => {
   const { name } = useStore(useWallet().walletName);
@@ -183,11 +175,15 @@ const WhereOpens = () => {
   const [opens, setOpens] = useState<Opens>('panel');
   useEffect(() => watchOpens(setOpens), []);
   return (
-    <div className="setting" data-opens={opens}>
-      <h2 className="setting-label">Extension display</h2>
-      <Segmented label="The toolbar icon opens the wallet in" options={OPENS} value={opens} onChange={(next) => saveOpens(next).catch((e: unknown) => (fail(e), Promise.reject(e)))} />
-      <p className="caption">Applies the next time you click the toolbar icon.</p>
-    </div>
+    <>
+      <SectionHeader title="The toolbar icon opens" />
+      <Card list>
+        <div className="setting" data-opens={opens}>
+          <Segmented label="The toolbar icon opens the wallet in" options={OPENS} value={opens} onChange={(next) => saveOpens(next).catch((e: unknown) => (fail(e), Promise.reject(e)))} />
+          <p className="caption">From your next click on it.</p>
+        </div>
+      </Card>
+    </>
   );
 };
 
@@ -245,12 +241,16 @@ export const Sites = () => {
   return (
     <Screen name="sites" title="Connected sites">
       {sites.length > 0 && (
-        <p className="caption" style={{ padding: '12px 24px 4px' }}>
-          An address for each site
-          <Help name="An address for each site">Each site has its own address of yours, so two sites cannot tell that one person uses both.</Help>
-        </p>
+        <SectionHeader
+          title={
+            <>
+              An address for each site
+              <Help name="An address for each site">Each site has its own address of yours, so two sites cannot tell that one person uses both.</Help>
+            </>
+          }
+        />
       )}
-      {sites.map((s) => (
+      {sites.length > 0 && <Card list>{sites.map((s) => (
         <Row
           key={s.origin}
           // The picture of the site, as in the list of the public addresses.
@@ -263,15 +263,15 @@ export const Sites = () => {
             </>
           }
           end={
-            <button type="button" className="link" onClick={() => void wallet.sites.disconnect(s.origin).catch(fail)}>
+            <LinkButton onClick={() => void wallet.sites.disconnect(s.origin).catch(fail)}>
               Disconnect
-            </button>
+            </LinkButton>
           }
         />
-      ))}
+      ))}</Card>}
       {sites.length === 0 && (
         <div className="empty">
-          <div className="hero" style={{ paddingTop: 36, paddingBottom: 22, justifySelf: 'stretch' }}>
+          <div className="hero">
             <div className="dots" />
             <img src="art/endy.svg" width="84" height="84" alt="Endy" />
           </div>

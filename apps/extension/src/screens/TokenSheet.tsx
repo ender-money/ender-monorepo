@@ -6,7 +6,7 @@ import { etaText } from '@ender/sdk';
 
 import { useNav } from '../nav';
 import type { Route } from '../nav';
-import { Button, Icon, Sheet, TokenMark, Usd, Veiled, useFail } from '../ui';
+import { Button, KeyValue, LinkButton, Sheet, TokenMark, Usd, Veiled, useFail } from '../ui';
 import { groupOf } from '../registry';
 import { PRIVATE, hasPrivate, useWallet } from '../wallet';
 import { publicAddresses } from '../wallet/addresses';
@@ -111,34 +111,28 @@ export const TokenSheet = ({ asset, onClose }: { asset: string | null; onClose: 
           {wallets.map(({ owner, holdings: has }) => (
             <WalletBranch key={owner} owner={owner} entry={addresses.find((a) => a.address === owner)} holdings={has} token={token} startOpen={wallets.length === 1}>
               {owner === PRIVATE && held.length > 0 && (
-                <div className="kvrow" data-pending>
-                  <span className="k">
-                    <Icon name="shield" size={15} />
-                    Not spendable yet
-                  </span>
-                  <span className="q">
-                    <Veiled unit={token.symbol}>
-                      <Part count={sumAmounts(held.map((p) => p.amount))} />
-                    </Veiled>
-                  </span>
-                  <span className="usd">{etaText(heldEta, Date.now()) ?? 'Waits for proof of innocence'}</span>
-                </div>
+                <KeyValue
+                  data-pending
+                  icon="shield"
+                  label="Not spendable yet"
+                  after={etaText(heldEta, Date.now()) ?? 'Waits for proof of innocence'}
+                >
+                  <Veiled unit={token.symbol}>
+                    <Part count={sumAmounts(held.map((h) => h.amount))} />
+                  </Veiled>
+                </KeyValue>
               )}
               {owner === PRIVATE && refused.length > 0 && (
-                <div className="kvrow" data-blocked>
-                  <span className="k">
-                    <Icon name="shield" size={15} />
-                    Blocked
-                  </span>
-                  <span className="q">
-                    <Veiled unit={token.symbol}>
-                      <Part count={sumAmounts(refused.map((b) => b.amount))} />
-                    </Veiled>
-                  </span>
-                  <span className="usd">
-                    <BlockedHelp label="Why?" />
-                  </span>
-                </div>
+                <KeyValue
+                  data-blocked
+                  icon="shield"
+                  label="Blocked"
+                  after={<BlockedHelp label="Why?" />}
+                >
+                  <Veiled unit={token.symbol}>
+                    <Part count={sumAmounts(refused.map((r) => r.amount))} />
+                  </Veiled>
+                </KeyValue>
               )}
             </WalletBranch>
           ))}
@@ -178,9 +172,9 @@ export const TokenSheet = ({ asset, onClose }: { asset: string | null; onClose: 
               {heldPrivately ? (
                 <p className="caption">Your private balance holds this token, so it stays in the list.</p>
               ) : (
-                <button type="button" className="link" onClick={() => setRemoving('ask')}>
+                <LinkButton onClick={() => setRemoving('ask')}>
                   Remove it from the list
-                </button>
+                </LinkButton>
               )}
             </div>
           )}
