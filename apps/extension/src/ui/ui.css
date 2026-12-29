@@ -409,11 +409,11 @@ button { cursor: pointer; }
    raised surfaces and text stay neutral even inside address dialogs. */
 :root, [data-theme], .tinted { --bg: light-dark(var(--sheet), var(--dark-canvas)); }
 .tinted {
-  /* Nearly neutral: the colour of a wallet is in its artwork, in the main button and in the line of the chosen tab. */
-  --bg: light-dark(color-mix(in oklab, var(--valley) 4%, #f6f7f8), color-mix(in oklab, var(--night, #0a2226) 14%, #090a0c));
-  --sheet: light-dark(var(--bg), color-mix(in oklab, var(--bg) 96.5%, white));
-  --surface: light-dark(white, color-mix(in oklab, var(--bg) 93%, white));
-  --surface-2: light-dark(color-mix(in oklab, var(--valley) 8%, white), color-mix(in oklab, var(--bg) 87%, white));
+  /* The colour of a wallet is in its artwork, in the main button and in the line of the chosen tab. The light page has a hint of it. The dark one has none: it is the same near-black for every palette. */
+  --bg: light-dark(color-mix(in oklab, var(--valley) 4%, #f6f7f8), var(--dark-canvas));
+  --sheet: light-dark(var(--bg), var(--dark-sheet));
+  --surface: light-dark(white, var(--dark-surface));
+  --surface-2: light-dark(color-mix(in oklab, var(--valley) 8%, white), var(--dark-raised));
   --glass: var(--surface);
   --fg: light-dark(#15171b, #f6f8fa);
   --fg-2: light-dark(#5f646d, #a3a7ae);
@@ -424,7 +424,7 @@ button { cursor: pointer; }
   --accent: var(--highlight);
   --accent-ink: light-dark(white, var(--on-tint));
   --raised: light-dark(white, var(--surface-2));
-  --selected: light-dark(color-mix(in oklab, var(--valley) 9%, white), color-mix(in oklab, var(--bg) 76%, white));
+  --selected: light-dark(color-mix(in oklab, var(--valley) 9%, white), color-mix(in oklab, var(--dark-surface) 82%, white));
   --selected-ink: var(--fg);
   --tile: color-mix(in srgb, var(--sheet) 96%, transparent);
   --wash: color-mix(in srgb, var(--accent) 12%, transparent);

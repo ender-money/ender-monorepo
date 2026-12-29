@@ -118,7 +118,7 @@ let automatic = lastColour();
 
 export function paletteStyle(name: WalletPalette): Record<string, string> {
   const [sky, haze, , , ridge, valley] = walletPalettes[name][0];
-  return { '--sky': sky, '--haze': haze, '--ridge': ridge, '--valley': valley, '--night': walletPalettes[name][1][5] };
+  return { '--sky': sky, '--haze': haze, '--ridge': ridge, '--valley': valley };
 }
 
 /** One palette per window, including the space outside the app and toasts
