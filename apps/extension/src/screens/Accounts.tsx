@@ -16,7 +16,7 @@ import type { TokenInfo } from '../wallet';
 import { listedAddresses, publicAddresses } from '../wallet/addresses';
 import type { PublicAddress } from '../wallet/addresses';
 import { holdingsOf, tokenAt, worthOf, worthText } from '../wallet/holdings';
-import { AccountLine, AddressMark, CopyButton, OldMark, PrivateMark, Rename, TokenNote, usePrivateAccount } from './parts';
+import { AccountLine, AddressMark, CopyButton, OldMark, PrivateMark, Rename, TokenNote, Unspendable, usePrivateAccount } from './parts';
 
 /** What is open over the view: one account (`owner`: `PRIVATE`, or its public address), the form for a new one, or the archive. */
 export type AccountSheet = { kind: 'account'; owner: string } | { kind: 'new' } | { kind: 'archive' } | null;
@@ -208,6 +208,8 @@ const Railgun = ({ rows, onClose }: { rows: HoldingRow[]; onClose: () => void })
   const wallet = useWallet();
   const nav = useNav();
   const { networks } = useStore(wallet.networks);
+  const { tokens, pending, blocked } = useStore(wallet.portfolio);
+  const held = pending.length + blocked.length > 0;
   const { address, label, palette } = usePrivateAccount();
   const landscape = useLandscape(address, 'banner', palette);
   /** The sheet goes away before the screen comes. */
@@ -233,7 +235,9 @@ const Railgun = ({ rows, onClose }: { rows: HoldingRow[]; onClose: () => void })
           </span>
         </KeyValue>
       </div>
-      <Has rows={rows} />
+      {/* With nothing to spend, the funds that wait say it: "Nothing." would not be true. */}
+      {(rows.length > 0 || !held) && <Has rows={rows} />}
+      <Unspendable className="part" pending={pending} blocked={blocked} tokens={tokens} now={Date.now()} networkName={(key) => networks.find((n) => n.key === key)?.shortName ?? key} />
       <div className="sheet-acts">
         <Button variant="secondary" icon="receive" onClick={() => leaveTo({ name: 'receive' })}>
           Receive

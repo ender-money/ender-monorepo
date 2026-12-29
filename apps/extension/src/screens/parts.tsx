@@ -4,12 +4,13 @@ import type { ComponentProps, CSSProperties, FormEvent, ReactNode } from 'react'
 import { short } from '@ender/design';
 import type { ChainFacts, IconName } from '@ender/design';
 import { useStore } from '@ender/react';
+import { etaText } from '@ender/sdk';
 
 import { useNav } from '../nav';
 import { homePalette, useHomePalette } from '../theme';
-import { Button, Disc, Disclosure, Field, Help, Icon, IconButton, LinkButton, Notice, Num, Ring, Sigil, useFail } from '../ui';
+import { Button, Disc, Disclosure, Field, Help, Icon, IconButton, LinkButton, Notice, Num, Ring, Row, SectionHeader, Sigil, TokenMark, Veiled, useFail } from '../ui';
 import { PRIVATE, RAILGUN, useWallet } from '../wallet';
-import type { Holding, Place, Scan, Site, TokenInfo, Transfer, TransferState } from '../wallet';
+import type { Blocked, Holding, Pending, Place, Scan, Site, TokenInfo, Transfer, TransferState } from '../wallet';
 import type { PublicAddress } from '../wallet/addresses';
 import { amountOf, privatePart, tokenAt } from '../wallet/holdings';
 import type { Where } from '../wallet/holdings';
@@ -224,6 +225,46 @@ export const BlockedHelp = ({ label }: { label?: string }) => (
     Proof of innocence refused these funds. Railgun cannot spend them. They can only go back to the public address that made them private. Ender cannot do that yet.
   </Help>
 );
+
+/**
+ * The private funds that cannot be spent, in the list of Home and in the sheet of the Railgun account:
+ * what waits (for the hold, or for proof of innocence), and what is blocked. No total counts them.
+ * `networkName`: each row says its network too.
+ */
+export const Unspendable = ({ pending, blocked, tokens, now, networkName, className }: { pending: Pending[]; blocked: Blocked[]; tokens: TokenInfo[]; now: number; networkName?: (key: string) => string; className?: string }) => {
+  const row = (held: Blocked, why: string) => {
+    const token = tokenAt(tokens, held.network, held.token);
+    return (
+      <Row
+        key={`${held.network} ${held.token}`}
+        leading={<TokenMark token={token} size={networkName ? 32 : undefined} />}
+        title={token.name}
+        meta={networkName ? <>{networkName(held.network)}<br />{why}</> : why}
+        trailing={
+          <Veiled unit={token.symbol}>
+            <Num value={held.amount} round="down" mark={false} />
+          </Veiled>
+        }
+      />
+    );
+  };
+  return (
+    <>
+      {pending.length > 0 && (
+        <section className={className} aria-label="Not spendable yet" data-pending>
+          <SectionHeader title="Not spendable yet" />
+          {pending.map((p) => row(p, etaText(p.readyAt, now) ?? 'Waits for proof of innocence'))}
+        </section>
+      )}
+      {blocked.length > 0 && (
+        <section className={className} aria-label="Blocked" data-blocked>
+          <SectionHeader title={<>Blocked <BlockedHelp /></>} />
+          {blocked.map((b) => row(b, 'Proof of innocence refused it'))}
+        </section>
+      )}
+    </>
+  );
+};
 
 /**
  * The mark of a public amount whose last read failed: the amount is the last one read. `reason` says

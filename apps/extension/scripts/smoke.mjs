@@ -1970,8 +1970,29 @@ try {
   await page.waitForFunction(() => !document.querySelector('dialog[open] [data-sheet="token"]'));
   await page.keyboard.press('Escape');
   await sheetGone();
-  await writer.evaluate(() => localStorage.setItem('ender.mock.v13', JSON.stringify({ ...JSON.parse(localStorage.getItem('ender.mock.v13')), blocked: undefined })));
+  // The sheet of the Railgun account shows them too, with what still waits. With nothing to spend it does not say "Nothing.".
+  const railgunHas = (change) => writer.evaluate((change) => {
+    const saved = JSON.parse(localStorage.getItem('ender.mock.v13'));
+    if (change) window.spendable = saved.holdings;
+    localStorage.setItem('ender.mock.v13', JSON.stringify({ ...saved, pending: change ? [{ network: 'arbitrum', token: null, amount: '1.2', readyAt: null }] : undefined, blocked: change ? saved.blocked : undefined, holdings: change ? saved.holdings.filter((h) => h.owner !== 'private') : window.spendable }));
+  }, change);
+  await view('Accounts', 'accounts');
+  await click('Railgun', '.card-list .row-btn');
+  await sheetIs('railgun');
+  if (!(await text(sheet)).includes('What it has') || !(await text(`${sheet} [data-blocked]`)).includes('0.5')) errors.push(`the Railgun sheet does not show its funds and the blocked ones: ${await text(sheet)}`);
+  await railgunHas(true);
   await page.bringToFront();
+  await page.waitForSelector(`${sheet} [data-pending]`);
+  const waits = await text(sheet);
+  for (const part of ['Not spendable yet', 'Arbitrum', '1.2', 'Waits for proof of innocence', 'Blocked', '0.5']) if (!waits.includes(part)) errors.push(`the Railgun sheet does not say "${part}": ${waits}`);
+  if (waits.includes('Nothing.')) errors.push('the Railgun sheet says "Nothing." with funds that wait');
+  if (!(await page.$eval(`${sheet} .sheet-acts .btn-primary`, (b) => b.disabled))) errors.push('the Railgun sheet offers Send with nothing to spend');
+  await shoot('railgun-waits');
+  await page.keyboard.press('Escape');
+  await sheetGone();
+  await railgunHas(false);
+  await page.bringToFront();
+  await view('Home', 'home');
   await page.waitForFunction(() => !document.querySelector('[data-blocked]'));
 
   // The icon of a site, in a list of the sites that the user connected: an image that the wallet made,

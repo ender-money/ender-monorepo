@@ -109,6 +109,7 @@ type Saved = {
   /** Networks whose public balances did not load, for the walk: the sample has none. */
   unread?: PortfolioState['unread'];
   /** Private funds that proof of innocence refused, for the walk: the sample has none. */
+  pending?: PortfolioState['pending'];
   blocked?: PortfolioState['blocked'];
   /** The icons of sites, by origin, as `data:image/…` URLs, for the walk: the mock reads no site, and the sample has none. */
   siteIcons?: Record<string, string>;
@@ -350,7 +351,7 @@ export const createMockWallet = (pace = 1): Wallet => {
   const activeAddress = (): string => (saved.accounts.find((a) => a.index === saved.active) ?? saved.accounts[0])?.address ?? '';
   // The mock reads no network: all is read, and nothing waits, but for the reads that the walk stores. What is on a network that is not in the list does not show.
   const shown = <T extends { network: string }>(list: T[]): T[] => list.filter((x) => allNetworks().some((n) => n.key === x.network));
-  const portfolioOf = (): PortfolioState => ({ tokens: allTokens(), allTokens: allTokens(true), holdings: shown(saved.holdings), pending: [], blocked: shown(saved.blocked ?? []), loading: false, unread: shown(saved.unread ?? []), scans: shown(saved.scans ?? []) });
+  const portfolioOf = (): PortfolioState => ({ tokens: allTokens(), allTokens: allTokens(true), holdings: shown(saved.holdings), pending: shown(saved.pending ?? []), blocked: shown(saved.blocked ?? []), loading: false, unread: shown(saved.unread ?? []), scans: shown(saved.scans ?? []) });
   const networks = cell<NetworksState>(networkState());
   const sites = cell<SitesState>({ sites: saved.sites, requests: saved.requests, held: [], failed: [] });
   const portfolio = cell<PortfolioState>(portfolioOf());
