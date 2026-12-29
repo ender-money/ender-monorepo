@@ -217,7 +217,8 @@ button { cursor: pointer; }
 .stages .now::before { border-color: var(--accent); animation: pulse 1.6s ease-in-out infinite; }
 
 .meter { height: 6px; border-radius: var(--radius-pill); background: var(--surface-2); overflow: hidden; }
-.meter i { display: block; height: 100%; border-radius: var(--radius-pill); background: var(--success); transition: width var(--time-state); }
+.meter i { display: block; height: 100%; border-radius: var(--radius-pill); background: var(--accent); transition: width var(--time-state); }
+.meter-success i { background: var(--success); }
 .meter-warning i { background: var(--warning); }
 .meter-negative i { background: var(--negative); }
 
@@ -424,7 +425,6 @@ button { cursor: pointer; }
   --selected-ink: var(--fg);
   --tile: color-mix(in srgb, var(--sheet) 96%, transparent);
   --wash: color-mix(in srgb, var(--accent) 12%, transparent);
-  --grid-dot: color-mix(in srgb, var(--fg) 16%, transparent);
   --shade: light-dark(color-mix(in srgb, var(--on-tint) 38%, transparent), #0009);
   --shadow-glass: 0 8px 24px light-dark(color-mix(in srgb, var(--valley) 14%, transparent), transparent);
   color: var(--fg);
@@ -766,7 +766,6 @@ button { cursor: pointer; }
   background-size: 100% 100%; border-radius: var(--radius-control);
 }
 .page[data-screen="quick"] .setup-landscape { height: clamp(104px, 23vh, 176px); }
-.steps .meter i { background: var(--accent); }
 @media (max-height: 620px) {
   .page[data-screen="password"] .setup-landscape { display: none; }
 }
@@ -776,11 +775,6 @@ button { cursor: pointer; }
 .steps { display: flex; align-items: center; gap: 10px; height: 52px; margin: 0 -8px; flex: none; }
 .steps .meter { flex: 1; height: 4px; }
 .steps-n { font: 500 var(--size-small)/16px var(--font-ui); color: var(--fg-2); padding-right: 8px; }
-
-/* The eye on its stage, where a page has the eye as its subject: the welcome page, the lock page, an empty list. */
-.hero { position: relative; display: grid; justify-items: center; padding: 48px 0 30px; }
-.hero > * { position: relative; }
-.hero .dots { position: absolute; inset: 0 -20px; background: radial-gradient(52% 46% at 50% 44%, var(--wash), transparent 72%), radial-gradient(circle, var(--grid-dot) 1px, transparent 1.4px) 0 0 / 16px 16px; -webkit-mask: radial-gradient(closest-side, #000 30%, transparent); mask: radial-gradient(closest-side, #000 30%, transparent); pointer-events: none; }
 
 /* The recovery phrase. */
 .words { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0; padding: 0; list-style: none; counter-reset: word; }
@@ -1023,7 +1017,7 @@ button { cursor: pointer; }
 .said:not(:empty) { margin: 12px 16px 0; }
 .said { display: grid; gap: 8px; }
 .empty { display: grid; justify-items: center; text-align: center; padding: 8px 24px 0; }
-.empty .hero { justify-self: stretch; padding: 36px 0 22px; }
+.empty > img { margin: 36px 0 22px; }
 .empty h2 { font: 600 var(--size-row)/20px var(--font-ui); }
 .empty p { margin-top: 4px; max-width: 240px; font: 400 var(--size-label)/19px var(--font-ui); color: var(--fg-2); }
 

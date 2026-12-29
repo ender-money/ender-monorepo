@@ -106,7 +106,7 @@ const ChangePassword = ({ onDone }: { onDone: (here: boolean) => void }) => {
     <form className="sheet-pad" onSubmit={change}>
       <Field label="Password now" type="password" autoComplete="current-password" autoFocus value={current} onText={setCurrent} error={error} />
       <Field label="New password" type="password" autoComplete="new-password" value={next} onText={setNext} hint={next ? [strength.label, strength.hint].filter(Boolean).join('. ') : null} />
-      {next && <Meter value={strength.score / 4} label="Password strength" tone={strength.score >= 3 ? 'accent' : strength.score === 2 ? 'warning' : 'negative'} />}
+      {next && <Meter value={strength.score / 4} label="Password strength" tone={strength.score >= 3 ? 'success' : strength.score === 2 ? 'warning' : 'negative'} />}
       <Field label="New password again" type="password" autoComplete="new-password" value={again} onText={setAgain} error={again && again !== next ? 'The two passwords are different.' : null} />
       <Button type="submit" size="lg" block busy={busy} disabled={!ready}>
         Change the password

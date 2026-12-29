@@ -44,6 +44,12 @@ export const icons = {
     ['circle', 12, 12, 9],
     ['path', 'M12 3v9h9'],
   ],
+  /** The place of a picture that is not there. */
+  picture: [
+    ['rect', 3.5, 4.5, 17, 15, 2.5],
+    ['circle', 9, 10, 1.6],
+    ['path', 'M4 17l4.5-4 3.5 3 3.5-4 5 5'],
+  ],
   /** The accounts of the wallet: a card on the ones behind it. */
   accounts: [
     ['rect', 3, 9, 18, 11, 2.5],

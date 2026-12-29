@@ -654,8 +654,8 @@ export const Menu = <T extends string>({ label, options, value, onChange }: { la
   );
 };
 
-/** A bar from 0 to 1: progress, or a strength. */
-export const Meter = ({ value, label, tone = 'accent' }: { value: number; label: string; tone?: 'accent' | 'warning' | 'negative' }) => (
+/** A bar from 0 to 1: progress, in the colour of the palette, or a strength, in the colour of its verdict. */
+export const Meter = ({ value, label, tone = 'accent' }: { value: number; label: string; tone?: 'accent' | 'success' | 'warning' | 'negative' }) => (
   <div className={cx('meter', `meter-${tone}`)} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value * 100)}>
     <i style={{ width: `${Math.round(Math.min(1, Math.max(0, value)) * 100)}%` }} />
   </div>

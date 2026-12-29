@@ -397,7 +397,7 @@ export const Onboarding = ({ onOffer }: { onOffer: (active: boolean, then?: Rout
   }
 
   if (step === 'password') {
-    const tone = strength.score >= 3 ? 'accent' : strength.score === 2 ? 'warning' : 'negative';
+    const tone = strength.score >= 3 ? 'success' : strength.score === 2 ? 'warning' : 'negative';
     return (
       <Frame motion={motion} step={step} steps={steps} onBack={creating ? undefined : back}>
         <h1>Set a password</h1>
