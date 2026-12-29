@@ -168,6 +168,12 @@ export const AccountLine = ({ owner }: { owner: string }) => {
 export const Rename = ({ label, focus, onSave }: { label: string; focus?: boolean; onSave: (next: string) => Promise<void> }) => {
   const fail = useFail();
   const [text, setText] = useState(label);
+  // The name can change in another window: a field that the user did not touch follows it.
+  const [stored, setStored] = useState(label);
+  if (stored !== label) {
+    setStored(label);
+    if (text === stored) setText(label);
+  }
   const save = (e: FormEvent): void => {
     e.preventDefault();
     if (text.trim()) void onSave(text).catch(fail);
@@ -179,6 +185,8 @@ export const Rename = ({ label, focus, onSave }: { label: string; focus?: boolea
         value={text}
         onText={setText}
         maxLength={32}
+        autoComplete="off"
+        spellCheck={false}
         data-autofocus={focus || undefined}
         hint="For you only. Not on the chain."
         trailing={

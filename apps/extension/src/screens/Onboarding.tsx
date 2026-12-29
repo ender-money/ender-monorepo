@@ -72,16 +72,16 @@ const FirstAccounts = ({ account, address }: { account?: Account; address: strin
   const railgun = usePrivateAccount();
   const [naming, setNaming] = useState<'railgun' | 'account' | null>(null);
   const done = (): void => setNaming(null);
-  const rename = (which: 'railgun' | 'account') => (
-    <LinkButton disabled={!account} onClick={() => setNaming(which)}>
+  const rename = (which: 'railgun' | 'account', label: string) => (
+    <LinkButton aria-label={`Rename ${label}`} disabled={!account} onClick={() => setNaming(which)}>
       Rename
     </LinkButton>
   );
   return (
     <>
       <Card list data-part="accounts">
-        <Row leading={<PrivateMark />} title={railgun.label} meta={railgun.address ? <>Private · <span className="mono">{short(railgun.address)}</span></> : 'Private'} end={rename('railgun')} />
-        <Row leading={<Sigil seed={address ?? ''} />} title={account?.label ?? 'Account 1'} meta={address ? <>Public · <span className="mono">{short(address)}</span></> : 'Public'} end={rename('account')} />
+        <Row leading={<PrivateMark />} title={railgun.label} meta={railgun.address ? <>Private · <span className="mono">{short(railgun.address)}</span></> : 'Private'} end={rename('railgun', railgun.label)} />
+        <Row leading={<Sigil seed={address ?? ''} />} title={account?.label ?? 'Account 1'} meta={address ? <>Public · <span className="mono">{short(address)}</span></> : 'Public'} end={rename('account', account?.label ?? 'Account 1')} />
       </Card>
       <Sheet title="Name the account" open={naming !== null} onClose={done}>
         {naming === 'railgun' && <Rename focus label={railgun.label} onSave={(next) => book.renamePrivate(next).then(done)} />}

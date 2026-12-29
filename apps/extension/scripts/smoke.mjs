@@ -264,13 +264,16 @@ try {
   await page.locator('[data-pick="address"]').click();
   await sheetIs('receive-into');
   if ((await page.$$('dialog[open] .row')).length !== 5) errors.push('receive does not offer the Railgun account and the four public ones');
-  // The search of the list: by type, by address, by a name that no account has. Enter chooses the first one.
+  // The search of the list: by type, by address, by a name that no account has. Enter chooses the one that the text means.
   const offered = () => page.$$eval('dialog[open] .row .row-title', (titles) => titles.map((el) => el.textContent).join());
   await shoot('accounts-list');
   const seek = async (typed) => (await page.locator('dialog[open] .account-search input').fill(typed), offered());
   if ((await seek('private')) !== 'Railgun') errors.push(`the search for "private" finds ${await offered()}`);
   if ((await seek('app.uniswap.org')) !== 'Uniswap') errors.push(`the search for a site finds ${await offered()}`);
   if ((await seek('nobody')) !== '' || !(await text(sheet)).includes('No account matches.')) errors.push('the search does not say that no account matches');
+  await seek('public');
+  await page.keyboard.press('Enter');
+  if (!(await page.$('dialog[open] .account-search'))) errors.push('Enter chooses an account when the text finds more than one');
   if ((await seek('account 1')) !== 'Account 1') errors.push(`the search for a name finds ${await offered()}`);
   await page.keyboard.press('Enter');
   await sheetGone();

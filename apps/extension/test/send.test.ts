@@ -1,7 +1,7 @@
 // `bun test` in apps/extension: what a payment's form takes from the wallet's data.
 import { expect, test } from 'bun:test';
 
-import { assetOf, assetsOf, choiceOf, countOf, findAccounts, paidTo, receiversOf, sourceFor, sourcesOf } from '../src/send';
+import { accountFor, assetOf, assetsOf, choiceOf, countOf, findAccounts, paidTo, receiversOf, sourceFor, sourcesOf } from '../src/send';
 import { PRIVATE } from '../src/wallet';
 import type { Activity, Holding, TokenInfo } from '../src/wallet';
 import { amountOf, assetKey, worthOf } from '../src/wallet/holdings';
@@ -69,6 +69,25 @@ test('a typed text finds an account by its name, its address, its type or its si
   expect(found('app.uniswap')).toEqual(['Uniswap']);
   expect(found('public savings')).toEqual(['Savings']);
   expect(found('nobody')).toEqual([]);
+});
+
+test('Enter chooses only the account that the user means, never another one that the text also finds', () => {
+  // Each address has the number of the other account in it.
+  const ONE = `0x${'2a'.repeat(20)}`;
+  const TWO = `0x${'1b'.repeat(20)}`;
+  const accounts = [{ owner: PRIVATE, label: 'Railgun' }, { owner: ONE, label: 'Account 1' }, { owner: TWO, label: 'Account 2', disabled: true }, { owner: EMPTY, label: 'Savings' }];
+  expect(findAccounts(accounts, 'Account 2', SECRET).map((a) => a.label)).toEqual(['Account 1', 'Account 2']);
+  const meant = (text: string) => accountFor(accounts, text, SECRET)?.label;
+  // The exact name, also when that account is not a choice now: the list then does nothing.
+  expect(meant('Account 2')).toBe('Account 2');
+  expect(meant(' account 1 ')).toBe('Account 1');
+  expect(meant(TWO.toUpperCase())).toBe('Account 2');
+  expect(meant(SECRET)).toBe('Railgun');
+  // A part of a name counts when it finds one account only.
+  expect(meant('sav')).toBe('Savings');
+  for (const text of ['account', 'public', '', '  ', 'nobody']) expect(meant(text)).toBeUndefined();
+  // Two accounts with one name: the user must point.
+  expect(accountFor([...accounts, { owner: A1, label: 'Savings' }], 'savings', SECRET)).toBeUndefined();
 });
 
 test('a token that is not built in is its own asset, with no dollar value, also with a built-in symbol', () => {

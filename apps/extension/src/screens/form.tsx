@@ -8,7 +8,7 @@ import { addressKindText, feeUsd, fromUnits, rounded, short, toUnits } from '@en
 import type { AddressKind } from '@ender/design';
 import { useStore } from '@ender/react';
 
-import { choiceOf, countOf, findAccounts, sameToken, sourcesOf } from '../send';
+import { accountFor, choiceOf, countOf, findAccounts, sameToken, sourcesOf } from '../send';
 import type { Asset, Choice, Source } from '../send';
 import { Card, Field, Icon, IconButton, Num, Row, Sigil, Signed, TokenMark, Usd, lessMotion } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
@@ -215,8 +215,8 @@ export const AccountList = ({ name, accounts, chosen, onPick }: { name: string; 
             if (e.key !== 'Enter') return;
             // The sheet is in the form of a payment: Enter chooses here, and does not send that form.
             e.preventDefault();
-            const first = found.find((a) => !a.disabled);
-            if (text.trim() && first) onPick(first.owner);
+            const meant = accountFor(accounts, text, privateAddress);
+            if (meant && !meant.disabled) onPick(meant.owner);
           }}
           trailing={text ? <IconButton icon="close" label="Clear the search" onClick={() => setText('')} /> : undefined}
         />

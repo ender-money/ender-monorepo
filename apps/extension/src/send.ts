@@ -36,6 +36,19 @@ export const findAccounts = <T extends Choice>(accounts: T[], text: string, priv
   return accounts.filter((a) => terms.every((term) => words(a).includes(term)));
 };
 
+/**
+ * The account that Enter chooses for a typed text: the one with exactly this name or address, or the
+ * only one that the text finds. Undefined when it can be more than one: "Account 2" also finds an
+ * Account 1 with a 2 in its address, and a payment must never go to a guess.
+ */
+export const accountFor = <T extends Choice>(accounts: T[], text: string, privateAddress: string): T | undefined => {
+  const typed = text.trim().toLowerCase();
+  if (!typed) return undefined;
+  const exact = accounts.filter((a) => [a.label, a.owner === PRIVATE ? privateAddress : a.owner].some((name) => name.toLowerCase() === typed));
+  const hits = exact.length > 0 ? exact : findAccounts(accounts, text, privateAddress);
+  return hits.length === 1 ? hits[0] : undefined;
+};
+
 /** The Railgun account first (`privateLabel`: its name), then each public address of the list. */
 export const sourcesOf = (holdings: Holding[], tokens: TokenInfo[], addresses: PublicAddress[], privateLabel: string = RAILGUN): Source[] =>
   [{ owner: PRIVATE, label: privateLabel }, ...addresses.map(choiceOf)].map((s) => ({

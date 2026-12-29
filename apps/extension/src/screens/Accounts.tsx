@@ -307,7 +307,7 @@ const Address = ({ entry, last, rows, onClose }: { entry: PublicAddress; last: b
           </Button>
         )}
         <Button variant="secondary" icon="shield" block onClick={() => leaveTo({ name: 'move', to: 'public', address: entry.address })}>
-          Top up from {privateLabel}
+          <span className="fit">Top up from {privateLabel}</span>
         </Button>
         {account?.archived && (
           <Button variant="secondary" icon="archive" block onClick={() => void wallet.accounts.setArchived(account.index, false).catch(fail)}>

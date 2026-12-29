@@ -101,7 +101,9 @@ button { cursor: pointer; }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid transparent; border-radius: var(--radius-control); font-weight: 600; white-space: nowrap; transition: background-color var(--time-quick), border-color var(--time-quick), opacity var(--time-state), transform var(--time-state) var(--ease); }
 .btn-md { height: 40px; padding: 0 16px; font-size: var(--size-body); line-height: 18px; }
 .btn-lg { height: 50px; padding: 0 22px; font-size: var(--size-row); line-height: 20px; }
-.btn-block { display: flex; width: 100%; }
+.btn-block { display: flex; width: 100%; min-width: 0; }
+/* The words of a button that has a name of the user's: a long one ends with dots. */
+.btn > .fit { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .btn:not(:disabled):active { transform: scale(0.97); }
 .btn-primary { background: var(--mint); color: #092a1b; }
 @media (hover: hover) { .btn-primary:not(:disabled):hover { background: color-mix(in srgb, var(--mint) 90%, white); } }
