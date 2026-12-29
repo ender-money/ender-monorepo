@@ -51,8 +51,8 @@ Steps:
 
 ### Wallet design follow-ups
 
-- Give Endy reactions to proof progress, syncing, success, failure and unlocking. Keep balance concealment independent and respect reduced motion.
-- Allow full theme customization. For now every dark palette uses the same `#08090A` background.
+- Give Endy reactions to proof progress, syncing, success, failure and unlocking. He closes his eye while the balances are hidden; a tap on him never shows them. Respect reduced motion.
+- Allow full theme customization. For now each palette has its own nearly black page, and "Original mint" has `#08090A`.
 
 ## Known issues
 

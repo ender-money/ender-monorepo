@@ -8,12 +8,12 @@ import { etaText } from '@ender/sdk';
 import { keepPublic, useKeepPublic } from '../keep-public';
 import { useNav } from '../nav';
 import { WebEndy } from './WebEndy';
-import { Amount, Button, Disc, FADE, Help, Icon, Menu, Notice, Num, Row, Segmented, Stages, TokenMark, Trace, Usd, Veiled, lessMotion, useCount, useFail, useLandscape, useWide } from '../ui';
+import { Amount, Button, Disc, FADE, Help, Icon, Menu, Notice, Num, Ring, Row, Segmented, Stages, TokenMark, Trace, Usd, Veiled, lessMotion, useCount, useFail, useLandscape, useWide } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
 import { PRIVATE, useWallet } from '../wallet';
 import type { Activity, Holding, TokenInfo, TransferState } from '../wallet';
 import { publicAddresses } from '../wallet/addresses';
-import { amountOf, assetKey, firstPublic, holdingsOf, networksUsed, notCounted, rowsOf, tokenAt, unpriced, worthOf, worthText } from '../wallet/holdings';
+import { amountOf, assetKey, firstPublic, holdingsOf, networksUsed, notCounted, privatePart, rowsOf, tokenAt, unpriced, worthOf, worthText } from '../wallet/holdings';
 import { entryKey } from '../wallet/nfts';
 import { NftRow } from './Nfts';
 import { BlockedHelp, HoldingKind, OldMark, TokenNote, UnreadHistory, labelIn, stagesOf, transferParts } from './parts';
@@ -409,44 +409,47 @@ export const Home = ({
 
   return (
     <div className={`home${step === 'pre' ? ' pre' : ''}${step === 'settled' ? ' settled' : ''}`}>
-      <div className="scenery landscape" style={landscape}>
-        {__WEB__ ? <WebEndy /> : <button type="button" className="endy" aria-label="Say hello to Endy" onClick={(event) => {
-          if (!lessMotion()) event.currentTarget.animate(
-            [{ transform: 'none' }, { transform: 'translateY(-9px) rotate(-10deg)' }, { transform: 'rotate(5deg)' }, { transform: 'none' }],
-            { duration: 560, easing: 'ease-in-out' },
-          );
-        }} />}
-        <button type="button" className="balance-toggle" aria-pressed={hidden} aria-label={hidden ? 'Show the balances' : 'Hide the balances'} onClick={onHide}>
-          Total balance <Icon name="show" size={16} />
-        </button>
-        {/* What the user has: rounded down. A total of a million or more has all its digits on hover. */}
-        {/* `data-counts`: the total in view is not yet the total, because it counts. */}
-        <p className="total-line" data-counts={counted !== total || undefined}>
-          <span className="total-wrap" title={!hidden && total >= 1_000_000 ? usd(total, 'down', true) : undefined}>
-            <Amount className="total">{worthText(holdings, tokens) === null ? '—' : usd(counted, 'down')}</Amount>
-            {/* What the total does not count: information, behind the "?" at its end. */}
-            {notCounted(unpriced(holdings, tokens)) && (
-              <span className="total-note">
-                <Help name="Not in the total">{notCounted(unpriced(holdings, tokens))}</Help>
-              </span>
-            )}
-          </span>
-        </p>
-        {!empty && (
-          <span className="private-total"><Icon name="shield" size={14} /><Veiled>{privateTotal ?? '—'}</Veiled> private</span>
-        )}
-      </div>
-      <div className="acts">
-        <Button variant={empty ? 'secondary' : 'primary'} icon="send" className="stag" style={nth(0)} onClick={() => nav.go({ name: 'send' })}>
-          Send
-        </Button>
-        {/* An empty wallet has one thing to do. */}
-        <Button variant={empty ? 'primary' : 'secondary'} icon="receive" className="stag" style={nth(1)} onClick={() => nav.go({ name: empty ? 'add-funds' : 'receive' })}>
-          {empty ? 'Add funds' : 'Receive'}
-        </Button>
-        <Button variant="secondary" icon="swap" className="stag" style={nth(2)} onClick={() => nav.go({ name: 'swap' })}>
-          Swap
-        </Button>
+      <div className="home-top">
+        <div className="scenery landscape" style={landscape}>
+          <button type="button" className="balance-toggle" aria-pressed={hidden} aria-label={hidden ? 'Show the balances' : 'Hide the balances'} onClick={onHide}>
+            Total balance <Icon name="show" size={16} />
+          </button>
+          {/* What the user has: rounded down. A total of a million or more has all its digits on hover. */}
+          {/* `data-counts`: the total in view is not yet the total, because it counts. */}
+          <p className="total-line" data-counts={counted !== total || undefined}>
+            <span className="total-wrap" title={!hidden && total >= 1_000_000 ? usd(total, 'down', true) : undefined}>
+              <Amount className="total">{worthText(holdings, tokens) === null ? '—' : usd(counted, 'down')}</Amount>
+              {/* What the total does not count: information, behind the "?" at its end. */}
+              {notCounted(unpriced(holdings, tokens)) && (
+                <span className="total-note">
+                  <Help name="Not in the total">{notCounted(unpriced(holdings, tokens))}</Help>
+                </span>
+              )}
+            </span>
+          </p>
+          {!empty && (
+            <span className="private-total"><Ring part={privatePart(holdings, tokens) ?? 0} size={17} /><Veiled>{privateTotal ?? '—'}</Veiled> private</span>
+          )}
+        </div>
+        <div className="acts">
+          <Button variant={empty ? 'secondary' : 'primary'} icon="send" className="stag" style={nth(0)} onClick={() => nav.go({ name: 'send' })}>
+            Send
+          </Button>
+          {/* An empty wallet has one thing to do. */}
+          <Button variant={empty ? 'primary' : 'secondary'} icon="receive" className="stag" style={nth(1)} onClick={() => nav.go({ name: empty ? 'add-funds' : 'receive' })}>
+            {empty ? 'Add funds' : 'Receive'}
+          </Button>
+          <Button variant="secondary" icon="swap" className="stag" style={nth(2)} onClick={() => nav.go({ name: 'swap' })}>
+            Swap
+          </Button>
+          {/* Endy stands on the shore, above the last button. While the balances are hidden he does not look either. */}
+          {__WEB__ ? <WebEndy sleeping={hidden} /> : <button type="button" className={hidden ? 'endy asleep' : 'endy'} aria-label="Say hello to Endy" onClick={(event) => {
+            if (!lessMotion()) event.currentTarget.animate(
+              [{ transform: 'none' }, { transform: 'translateY(-9px) rotate(-10deg)' }, { transform: 'rotate(5deg)' }, { transform: 'none' }],
+              { duration: 560, easing: 'ease-in-out' },
+            );
+          }} />}
+        </div>
       </div>
       {/* One thing at a time: the phrase first, as it is what a user can lose. With a network that did not answer, the wallet cannot say that it is empty. */}
       {unsaved && hasFunds && !later ? <SavePhrase synced={passkey.synced} onLater={() => setLater(true)} /> : deposit ? <FirstDeposit deposit={deposit} /> : empty && !loading && notRead.length === 0 && activity.length === 0 ? <GetStarted phrase={unsaved} /> : null}
@@ -470,13 +473,15 @@ export const Home = ({
           ))}
         </div>
       )}
-      <div ref={list} data-list={tab}>
-        {lists[tab]}
-      </div>
-      {/* The last row, so it comes in last. */}
-      <div style={nth((tab === 'nfts' ? nfts.length : held.length) + 4)}>
-        {tab === 'tokens' && <Row leading={<Disc icon="plus" />} title="Add a token" meta="By its contract" onClick={() => nav.go({ name: 'add-token', ...(network && { network }) })} />}
-        {tab === 'nfts' && <Row leading={<Disc icon="plus" />} title="Add an NFT" meta="By its contract and token ID" onClick={() => nav.go({ name: 'add-nft', ...(network && { network }) })} />}
+      <div className="list-card">
+        <div ref={list} data-list={tab}>
+          {lists[tab]}
+        </div>
+        {/* The last row, so it comes in last. */}
+        <div style={nth((tab === 'nfts' ? nfts.length : held.length) + 4)}>
+          {tab === 'tokens' && <Row leading={<Disc icon="plus" />} title="Add a token" meta="By its contract" onClick={() => nav.go({ name: 'add-token', ...(network && { network }) })} />}
+          {tab === 'nfts' && <Row leading={<Disc icon="plus" />} title="Add an NFT" meta="By its contract and token ID" onClick={() => nav.go({ name: 'add-nft', ...(network && { network }) })} />}
+        </div>
       </div>
       <div className="tail" />
     </div>

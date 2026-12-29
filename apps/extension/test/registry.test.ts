@@ -11,7 +11,7 @@ import { assetOf, assetsOf } from '../src/send';
 import { PRIVATE } from '../src/wallet';
 import type { Holding, TokenInfo } from '../src/wallet';
 import { nativeTokenOf, onNetwork } from '../src/wallet/adapt';
-import { amountOf, assetKey, rowsOf, worthOf } from '../src/wallet/holdings';
+import { amountOf, assetKey, privatePart, rowsOf, worthOf } from '../src/wallet/holdings';
 
 const A1 = `0x${'a1'.repeat(20)}`;
 const COPY = `0x${'77'.repeat(20)}`;
@@ -116,4 +116,23 @@ test('a form never takes another version of the group', () => {
   expect(assetOf(assets, { asset: assetKey(find('arbitrum', 'ETH')), network: 'arbitrum' })?.token).toMatchObject({ network: 'ethereum', symbol: 'ETH' });
   expect(assetOf(assets, { asset: assetKey(find('arbitrum', 'USDC')), network: 'arbitrum', only: true })).toBeUndefined();
   expect(assetKey(find('arbitrum', 'WETH'))).not.toBe(assetKey(find('arbitrum', 'ETH')));
+});
+
+test('the private part of a row: whole percent, by value in a group and by amount for one asset', () => {
+  const part = (holdings: Holding[], where = {}): number | null => privatePart(holdings, tokens, where);
+  const ether = [hold('ethereum', 'ETH', '1', PRIVATE), hold('arbitrum', 'ETH', '3')];
+  expect(part([])).toBe(0);
+  expect(part([ether[1]!])).toBe(0);
+  expect(part([ether[0]!])).toBe(100);
+  expect(part(ether, { group: 'ether' })).toBe(25);
+  expect(part(ether, { asset: assetKey(find('ethereum', 'ETH')) })).toBe(25);
+  // Never 0 or 100 for a balance that is on both sides.
+  expect(part([hold('ethereum', 'ETH', '0.0001', PRIVATE), hold('arbitrum', 'ETH', '3')])).toBe(1);
+  expect(part([hold('ethereum', 'ETH', '3', PRIVATE), hold('arbitrum', 'ETH', '0.0001')])).toBe(99);
+  // One with no price: a total does not count it, one asset goes by its amount, and a group says no number.
+  const free = tokens.map((t) => (t.symbol === 'WETH' ? { ...t, price: null } : t));
+  const mixed = [...ether, hold('arbitrum', 'WETH', '9'), hold('arbitrum', 'WETH', '1', PRIVATE)];
+  expect(privatePart(mixed, free)).toBe(25);
+  expect(privatePart(mixed, free, { asset: assetKey(find('arbitrum', 'WETH')) })).toBe(10);
+  expect(privatePart(mixed, free, { group: 'ether' })).toBeNull();
 });

@@ -164,7 +164,7 @@ button { cursor: pointer; }
 
 /* One choice from a few: a track, and a thumb that goes to the choice. `--n` choices, `--i` is the chosen one.
    The place is in `translate`, not in `transform`: `scale` comes before `transform`, and thus it would also make the way to the place longer. */
-.seg, .capsule, .side-nav {
+:root, [data-theme] {
   --selected: light-dark(white, #292d30);
   --selected-ink: light-dark(var(--fg), var(--mint));
 }
@@ -272,7 +272,7 @@ button { cursor: pointer; }
   .base[data-motion="unlock"] .scenery::before {
     content: ''; position: absolute; inset: 0 0 auto; height: var(--valley-height);
     background: var(--unlock-art) center / 100% 100%; pointer-events: none;
-    mask: radial-gradient(circle at 74% 58%, transparent var(--hole), #000 calc(var(--hole) + 1px)); --hole: 130cqw; animation: open-valley 420ms cubic-bezier(.32, .72, 0, 1);
+    mask: radial-gradient(circle at calc(100% - 80px) 64%, transparent var(--hole), #000 calc(var(--hole) + 1px)); --hole: 130cqw; animation: open-valley 420ms cubic-bezier(.32, .72, 0, 1);
   }
   .base[data-motion="unlock"] .endy { animation: settle-endy 520ms cubic-bezier(.24,.76,.24,1); }
   .base[data-motion="unlock"] .scenery > :not(.endy),
@@ -280,7 +280,7 @@ button { cursor: pointer; }
   /* The home opens from Endy as a circle: the two pictures never show one through the other. */
   @keyframes open-valley { from { --hole: 0px; } }
   @keyframes settle-endy {
-    from { transform: translate(calc(-46cqw + 50%), calc(var(--valley-height) * .44 - 70px - 50%)) scale(1.34); }
+    from { transform: translate(calc(-50cqw + 50% + 6px), calc(var(--valley-height) * .44 - var(--hero) + 20px + 50%)) scale(1.05); }
     64% { transform: translate(-6%, -6%) rotate(5deg); }
   }
   .layer[data-motion="left"] .view { --direction: -1; }
@@ -308,6 +308,11 @@ button { cursor: pointer; }
 .base > .scroll { position: relative; animation: none; }
 .bar-top { position: sticky; top: 0; z-index: 5; padding: 0 10px 0 16px; transition: background-color var(--time-move); }
 .scrolled .bar-top { background: color-mix(in srgb, var(--bg) 76%, transparent); backdrop-filter: blur(16px); }
+.bar-total { position: absolute; left: 56px; opacity: 0; transform: translateY(8px); pointer-events: none; font-size: var(--size-title); }
+.bar-total .amount { letter-spacing: -.02em; }
+.bar-top .wname > span:last-child, .bar-total { transition: opacity 160ms, transform 220ms var(--ease); }
+.past[data-view=home] .bar-top .wname > span:last-child { opacity: 0; transform: translateY(-8px); }
+.past[data-view=home] .bar-total { opacity: 1; transform: none; }
 .wname { display: inline-flex; align-items: center; gap: 10px; min-width: 0; font: 600 var(--size-button)/20px var(--font-ui); }
 .wname > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The notifications: the ring fills while the wallet reads, and the dot is a failure. */
@@ -394,31 +399,34 @@ button { cursor: pointer; }
    raised surfaces and text stay neutral even inside address dialogs. */
 :root, [data-theme], .tinted { --bg: light-dark(var(--sheet), var(--dark-canvas)); }
 .tinted {
-  --sheet: light-dark(color-mix(in srgb, var(--sky) 2%, white), var(--dark-sheet));
-  --surface: light-dark(color-mix(in srgb, var(--sky) 4%, #f3f5f6), var(--dark-surface));
-  --surface-2: light-dark(color-mix(in srgb, var(--sky) 6%, #e9edef), var(--dark-raised));
+  /* Nearly neutral: the colour of a wallet is in its artwork, in the main button and in the line of the chosen tab. */
+  --bg: light-dark(color-mix(in oklab, var(--valley) 4%, #f6f7f8), color-mix(in oklab, var(--night, #0a2226) 14%, #090a0c));
+  --sheet: light-dark(var(--bg), color-mix(in oklab, var(--bg) 96.5%, white));
+  --surface: light-dark(white, color-mix(in oklab, var(--bg) 93%, white));
+  --surface-2: light-dark(color-mix(in oklab, var(--valley) 8%, white), color-mix(in oklab, var(--bg) 87%, white));
   --glass: var(--surface);
-  --fg: light-dark(color-mix(in srgb, var(--valley) 16%, #10151a), var(--dark-text));
-  --fg-2: light-dark(color-mix(in srgb, var(--valley) 16%, #565e68), var(--dark-muted));
-  --fg-3: light-dark(var(--fg-2), var(--dark-subtle));
-  --mint: light-dark(color-mix(in srgb, var(--sky) 80%, white), color-mix(in srgb, var(--sky) 65%, white));
+  --fg: light-dark(#15171b, #f6f8fa);
+  --fg-2: light-dark(#5f646d, #a3a7ae);
+  --fg-3: var(--fg-2);
+  --mint: light-dark(color-mix(in srgb, var(--sky) 80%, white), color-mix(in oklab, var(--sky) 62%, white));
   --on-tint: color-mix(in srgb, var(--valley) 60%, #050817);
-  --highlight: light-dark(color-mix(in srgb, var(--ridge) 48%, var(--valley)), var(--mint));
+  --highlight: light-dark(color-mix(in oklab, var(--ridge) 94%, black), var(--mint));
   --accent: var(--highlight);
   --accent-ink: light-dark(white, var(--on-tint));
   --raised: light-dark(white, var(--surface-2));
+  --selected: light-dark(color-mix(in oklab, var(--valley) 9%, white), color-mix(in oklab, var(--bg) 76%, white));
+  --selected-ink: var(--fg);
   --tile: color-mix(in srgb, var(--sheet) 96%, transparent);
   --wash: color-mix(in srgb, var(--accent) 12%, transparent);
   --grid-dot: color-mix(in srgb, var(--fg) 16%, transparent);
   --shade: light-dark(color-mix(in srgb, var(--on-tint) 38%, transparent), #0009);
+  --shadow-glass: 0 8px 24px light-dark(color-mix(in srgb, var(--valley) 14%, transparent), transparent);
   color: var(--fg);
 }
-.tinted .btn-primary { color: var(--on-tint); }
+.tinted .btn-primary { background: var(--accent); color: var(--accent-ink); }
+@media (hover: hover) { .tinted .btn-primary:not(:disabled):hover { background: color-mix(in oklab, var(--accent) 90%, white); } }
+.tinted .disc { color: var(--fg); }
 .tinted .sheet-body { --on-sheet: var(--surface); }
-.tinted .acts .btn-secondary { background: var(--surface-2); }
-@media (hover: hover) { .tinted .acts .btn-secondary:hover { background: color-mix(in srgb, var(--surface-2) 88%, var(--fg)); } }
-.tinted .private-total { background: var(--surface); border-color: var(--line-2); color: var(--highlight); }
-.tinted .capsule button[aria-current='page'] { color: light-dark(var(--highlight), var(--mint)); }
 
 .sheet-body .palette-picker { padding-inline: 16px; }
 .palette-preview {
@@ -534,46 +542,77 @@ button { cursor: pointer; }
   :root:not([data-theme]) .landscape { background-image: var(--landscape-night); }
 }
 .address-cover { height: clamp(60px, 10vh, 84px); margin: 0 20px 6px; border-radius: 14px; background-size: 100% 100%; }
+/* The top of home: the picture under the bar, and the three buttons below it. */
+.home-top { --hero: 312px; --endy: min(41cqw, 160px); position: relative; container-type: inline-size; margin-top: -60px; }
 .scenery {
-  container-type: inline-size;
-  position: relative;
-  height: 252px;
-  margin-top: -60px;
-  padding: 79px 0 0 19px;
+  --art: calc(var(--hero) - 18px); --ground: light-dark(var(--ground-day), var(--ground-night));
+  position: relative; overflow: clip;
+  height: var(--hero);
+  padding: 60px 0 0 20px;
   color: var(--sky-ink);
-  background-size: 100% 100%;
+  /* The picture keeps its shape, and a narrow page cuts its sides. Below it, its own ground goes on. */
+  background-color: var(--ground); background-position: top; background-size: max(100%, var(--art) * 180 / 132) var(--art);
 }
-.scenery::after, .valley::after {
+/* The page starts above the buttons, with an edge that is almost straight. */
+.scenery::after {
+  content: ''; position: absolute; inset: auto 0 -1px; height: 24px; pointer-events: none; background: var(--bg);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 390 24' preserveAspectRatio='none'%3E%3Cpath d='M0 12Q205 23 390 7V24H0Z'/%3E%3C/svg%3E") 0 0 / 100% 100%;
+}
+.valley::after {
   content: ''; position: absolute; inset: auto 0 0; height: 44px; pointer-events: none;
   background: linear-gradient(transparent, var(--bg)); opacity: calc(1 - var(--light));
 }
 .base:not(.scrolled):has([data-screen=home]:not([hidden])) .bar-top,
 .bar-top .icon-btn { color: var(--sky-ink); }
 .scrolled .bar-top .icon-btn, .base:has([data-screen=home][hidden]) .bar-top .icon-btn { color: var(--fg); }
-.endy { position: absolute; right: 4%; top: 70px; width: min(31%, 125px); border: 0; padding: 0; background: none; border-radius: 50%; }
-.endy::before, .valley-endy { display: block; filter: drop-shadow(0 8px 8px #07181745); }
+/* He stands on the shore, above the last button. The box ends at his feet. */
+.endy { position: absolute; z-index: 1; right: 6px; bottom: calc(100% + 20px); width: var(--endy); height: calc(var(--endy) * .944); border: 0; padding: 0; background: none; border-radius: 50%; }
+.valley-endy { display: block; filter: drop-shadow(0 8px 8px #07181745); }
+.endy::before { display: block; pointer-events: none; filter: drop-shadow(0 2px 3px #07181738); }
+.endy.asleep::before { background-image: url('art/endy.svg#sleep'); }
 .endy::before { content: ''; background: url('art/endy.svg') center / contain no-repeat; aspect-ratio: 1; width: 100%; transition: rotate 220ms var(--ease); }
-.balance-toggle { position: relative; display: flex; align-items: center; gap: 7px; background: none; border: 0; padding: 0 8px 0 0; height: 32px; font-size: var(--size-label); }
+.balance-toggle { position: relative; display: flex; align-items: center; gap: 7px; background: none; border: 0; padding: 0 8px 0 0; height: 44px; margin-bottom: -8px; font-size: var(--size-label); }
 .balance-toggle[aria-pressed=true]::after { content: ''; position: absolute; right: 7px; width: 18px; height: 1.5px; background: currentColor; transform: rotate(45deg); }
-.total { display: inline-block; font-size: clamp(25px, 9vw, 40px); line-height: 1.16; }
+.total { display: inline-block; font-size: clamp(30px, 10.8cqw, 42px); line-height: 48px; font-weight: 640; letter-spacing: -.032em; }
+.total .amount-cents { font-size: .62em; letter-spacing: -.02em; }
 .total-line { position: relative; }
 .scenery .amount-cents, .scenery .help-btn { color: color-mix(in srgb, var(--sky-ink) 79%, transparent); }
-.private-total { position: relative; display: inline-flex; align-items: center; gap: 5px; margin-top: 12px; padding: 4px 9px; background: light-dark(#edfff3f2,#092923eb); color: light-dark(#0e4c3d,#abffcf); border: 1px solid #67c99666; border-radius: 10px; font-size: var(--size-small); }
+.private-total { position: relative; display: inline-flex; align-items: center; gap: 7px; height: 32px; margin-top: 8px; padding: 0 11px 0 9px; border-radius: 16px; background: color-mix(in srgb, var(--bg) 74%, transparent); color: var(--fg); font-size: var(--size-label); font-weight: 600; }
+/* How much is private, as a ring. */
+.ring-part { flex: none; }
+.ring-part circle { fill: none; stroke: currentColor; stroke-width: 3.4; stroke-linecap: round; }
+.ring-part circle:first-child { opacity: .24; }
 /* Price coverage stays beside the total. */
 .total-wrap { position: relative; display: inline-block; }
 .total-note { position: absolute; left: 100%; top: 50%; translate: 2px -50%; }
-.acts { position: relative; display: flex; gap: 8px; margin-top: -21px; padding: 0 16px; }
-.acts .btn { flex: 1; min-width: 0; height: 46px; padding: 0 6px; font-size: var(--size-body); }
+.acts { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0 16px; }
+.acts .btn { flex-direction: column; gap: 4px; min-width: 0; height: 60px; padding: 0 6px; border-radius: 19px; font-size: var(--size-label); line-height: 16px; }
+.acts .btn .icon { width: 20px; height: 20px; }
+/* A short panel, and the pop-up: less picture, so that the list starts in view. */
+@media (max-height: 680px) { .home-top { --hero: 250px; --endy: min(33cqw, 122px); } }
+/* There, and on a narrow page, a smaller total stays clear of what stands in the picture. */
+@media (max-height: 680px) or (max-width: 360px) { .total { font-size: clamp(30px, 9cqw, 42px); } }
 /* The tabs and the network selector: they stay in view when the list moves. */
-.tabrow { position: sticky; top: 60px; z-index: 4; display: flex; align-items: center; gap: 8px; margin-top: 14px; padding: 6px 16px; background: color-mix(in srgb, var(--bg) 76%, transparent); backdrop-filter: blur(16px); }
+.tabrow { position: sticky; top: 60px; z-index: 4; display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 0 16px; background: color-mix(in srgb, var(--bg) 76%, transparent); backdrop-filter: blur(16px); }
+.home .tabrow .seg { height: 44px; }
+.home .tabrow .seg .thumb { bottom: 4px; }
 .tabrow .seg { flex: 1; max-width: 205px; background: transparent; border: none; padding: 0; }
 .tabrow { justify-content: space-between; padding-inline: 10px 16px; }
 .tabrow .seg .thumb { transition-duration: 260ms, var(--time-state); inset: auto auto 0 0; height: 3px; width: calc(100% / var(--n)); background: none; box-shadow: none; }
 .tabrow .thumb::before { content: ''; position: absolute; inset: 0 14%; border-radius: 3px; background: var(--accent); }
-.home .row { padding-inline: 6px; gap: 10px; }
+/* The list lies on a card. */
+.list-card { margin: 4px 16px 0; padding: 6px 0; border-radius: 24px; background: var(--surface); }
+/* It comes in with its first rows, once: a change of the theme has no fade here. */
+.home:not(.settled) .list-card { transition: background-color var(--time-enter) var(--ease) calc(3 * var(--stagger) + 30ms); }
+.pre .list-card { background: transparent; }
+.list-card .row { width: 100%; min-height: 64px; margin: 0; padding-inline: 14px; border-radius: 18px; }
+.list-card .sec { padding: 16px 16px 4px; }
+.list-card .prog { --stage-ground: var(--surface-2); margin-inline: 10px; background: var(--surface-2); }
+.list-card .scans { padding: 8px 12px; }
 .home .row-end { font-weight: 600; }
-.holding-kind { display: flex; gap: 3px; align-items: center; color: var(--fg-2); font-size: var(--size-small); font-weight: 450; }
-.acts .btn-secondary, .unlock .btn-secondary { background: light-dark(#dce1df,var(--dark-raised)); border-color: var(--line); }
+.holding-kind { display: flex; gap: 4px; align-items: center; color: var(--fg-2); font-size: var(--size-small); font-weight: 450; }
+.unlock .btn-secondary { background: light-dark(#dce1df,var(--dark-raised)); border-color: var(--line); }
+.acts .btn-secondary { border-color: transparent; }
 
 .list-note { padding: 14px 24px 0; color: var(--fg-3); font: 400 var(--size-label)/18px var(--font-ui); }
 /* The empty lists of home. */
@@ -671,7 +710,9 @@ button { cursor: pointer; }
 .unlock .page-actions { position: static; margin-top: 0; padding: 24px 22px; gap: 13px; }
 .unlock .field { height: 53px; }
 @media (prefers-reduced-motion: no-preference) {
-  .valley-endy, .endy::before { animation: hover-endy 4s ease-in-out infinite; }
+  .valley-endy { animation: hover-endy 4s ease-in-out infinite; }
+  .endy::before { transform-origin: 50% 94%; animation: endy-breathes 4.6s ease-in-out infinite; }
+  @keyframes endy-breathes { 50% { transform: scale(1.012, .985); } }
   @media (hover: hover) { .endy:hover::before { rotate: -6deg; } }
   @keyframes hover-endy { 50% { transform: translateY(-4px); } }
 }
@@ -986,8 +1027,6 @@ button { cursor: pointer; }
 
 /* A narrow panel: the total and the actions get a little smaller, and nothing is cut. */
 @media (max-width: 372px) {
-  .acts { gap: 6px; }
-  .acts .btn { gap: 6px; font-size: var(--size-detail); }
   .seg span { font-size: var(--size-caption); }
   .menu-btn { padding: 0 9px 0 11px; gap: 5px; }
   .view-head { padding-left: 20px; }
@@ -1129,8 +1168,6 @@ html.web .unlock-card .btn-primary:disabled { opacity: .65; }
     --screen: min(960px, 100dvh - 32px);
     min-height: 0; height: var(--screen); border-radius: 24px; background: var(--bg); box-shadow: 0 0 0 1px var(--line);
   }
-  html.web .scenery { height: 306px; padding-top: 96px; }
-  html.web .endy { width: 31%; top: 85px; }
 }
 @media (min-width: 1024px) {
   html.web { --side: 272px; }
@@ -1148,21 +1185,22 @@ html.web .unlock-card .btn-primary:disabled { opacity: .65; }
   html.web .base[data-view=home] > .scroll {
     padding: 24px max(24px, (100% - 840px) / 2) 0;
   }
-  html.web .home { container-type: inline-size; }
+  html.web .home-top { --endy: clamp(150px, 23cqw, 190px); }
   html.web .scenery {
-    aspect-ratio: 360 / 132; height: auto; min-height: 216px;
-    border-radius: 24px; padding: max(48px, 8cqw) 0 0 5%; overflow: clip;
+    aspect-ratio: 360 / 132; height: auto; min-height: 240px;
+    border-radius: 24px; padding: max(40px, 6.5cqw) 0 0 5%; overflow: clip; background-size: 100% 100%;
   }
-  html.web .endy { width: 21%; right: 7%; top: 20%; }
+  html.web .scenery::after { content: none; }
   html.web .balance-toggle { font-size: var(--size-button); }
-  html.web .total { font-size: clamp(36px, 6.3cqw, 53px); }
-  html.web .private-total { font-size: var(--size-label); padding: 5px 10px; }
-  html.web .home .acts { margin: 14px 0 0; gap: 12px; padding: 0; }
-  html.web .home .acts .btn { height: 48px; font-size: var(--size-button); }
+  html.web .total { font-size: clamp(38px, 6.3cqw, 53px); line-height: 1.16; }
+  html.web .home .acts { margin-top: 12px; gap: 12px; padding: 0; }
+  html.web .home .acts .btn { font-size: var(--size-body); }
+  html.web .endy { right: 5%; bottom: calc(100% + 24px); }
   html.web .home .tabrow { padding-inline: 0; margin-top: 18px; }
   html.web .home :is(.next-card, .get-started) { margin-inline: 0; }
   html.web .home .tabrow .seg { max-width: 240px; }
-  html.web .home .row { min-height: 68px; width: 100%; margin: 0; padding-inline: 12px; gap: 13px; }
+  html.web .home .list-card { margin-inline: 0; }
+  html.web .home .row { min-height: 68px; padding-inline: 16px; gap: 13px; }
   html.web .home .row-title { font-size: var(--size-button); }
   html.web .home .row-meta { font-size: var(--size-label); }
   @media (prefers-reduced-motion: no-preference) {
