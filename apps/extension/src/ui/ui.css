@@ -1017,6 +1017,9 @@ html .app > .layer.over, .layer.over .receive-in { background: none; }
 .trio { display: flex; gap: 8px; }
 .trio .btn { flex: 1; min-width: 0; padding: 0 8px; }
 .caption { font: 400 var(--size-label)/17px var(--font-ui); color: var(--fg-2); }
+/* Why a form was refused, and what helps: on the lines of the cards above it. */
+[data-problem][role=alert] { display: grid; gap: 8px; margin: 12px 16px 0; }
+[data-problem][role=alert] > .caption { padding-inline: 8px; }
 
 /* ---------- the forms that pay: a payment, a move between the two balances, a swap ---------- */
 /* A choice at the top of a form, with what it means. */

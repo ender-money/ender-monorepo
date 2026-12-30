@@ -39,8 +39,6 @@ export type NetworkInfo = {
   rpcUrls: string[];
   /** The RPCs of RAILGUN's engine, when `rpcUrls` cannot serve its scan (a built-in's only). */
   scanRpcUrls?: string[];
-  /** The most blocks in one `eth_getLogs` of the token and NFT discovery, when its RPCs take fewer than the default (a built-in's only). */
-  logBlocks?: number;
   /** '' means no explorer. */
   blockExplorer: string;
   /** The colour of the network's dot in lists. */
@@ -95,8 +93,8 @@ export const BUILT_IN_NETWORKS: readonly NetworkInfo[] = [
     shortName: 'Polygon',
     nativeCurrency: { symbol: 'POL', name: 'Polygon Ecosystem Token', decimals: 18 },
     // As Ethereum: dRPC serves `eth_simulateV1` and not the scan's `eth_getLogs`, Tenderly's the other
-    // way round. Tenderly's is in this list too, for the logs of the token discovery. The scan has it
-    // alone, on purpose: an endpoint that always fails can still meet the fallback quorum.
+    // way round. Tenderly's is in this list too, as the second one. The scan has it alone, on purpose:
+    // an endpoint that always fails can still meet the fallback quorum.
     rpcUrls: ['https://polygon.drpc.org', 'https://polygon.gateway.tenderly.co'],
     scanRpcUrls: ['https://polygon.gateway.tenderly.co'],
     blockExplorer: 'https://polygonscan.com',
@@ -111,12 +109,10 @@ export const BUILT_IN_NETWORKS: readonly NetworkInfo[] = [
     shortName: 'BSC',
     nativeCurrency: { symbol: 'BNB', name: 'BNB', decimals: 18 },
     // Checked on 2026-12-22. PublicNode keeps the logs of about the last 75 minutes. That is enough for the
-    // scan, which starts after the QuickSync copy (some minutes old). thirdweb's serves old logs and a
-    // log query with no contract, 1,000 blocks at most: it is last here, for the logs of the discovery.
-    // It is not in the scan, because it refuses more than about one request in 2 s (HTTP 429).
+    // scan, which starts after the QuickSync copy (some minutes old). thirdweb's is last here, and not
+    // in the scan, because it refuses more than about one request in 2 s (HTTP 429).
     rpcUrls: ['https://bsc-rpc.publicnode.com', 'https://bsc-dataseed.bnbchain.org', 'https://56.rpc.thirdweb.com'],
     scanRpcUrls: ['https://bsc-rpc.publicnode.com'],
-    logBlocks: 1_000,
     blockExplorer: 'https://bscscan.com',
     color: '#F0B90B',
     isTestnet: false,
@@ -393,7 +389,6 @@ const checked = (d: NetworkDraft): NetworkInfo => {
     isTestnet: d.isTestnet ?? false,
     builtIn: !!known,
     userConfigured: true,
-    ...(known?.logBlocks && { logBlocks: known.logBlocks }),
   };
 };
 

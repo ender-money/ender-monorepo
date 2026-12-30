@@ -16,10 +16,12 @@ import { useNav } from '../nav';
 import { receiversOf, sameReceiver } from '../send';
 import { Button, Card, Caution, Field, Icon, KeyValue, LinkButton, Notice, Num, OnChain, Row, SectionHeader, Sheet, SheetTop, Sigil, Veiled, useFail, useHidden } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
-import { NotYet, useWallet } from '../wallet';
-import type { Nft, NftSendDraft, Review } from '../wallet';
+import { PRIVATE, hasPrivate, useWallet } from '../wallet';
+import type { Source } from '../send';
+import type { Nft, NftSendDraft, Review, TokenInfo } from '../wallet';
 import { publicAddresses } from '../wallet/addresses';
-import { PRIVATE_NFT, SITE_NFT, entryKey, nftImageSrc, nftKey, nftTitle } from '../wallet/nfts';
+import { assetKey } from '../wallet/holdings';
+import { PRIVATE_NFT, entryKey, isFeeShort, nftImageSrc, nftKey, nftTitle } from '../wallet/nfts';
 import { KindMark, Pick, ReceiverField, UNFINISHED, chosenMark, feeText, useSources } from './form';
 import { NFT_SHOWS, Screen } from './parts';
 
@@ -133,8 +135,6 @@ export const NftSheet = ({ entry, onClose }: { entry: string | null; onClose: ()
 
   const holder = holderOf(nft.owner);
   const send = (): void => {
-    // The SDK sends from an account only: the address of a site gives the toast of the other forms.
-    if (!holder?.account) return fail(new NotYet(SITE_NFT));
     onClose();
     nav.go({ name: 'send-nft', nft: entry });
   };
@@ -333,6 +333,33 @@ export const AddNft = ({ network: first }: { network?: string }) => {
 };
 
 /**
+ * The way out when the address that holds an NFT cannot pay the fee: some of the network's currency from
+ * the Railgun account, because a payment from another account shows on the chain that one person has
+ * both. `known`: the network has Railgun. With no Railgun, or nothing in it there, the line says so.
+ */
+const TopUp = ({ token, address, sources, known }: { token: TokenInfo; address: string; sources: Source[]; known: boolean }) => {
+  const nav = useNav();
+  const { networkName } = useSources();
+  const asset = assetKey(token);
+  const where = { token: asset, network: token.network, address };
+  const inRailgun = sources.find((s) => s.owner === PRIVATE)?.assets.some((a) => assetKey(a.token) === asset && a.token.network === token.network);
+  if (known && inRailgun) {
+    return (
+      <Button variant="secondary" size="lg" icon="shield" block onClick={() => nav.go({ name: 'move', to: 'public', only: where })}>
+        Add {token.symbol} from Railgun
+      </Button>
+    );
+  }
+  return (
+    <p className="caption">
+      {known
+        ? `Your Railgun account has no ${token.symbol} on ${networkName(token.network)}. Make some private first, then add it from there: a payment from another account links the two addresses.`
+        : `Railgun does not work on ${networkName(token.network)}. A payment from another account links the two addresses.`}
+    </p>
+  );
+};
+
+/**
  * The send of an NFT from the address that holds it, which pays the network fee in the network's
  * currency. The receiver is a 0x address or a name, as in a payment; never a private address. The
  * review is the core's preview, which the core keeps: the page sends it by its ID.
@@ -343,7 +370,7 @@ export const SendNft = ({ nft: wanted, again }: { nft?: string; again?: NftSendD
   const fail = useFail();
   const { nfts } = useStore(wallet.nfts);
   const activity = useStore(wallet.activity);
-  const { addresses, tokens, networkName, busy } = useSources();
+  const { addresses, sources, tokens, networks, networkName, busy } = useSources();
   const holderOf = useHolder();
   const [entry] = useState(() => (again ? entryKey({ network: again.network ?? '', contract: again.contract, tokenId: again.tokenId, owner: again.address ?? '' }) : (wanted ?? '')));
   const [to, setTo] = useState(again?.to ?? '');
@@ -383,10 +410,7 @@ export const SendNft = ({ nft: wanted, again }: { nft?: string; again?: NftSendD
           setChecked({ key, review: r });
           setSheet(true);
         },
-        (e: unknown) => {
-          if (e instanceof NotYet) fail(e);
-          else setChecked({ key, problem: e instanceof Error ? e.message : String(e) });
-        },
+        (e: unknown) => setChecked({ key, problem: e instanceof Error ? e.message : String(e) }),
       )
       .finally(() => setChecking((k) => (k === key ? null : k)));
   };
@@ -530,6 +554,7 @@ export const SendNft = ({ nft: wanted, again }: { nft?: string; again?: NftSendD
             {problem && (
               <div data-problem role="alert">
                 <Notice tone="negative">{problem}</Notice>
+                {native && isFeeShort(problem) && <TopUp token={native} address={nft.owner} sources={sources} known={hasPrivate(networks, nft.network)} />}
               </div>
             )}
           </div>

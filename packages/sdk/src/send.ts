@@ -1,12 +1,14 @@
-import { Interface, JsonRpcProvider, Transaction, formatUnits, getAddress, hexlify, isError, parseUnits, randomBytes, type AbstractProvider } from 'ethers';
+import { Interface, JsonRpcProvider, Transaction, formatUnits, getAddress, hexlify, isError, parseUnits, randomBytes, type AbstractProvider, type Log } from 'ethers';
 
 import type { AccountsService } from './accounts';
 import type { SharedSql } from './db';
 import { nativeAsset, type NetworkInfo, type NetworksState } from './networks';
 import type { Store } from './ports';
 import { delegationOf } from './eip7702';
+import { createTurns, type Known, type Nonces } from './nonces';
 import { providerFor } from './rpc';
 import type { WalletService } from './session';
+import type { SitesService } from './sites';
 import type { Arrival } from './swap-router';
 import type { TokensState } from './tokens';
 
@@ -40,8 +42,11 @@ export type SendPreview = {
   kind: 'send' | 'approve' | 'shield' | 'unshield' | 'transfer' | 'swap' | 'recover' | 'public-swap' | 'batch' | 'nft';
   network: string;
   chainId: number;
-  /** The HD index of the public address that pays the gas; `sponsor` or `broadcaster`: another sends a private spend and pays its gas. */
-  from: number | 'sponsor' | 'broadcaster';
+  /**
+   * The HD index of the public address that pays the gas; `site`: the address of a site (`fromAddress`);
+   * `sponsor` or `broadcaster`: another sends a private spend and pays its gas.
+   */
+  from: number | 'site' | 'sponsor' | 'broadcaster';
   /** Lower case. Null when the sponsor or a broadcaster sends it. */
   fromAddress: string | null;
   /** Checksummed. The receiver of a payment; the RAILGUN contract of an approve or a shield. */
@@ -137,7 +142,7 @@ export type SwapDetails = {
 };
 
 /** What `submit` and `expect` record of a transaction: a preview has these fields. */
-export type TrackEntry = Pick<TxRecord, 'chainId' | 'kind' | 'to' | 'token' | 'symbol' | 'decimals' | 'amount'> & Pick<TxRecord, 'buy' | 'receiver' | 'toChainId'>;
+export type TrackEntry = Pick<TxRecord, 'chainId' | 'kind' | 'to' | 'token' | 'symbol' | 'decimals' | 'amount'> & Pick<TxRecord, 'buy' | 'receiver' | 'toChainId' | 'nonces'>;
 
 /** A transaction that this wallet sent. The wallet database keeps it: no indexer knows of it. */
 export type TxRecord = {
@@ -177,6 +182,10 @@ export type TxRecord = {
   nullifiers?: string[];
   /** With `nullifiers`: what the transaction makes, as in its call. Another spend of the same notes has other ones. A recovery has no nullifiers, and is found by these. */
   commitments?: string[];
+  /** From a site's address: the nonces that it takes (`nonces.ts`). */
+  nonces?: number[];
+  /** A `site` transaction that was dropped, and that the user sent again: it is the user's now. */
+  byUser?: boolean;
 };
 
 export type SendState = {
@@ -221,6 +230,13 @@ export type SendService = Store<SendState> &
      * does nothing: the row stays, and the next unlock finds its end.
      */
     settle(id: string, end: { hash: string } | 'refused' | 'lost'): Promise<void>;
+    /** The nonces of the sites' addresses: `site-requests.ts` sends from them too. */
+    nonces: Nonces;
+    /**
+     * The logs of a site's transaction that confirmed in this unlock, one time: the watch has its
+     * receipt, so that nobody asks for it again. Null: ask the network for the receipt.
+     */
+    takeLogs(id: string): readonly Log[] | null;
     /** Records the end of a bridge's way. After a lock it does nothing: the next unlock asks again. */
     arrived(id: string, arrival: Arrival): Promise<void>;
   };
@@ -239,12 +255,12 @@ export class SendError extends Error {
 
 const ERC20 = new Interface(['function transfer(address to, uint256 amount) returns (bool)']);
 
-/** What `transactions.metadata` keeps of a row: an NFT send's ID, what a swap buys and where it goes, and a private spend's nullifiers and commitments. */
-type Metadata = Pick<TxRecord, 'tokenId' | 'buy' | 'receiver' | 'toChainId' | 'arrival' | 'nullifiers' | 'commitments'>;
-const metadataText = ({ tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments }: Metadata): string => JSON.stringify({ tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments });
+/** What `transactions.metadata` keeps of a row: an NFT send's ID, what a swap buys and where it goes, a private spend's nullifiers and commitments, and the nonces of a site's address. */
+type Metadata = Pick<TxRecord, 'tokenId' | 'buy' | 'receiver' | 'toChainId' | 'arrival' | 'nullifiers' | 'commitments' | 'nonces' | 'byUser'>;
+const metadataText = ({ tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments, nonces, byUser }: Metadata): string => JSON.stringify({ tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments, nonces, byUser });
 const metadataOf = (metadata: string): Metadata => {
   try {
-    const { tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments } = JSON.parse(metadata) as { [K in keyof Metadata]?: unknown };
+    const { tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments, nonces, byUser } = JSON.parse(metadata) as { [K in keyof Metadata]?: unknown };
     return {
       ...(typeof tokenId === 'string' ? { tokenId } : {}),
       ...(typeof buy === 'string' || buy === null ? { buy } : {}),
@@ -253,6 +269,8 @@ const metadataOf = (metadata: string): Metadata => {
       ...(arrival ? { arrival: arrival as Arrival } : {}),
       ...(Array.isArray(nullifiers) ? { nullifiers: nullifiers.filter((x) => typeof x === 'string') } : {}),
       ...(Array.isArray(commitments) ? { commitments: commitments.filter((x) => typeof x === 'string') } : {}),
+      ...(Array.isArray(nonces) ? { nonces: nonces.filter((x) => typeof x === 'number') } : {}),
+      ...(byUser === true ? { byUser } : {}),
     };
   } catch {
     return {};
@@ -361,16 +379,12 @@ export const fees = async (provider: AbstractProvider) => {
   throw new SendError('The network did not give a gas price.', 'network');
 };
 
-/**
- * Whether no RPC of the network knows the transaction: each one asked on its own, as the broadcast
- * sends to each. True only when every RPC answers that it has none; an RPC that has it, or does not
- * answer, gives false.
- */
-const unknownEverywhere = async (n: Pick<NetworkInfo, 'chainId' | 'rpcUrls'>, hash: string): Promise<boolean> => {
+/** Whether the network's RPCs know the transaction: each one asked on its own, as the broadcast sends to each. */
+const knownBy = async (n: Pick<NetworkInfo, 'chainId' | 'rpcUrls'>, hash: string): Promise<Known> => {
   const list = n.rpcUrls.map((u) => new JsonRpcProvider(u, n.chainId, { staticNetwork: true }));
   try {
-    const answers = await Promise.all(list.map((p) => p.getTransaction(hash).then((t) => t === null, () => false)));
-    return answers.length > 0 && answers.every(Boolean);
+    const answers = await Promise.all(list.map((p) => p.getTransaction(hash).then((t): Known => (t ? 'known' : 'unknown'), (): Known => 'silent')));
+    return answers.includes('known') ? 'known' : !answers.includes('unknown') ? 'silent' : answers.includes('silent') ? 'partly' : 'unknown';
   } finally {
     list.forEach((p) => p.destroy());
   }
@@ -388,12 +402,15 @@ const WATCH_MS = 10 * 60 * 1000;
 export const createSend = ({
   networks,
   accounts,
+  sites,
   tokens,
   pollMs = 4_000,
   watchMs = WATCH_MS,
 }: {
   networks: Store<NetworksState>;
   accounts: AccountsService;
+  /** The keys of the sites' addresses, for a send from one; none: only the accounts send. */
+  sites?: Pick<SitesService, 'signerAt'>;
   tokens: Store<TokensState>;
   /** How often a pending transaction's receipt is asked for. */
   pollMs?: number;
@@ -406,6 +423,14 @@ export const createSend = ({
     state = { ...state, ...patch };
     for (const l of listeners) l();
   };
+
+  /** The broadcasts from the sites' addresses that run. Kept across a lock: one that started before it can still be on its way. */
+  const running = new Set<{ chainId: number; account: string; nonces: number[]; user: boolean }>();
+  /** By row ID: when an RPC accepted the transaction. For a moment after that, a node behind the same URL can answer that it does not know it: it is asked again. */
+  const accepted = new Map<string, number>();
+  const lagMs = watchMs / 10;
+  /** By row ID: the logs of the sites' transactions that confirmed, until `takeLogs`. */
+  const logs = new Map<string, readonly Log[]>();
 
   /** `watching`: the transactions watched in this session, once each. */
   type Session = { db: SharedSql; watching: Set<string>; off: () => void };
@@ -465,7 +490,11 @@ export const createSend = ({
     const dropped = isDropped(r);
     const until = Date.now() + (dropped ? 0 : watchMs);
     const same = (): boolean => rowNow(s, r.id) === r;
-    const end = (done: TxRecord): Promise<void> => turn(async () => (same() ? update(s, done) : undefined));
+    const end = (done: TxRecord): Promise<void> =>
+      turn(async () => {
+        if (!same()) return;
+        await update(s, done);
+      });
     void (async () => {
       try {
         do {
@@ -474,13 +503,25 @@ export const createSend = ({
           const receipt = await provider.getTransactionReceipt(hash).catch(() => null);
           if (!same()) return;
           if (!receipt) continue;
+          if (r.kind === 'site' && receipt.status === 1) logs.set(r.id, receipt.logs);
           await end({ ...r, status: receipt.status === 1 ? 'confirmed' : 'failed', blockNumber: receipt.blockNumber, confirmedAt: Date.now() });
           return;
         } while (Date.now() < until);
         // No receipt in the window. If no RPC of the network knows the transaction either, it is on
         // no chain: dropped. If one knows it, or does not answer, it stays pending, and the next
         // unlock watches it again.
-        if (!dropped && (await unknownEverywhere(n, hash))) await end({ ...r, status: 'failed', blockNumber: null, confirmedAt: Date.now() });
+        const gone = async (): Promise<boolean> => {
+          const known = await knownBy(n, hash);
+          // From a site's address, one RPC that is always down must not hold the nonce, and the address, for ever.
+          return known === 'unknown' || (known === 'partly' && !!r.nonces);
+        };
+        const goneTwice = async (): Promise<boolean> => {
+          if (!(await gone())) return false;
+          // One look can meet a node that is behind.
+          await new Promise((ok) => setTimeout(ok, pollMs));
+          return gone();
+        };
+        if (!dropped && (await goneTwice())) await end({ ...r, status: 'failed', blockNumber: null, confirmedAt: Date.now() });
       } catch {
         // The write failed: the row stays as it was, and the next unlock asks again.
       } finally {
@@ -517,7 +558,8 @@ export const createSend = ({
   const forget = async (s: Session, r: TxRecord): Promise<void> => {
     // The asset row goes with it (ON DELETE CASCADE).
     await s.db.run('DELETE FROM transactions WHERE id = ?', [r.id]);
-    if (session === s) set({ transactions: state.transactions.filter((t) => t.id !== r.id) });
+    // Also when another unlock read the row before this.
+    if (state.transactions.some((t) => t.id === r.id)) set({ transactions: state.transactions.filter((t) => t.id !== r.id) });
   };
 
   /** A pending row of `entry`. */
@@ -542,6 +584,7 @@ export const createSend = ({
     ...(entry.toChainId ? { toChainId: entry.toChainId } : {}),
     ...(entry.nullifiers ? { nullifiers: entry.nullifiers } : {}),
     ...(entry.commitments ? { commitments: entry.commitments } : {}),
+    ...(entry.nonces ? { nonces: entry.nonces } : {}),
   });
 
   /** The record first: if it fails, nothing is sent. A transaction on the network that the wallet does not know is the one result that must not happen. Gives false when the row was there. */
@@ -564,13 +607,21 @@ export const createSend = ({
    * first: a refusal of the first takes its row away, and the second must not go out without a row.
    */
   const launch = (s: Session, n: NetworkInfo, signed: string, fresh: TxRecord, source: 'local' | 'site'): Promise<boolean> => {
+    // Before any wait: a lock now cannot let another unlock take the same nonces.
+    const run = { chainId: fresh.chainId, account: fresh.account, nonces: fresh.nonces ?? [], user: source === 'local' };
+    if (run.nonces.length) running.add(run);
     const go = () => launchNow(s, n, signed, fresh, source);
     const last = launches.get(fresh.id);
     const done = last ? last.then(go, go) : go();
     launches.set(fresh.id, done);
     const forgetIt = (): void => void (launches.get(fresh.id) === done && launches.delete(fresh.id));
     done.then(forgetIt, forgetIt);
-    return done;
+    return done
+      .then((answered) => {
+        if (answered && run.nonces.length) accepted.set(fresh.id, Date.now());
+        return answered;
+      })
+      .finally(() => running.delete(run));
   };
 
   const launchNow = async (s: Session, n: NetworkInfo, signed: string, fresh: TxRecord, source: 'local' | 'site'): Promise<boolean> => {
@@ -581,7 +632,16 @@ export const createSend = ({
       const old = rowNow(s, fresh.id);
       // A lock came: the row would keep its old end while the transaction goes out again.
       if (!old) throw new SendError('The wallet was locked. Nothing was sent.', 'invalid');
-      if (isOpen(old)) await update(s, { ...old, status: 'pending', confirmedAt: null });
+      if (!isOpen(old)) return old;
+      const next: TxRecord = { ...old, status: 'pending', confirmedAt: null };
+      // The same transfer, fees and nonce as the site asked for: the same transaction, and a site must not replace it any more.
+      const mineNow = source === 'local' && old.kind === 'site' && !old.byUser;
+      // A row from before the wallet kept the nonces has none.
+      if (mineNow || (fresh.nonces && !old.nonces)) {
+        Object.assign(next, { nonces: old.nonces ?? fresh.nonces, ...(mineNow ? { byUser: true } : {}) });
+        await s.db.run('UPDATE transactions SET metadata = ? WHERE id = ?', [metadataText(next), next.id]);
+      }
+      await update(s, next);
       return old;
     });
     const mine = rowNow(s, fresh.id);
@@ -616,6 +676,84 @@ export const createSend = ({
     return true;
   };
 
+  /** What has, or can have, a nonce of an address: the history, and the broadcasts that run. */
+  const takenOf = (chainId: number, address: string) => {
+    // Without the history, a new transaction could replace one that waits.
+    if (state.phase !== 'ready') throw new SendError('The history of the transactions is not open. Nothing was sent.', 'invalid');
+    const account = address.toLowerCase();
+    const rows = state.transactions.filter((t) => t.chainId === chainId && t.account === account && t.nonces);
+    const confirmed = rows.filter((t) => t.blockNumber !== null);
+    // In a block a moment ago: the RPC's count can be from before it.
+    const mined = confirmed.filter((t) => (t.confirmedAt ?? 0) > Date.now() - WATCH_MS);
+    return {
+      confirmed,
+      mined,
+      /** Pending or dropped: a dropped one can come back from another node. Not one whose own nonce another transaction took in a block. */
+      open: rows.filter((t) => isOpen(t) && !mined.some((m) => m.nonces!.includes(t.nonces![0]!))),
+      runs: [...running].filter((x) => x.chainId === chainId && x.account === account),
+    };
+  };
+  /** Whether the network has the transaction of a row now, `silent` when that is not clear. `counted`: the RPC's pending count has it. Asked at each send, and nothing is kept of the answer: what an RPC knew before says little of now. */
+  const lookFor = async (r: TxRecord, counted: boolean): Promise<Known> => {
+    const n = networks.getState().networks.find((m) => m.chainId === r.chainId);
+    if (!n) return 'silent';
+    let known = await knownBy(n, r.hash!);
+    for (let i = 0; i < 3 && known !== 'known' && Date.now() - (accepted.get(r.id) ?? 0) < lagMs; i++) {
+      await new Promise((ok) => setTimeout(ok, pollMs));
+      known = await knownBy(n, r.hash!);
+    }
+    if (known !== 'known' || counted) return known;
+    // The RPC's count does not have it, and one node can still name one that is gone: two looks must agree.
+    await new Promise((ok) => setTimeout(ok, pollMs));
+    return (await knownBy(n, r.hash!)) === 'known' ? 'known' : 'silent';
+  };
+  const nonces: Nonces = {
+    ...createTurns(),
+    next: async (chainId, address, { latest, pending }, count = 1) => {
+      const s = session;
+      const { confirmed, mined, open, runs } = takenOf(chainId, address);
+      /** The nonces that a transaction has for sure: in a block, on its way out now, or on the network. */
+      const held = new Set([...mined.filter((x) => x.nonces![0]! < latest), ...runs].flatMap((x) => x.nonces!));
+      // Each one that the count of the blocks does not have. An unfinished one below it lost its nonce to
+      // another, and a batch its second nonce with it. A confirmed one above it: the RPC is behind, a reorg
+      // took it out of its block, or a local chain started again from nothing.
+      const asked = [...confirmed, ...open].filter((r) => r.nonces![0]! >= latest && r.nonces!.some((x) => !held.has(x)));
+      const known = await Promise.all(asked.map((r) => lookFor(r, r.nonces!.every((x) => x < pending))));
+      asked.forEach((r, i) => known[i] === 'known' && r.nonces!.forEach((x) => held.add(x)));
+      // Two with the same first nonce, on two nodes: only one of them comes in a block. When one is a
+      // batch, with a nonce more, nobody can say now which nonce is the next one.
+      const competing = asked.some(
+        (r, i) =>
+          known[i] === 'known' &&
+          open.some((q) => q.nonces![0] === r.nonces![0] && q.nonces!.length !== r.nonces!.length && (q.status === 'pending' || known[asked.indexOf(q)] === 'known')),
+      );
+      let free = pending;
+      while (held.has(free)) free++;
+      let first = free;
+      while (Array.from({ length: count }, (_, i) => first + i).some((x) => held.has(x))) first++;
+      // One that nobody has now, and no other transaction took its nonce, which is needed next. The watch
+      // of a pending one decides if it is lost, and a new watch starts when the last one ended with no
+      // answer. A dropped one is lost, unless no RPC answers now, or the count still has its nonce.
+      // One that was in a block long ago, and that every RPC answers about, is of a chain that is gone.
+      const waits = (r: TxRecord) => (r.blockNumber === null ? r.status === 'pending' || r.nonces![0]! < pending : mined.includes(r));
+      const unclear = asked.filter((r, i) => (known[i] === 'silent' || waits(r)) && r.nonces!.some((x) => x < first + count && !held.has(x)));
+      for (const r of unclear) {
+        const now = s && rowNow(s, r.id);
+        if (now?.status === 'pending') watch(s!, now);
+      }
+      // Nor past a free nonce, to find `count` in a row: the transaction would wait for that one for good.
+      if (unclear.length || competing || first !== free) throw new SendError('An earlier transaction from this address still waits for the network. Try again in a few minutes.', 'network');
+      return first;
+    },
+    holdsBack: async (chainId, address, nonce) => {
+      const { confirmed, mined, open, runs } = takenOf(chainId, address);
+      const users = (list: TxRecord[]) => list.filter((t) => (t.kind !== 'site' || t.byUser) && t.nonces!.some((x) => x >= nonce));
+      if (users([...mined, ...open]).length || runs.some((x) => x.user && x.nonces.some((y) => y >= nonce))) return true;
+      // In a block long ago, but the count does not have it: does it wait again, or is it of a local chain that started again?
+      return (await Promise.all(users(confirmed).map((r) => lookFor(r, true)))).some((k) => k !== 'unknown');
+    },
+  };
+
   const call = (p: Pick<SendPreview, 'to' | 'token' | 'amount'> & Partial<Pick<SendPreview, 'call'>>) =>
     p.call
       ? {
@@ -629,6 +767,12 @@ export const createSend = ({
         : { to: p.to, value: BigInt(p.amount) };
 
   return {
+    nonces,
+    takeLogs: (id) => {
+      const found = logs.get(id) ?? null;
+      logs.delete(id);
+      return found;
+    },
     getState: () => state,
     subscribe: (l) => {
       listeners.add(l);
@@ -638,6 +782,7 @@ export const createSend = ({
       session?.off();
       const s: Session = { db, watching: new Set(), off: () => {} };
       session = s;
+      nonces.reset();
       set({ phase: 'opening', transactions: [], error: null });
       try {
         const rows = await db.all<{
@@ -697,6 +842,8 @@ export const createSend = ({
     close: () => {
       session?.off();
       session = null;
+      nonces.reset();
+      logs.clear();
       set({ phase: 'locked', transactions: [], error: null });
       return writes.then(() => {});
     },
@@ -818,50 +965,60 @@ export const createSend = ({
       const s = session;
       if (!s) return Promise.reject(new Error('Unlock the wallet first.'));
       if (p.from === 'sponsor' || p.from === 'broadcaster' || p.fromAddress === null) return Promise.reject(new SendError('Another sends this spend (the sponsor or a broadcaster), not the wallet.', 'invalid'));
-      const from = p.from;
+      const { from, fromAddress } = p;
+      const site = from === 'site';
       // The network of the preview, as the list has it now: its RPCs, and its chain ID for the signature.
       const n = networks.getState().networks.find((m) => m.key === p.network && m.chainId === p.chainId);
       if (!n) return Promise.reject(new SendError('The network of this preview is not in the list any more.', 'invalid'));
-      const provider = providerFor(n);
-      return track(
-        (async () => {
+      const job = async (): Promise<string> => {
+        const provider = providerFor(n);
+        try {
+          if (site && !sites) throw new SendError('This wallet does not send from the address of a site.', 'invalid');
+          const signer = (site ? sites!.signerAt(fromAddress) : accounts.signer(from as number)).connect(provider);
+          if (signer.address.toLowerCase() !== fromAddress) throw new SendError('The preview is not for this wallet.', 'invalid');
+          let signed: string;
           try {
-            const signer = accounts.signer(from).connect(provider);
-            if (signer.address.toLowerCase() !== p.fromAddress) throw new SendError('The preview is not for this wallet.', 'invalid');
-            let signed: string;
-            try {
-              // The gas and fees of the preview: what the user confirmed, not a new price. Only the
-              // nonce comes from the RPC.
-              // An EIP-7702 call is type 4, with the EIP-1559 fees.
-              const delegates = !!p.call?.authorizationList?.length || !!p.call?.delegateTo;
-              if (delegates && p.gasPrice != null) throw new SendError('This network has no EIP-1559 fees for this transaction.', 'invalid');
-              const fee =
-                p.gasPrice != null
-                  ? { type: 0, gasPrice: BigInt(p.gasPrice) }
-                  : { type: delegates ? 4 : 2, maxFeePerGas: BigInt(p.maxFeePerGas!), maxPriorityFeePerGas: BigInt(p.maxPriorityFeePerGas!) };
-              const tx = await signer.populateTransaction({ ...call(p), chainId: p.chainId, gasLimit: BigInt(p.gasLimit), ...fee });
-              // The address is the authority and the sender: the chain takes the transaction's nonce
-              // first, so the authorization carries the next one.
-              if (p.call?.delegateTo) {
-                // The address's code now: an authorization would replace another delegation, which
-                // someone else's software set after the preview.
-                const now = delegationOf(await provider.getCode(signer.address));
-                if (now !== 'none' && now !== 'ours') throw new SendError("This address's code changed since the preview (another delegation, or a contract). Nothing was sent.", 'invalid');
-                tx.authorizationList = [await signer.authorize({ address: p.call.delegateTo, nonce: BigInt(tx.nonce!) + 1n, chainId: BigInt(p.chainId) })];
-              }
-              signed = await signer.signTransaction(tx);
-            } catch (e) {
-              throw mapError(e);
+            // The gas and fees of the preview: what the user confirmed, not a new price. Only the
+            // nonce comes from the RPC.
+            // An EIP-7702 call is type 4, with the EIP-1559 fees.
+            const delegates = !!p.call?.authorizationList?.length || !!p.call?.delegateTo;
+            if (delegates && p.gasPrice != null) throw new SendError('This network has no EIP-1559 fees for this transaction.', 'invalid');
+            const fee =
+              p.gasPrice != null
+                ? { type: 0, gasPrice: BigInt(p.gasPrice) }
+                : { type: delegates ? 4 : 2, maxFeePerGas: BigInt(p.maxFeePerGas!), maxPriorityFeePerGas: BigInt(p.maxPriorityFeePerGas!) };
+            const tx = await signer.populateTransaction({ ...call(p), chainId: p.chainId, gasLimit: BigInt(p.gasLimit), ...fee });
+            // The site can have sent one that this RPC does not know yet.
+            if (site) tx.nonce = await nonces.next(p.chainId, fromAddress, { latest: await provider.getTransactionCount(fromAddress, 'latest'), pending: Number(tx.nonce) });
+            // The address is the authority and the sender: the chain takes the transaction's nonce
+            // first, so the authorization carries the next one.
+            if (p.call?.delegateTo) {
+              // The address's code now: an authorization would replace another delegation, which
+              // someone else's software set after the preview.
+              const now = delegationOf(await provider.getCode(signer.address));
+              if (now !== 'none' && now !== 'ours') throw new SendError("This address's code changed since the preview (another delegation, or a contract). Nothing was sent.", 'invalid');
+              tx.authorizationList = [await signer.authorize({ address: p.call.delegateTo, nonce: BigInt(tx.nonce!) + 1n, chainId: BigInt(p.chainId) })];
             }
-            const hash = Transaction.from(signed).hash!;
-            const answered = await launch(s, n, signed, rowOf(p, hash, p.fromAddress), 'local').catch((e: unknown) => Promise.reject(mapError(e)));
-            if (!answered) throw new SendError('The network did not answer. The transaction can still arrive: it shows as pending.', 'network', hash);
-            return hash;
-          } finally {
-            provider.destroy();
+            signed = await signer.signTransaction(tx);
+          } catch (e) {
+            throw mapError(e);
           }
-        })(),
-      );
+          const { hash: known, nonce } = Transaction.from(signed);
+          const hash = known!;
+          // Another unlock can have given the same nonce meanwhile.
+          if (site && session !== s) throw new SendError('The wallet was locked. Nothing was sent.', 'invalid');
+          const answered = await launch(s, n, signed, rowOf(site ? { ...p, nonces: [nonce] } : p, hash, fromAddress), 'local').catch((e: unknown) => {
+            throw mapError(e);
+          });
+          if (!answered) throw new SendError('The network did not answer. The transaction can still arrive: it shows as pending.', 'network', hash);
+          return hash;
+        } finally {
+          provider.destroy();
+        }
+      };
+      if (!site) return track(job());
+      // In turn with the site's own transactions. A lock does not wait for the ones before this one, and ends it.
+      return nonces.turn(p.chainId, fromAddress, () => (session === s ? track(job()) : Promise.reject(new SendError('The wallet was locked. Nothing was sent.', 'invalid'))));
     },
   };
 };

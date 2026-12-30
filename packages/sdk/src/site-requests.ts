@@ -291,7 +291,7 @@ export const createSiteRequests = ({
 }: {
   sites: Pick<SitesService, 'getState' | 'preview' | 'connect' | 'disconnect' | 'signer'>;
   networks: Store<NetworksState>;
-  send: Pick<SendService, 'submit' | 'getState'>;
+  send: Pick<SendService, 'submit' | 'getState' | 'nonces'>;
 }): SiteRequestsService => {
   let state: SiteRequestsState = { phase: 'locked', requests: [], sending: 0 };
   const listeners = new Set<() => void>();
@@ -308,16 +308,6 @@ export const createSiteRequests = ({
   let chains = new Map<string, number>();
   /** One for each unlock and lock: work that started before a lock does not go on after it. */
   let generation = 0;
-  /** By `chainId:address`: a site's transactions go one at a time, from the nonce to the broadcast, so that two approvals do not take the same nonce. New for each unlock: an old approval that is stuck on an RPC does not hold the next unlock's (`used` keeps their nonces apart). */
-  let sending = new Map<string, Promise<unknown>>();
-  /**
-   * By `chainId:address`: the nonces that a broadcast took (or is taking), the site's own ones too,
-   * each with its number of broadcasts that run, or that an RPC accepted. An automatic nonce is the RPC's
-   * pending count, or the first one above it that is not here (the RPC's count can be late, or lower
-   * than before). Kept across a lock: a broadcast that started before it can still be on its way.
-   */
-  // ponytail: never pruned (one number for each site transaction while the app runs); prune below a confirmed count if that grows.
-  const used = new Map<string, Map<number, number>>();
   /**
    * By `bundleKey(origin, id)`: a site's calls (`wallet_sendCalls`) and their transaction, for
    * `wallet_getCallsStatus`. Each site has its own IDs: another site cannot learn of them (5720).
@@ -423,7 +413,6 @@ export const createSiteRequests = ({
     open: async (_db: SharedSql) => {
       generation++;
       chains = new Map();
-      sending = new Map();
       bundles = new Map();
       set({ phase: 'ready', requests: [], sending: 0 });
     },
@@ -432,8 +421,9 @@ export const createSiteRequests = ({
       generation++;
       for (const p of pending.values()) p.reject(new ProviderError(4100, 'Ender locked.'));
       pending.clear();
+      // An old approval that is stuck on an RPC does not hold the next unlock's.
+      send.nonces.reset();
       chains = new Map();
-      sending = new Map();
       bundles = new Map();
       set({ phase: 'locked', requests: [], sending: 0 });
     },
@@ -671,20 +661,21 @@ export const createSiteRequests = ({
             ? { to: request.address, data: batch.priced.data, value: 0n, gasLimit: batch.priced.gasLimit, maxFeePerGas: batch.priced.maxFeePerGas, maxPriorityFeePerGas: batch.priced.maxPriorityFeePerGas, type: 4 }
             : (p.payload as TransactionRequest);
           if (batch) book.set(slot, reserved);
-          const key = `${request.chainId}:${request.address}`;
-          const queue = sending;
-          const run = (queue.get(key) ?? Promise.resolve()).then(async () => {
+          // In turn with what else goes out from this address: the site's other approvals, and the user's own sends.
+          const run = send.nonces.turn(request.chainId, request.address, async () => {
             live();
             // The nonce only: the gas and the fees are the ones that the user saw.
             const tx = await wallet.populateTransaction(given);
-            const taken = used.get(key) ?? new Map<number, number>();
-            used.set(key, taken);
-            if (given.nonce == null) {
-              let next = Number(tx.nonce);
-              // A batch takes two nonces: its own, and its authorization's (the next one).
-              while (taken.has(next) || (batch && taken.has(next + 1))) next++;
-              tx.nonce = next;
+            // A nonce that the site chose is for its own transactions, never for one that the user sent: the question does not say that.
+            const latest = await provider.getTransactionCount(request.address, 'latest');
+            if (given.nonce != null) {
+              const nonce = Number(given.nonce);
+              // In a block already: the network would refuse it, and a count that is wrong must not let it by.
+              if (nonce < latest) throw new ProviderError(-32603, `The nonce ${nonce} is used already. Nothing was sent.`);
+              if (await send.nonces.holdsBack(request.chainId, request.address, nonce)) throw new ProviderError(-32603, `Another transaction of this address still uses the nonce ${nonce} or a later one. Nothing was sent.`);
             }
+            // A batch takes two nonces: its own, and its authorization's (the next one).
+            if (given.nonce == null) tx.nonce = await send.nonces.next(request.chainId, request.address, { latest, pending: Number(tx.nonce) }, batch ? 2 : 1);
             if (batch) {
               // The address's code now: an authorization would replace a delegation that other software set after the question.
               const now = delegationOf(await provider.getCode(request.address));
@@ -697,29 +688,14 @@ export const createSiteRequests = ({
             live();
             const signed = await wallet.signTransaction(tx);
             live();
-            // Taken before the broadcast, with no wait after the check: a lock now cannot let another unlock take it.
+            // `submit` takes them before the broadcast, with no wait after the check: a lock now cannot let another unlock take them.
             const nonces = batch ? [Number(tx.nonce), Number(tx.nonce) + 1] : [Number(tx.nonce)];
-            for (const nonce of nonces) taken.set(nonce, (taken.get(nonce) ?? 0) + 1);
-            /** No RPC took it: this broadcast's count only (another broadcast of the nonce keeps it). */
-            const free = (): void => {
-              for (const nonce of nonces) {
-                const left = taken.get(nonce)! - 1;
-                if (left > 0) taken.set(nonce, left);
-                else taken.delete(nonce);
-              }
-            };
             // In the history before its broadcast, with the site as the kind's detail: the wallet signed it for a site.
-            const entry: TrackEntry = { chainId: request.chainId, kind: 'site', to: batch ? request.address : (request as { to: string | null }).to, token: null, symbol: n.nativeCurrency.symbol, decimals: n.nativeCurrency.decimals, amount: batch ? batch.priced.value.toString() : (request as { value: string }).value };
-            const { hash, answered } = await send.submit(n, signed, entry, request.address, 'site').catch((e: unknown) => {
-              free();
-              throw e;
-            });
+            const entry: TrackEntry = { chainId: request.chainId, kind: 'site', to: batch ? request.address : (request as { to: string | null }).to, token: null, symbol: n.nativeCurrency.symbol, decimals: n.nativeCurrency.decimals, amount: batch ? batch.priced.value.toString() : (request as { value: string }).value, nonces };
             // No clear answer: it can still arrive. The site gets its hash, and the history shows it as
             // pending, so that nobody sends it again after an error.
-            if (!answered) free();
-            return hash;
+            return (await send.submit(n, signed, entry, request.address, 'site')).hash;
           });
-          queue.set(key, run.catch(() => {}));
           let sent: string;
           try {
             sent = await run;

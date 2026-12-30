@@ -1,21 +1,22 @@
-// `bun test` in packages/sdk: NFTs found in the logs, read on the chain and through a metadata fetch, sent, on a local anvil chain.
+// `bun test` in packages/sdk: NFTs added by hand or found in the receipts of the sites' transactions, read on the chain and through a metadata fetch, sent, on a local anvil chain.
 import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { AbiCoder, Interface, JsonRpcProvider, Wallet, encodeBase64, id, parseEther, toUtf8Bytes, zeroPadValue } from 'ethers';
+import { AbiCoder, Interface, JsonRpcProvider, Transaction, Wallet, encodeBase64, id, parseEther, toUtf8Bytes, zeroPadValue } from 'ethers';
 
 import {
   BUILT_IN_NETWORKS,
   createAccounts,
-  createNftDiscovery,
   createNfts,
   createSend,
-  nftKeys,
+  createSiteRequests,
+  createSites,
+  nftMoves,
   openWalletDb,
   resolveUri,
   type NetworkInfo,
   type NetworksState,
   type OpenSql,
-  type SendState,
+  type SendService,
   type Sql,
   type Store,
   type TokensState,
@@ -70,7 +71,9 @@ const until = async (check: () => boolean) => {
 
 const LOCAL: NetworkInfo = { ...BUILT_IN_NETWORKS[0]!, key: 'custom-31337', chainId: 31337, name: 'Local', shortName: 'Local', rpcUrls: [RPC], builtIn: false, isTestnet: false };
 const networks = store<NetworksState>({ phase: 'ready', networks: [LOCAL], active: LOCAL, showTestnets: true, error: null });
-const noSends = store<SendState>({ phase: 'ready', transactions: [], error: null });
+const tokens = store<TokensState>({ phase: 'ready', tokens: [], error: null });
+/** With no send of its own. */
+const noSends = { ...store<ReturnType<SendService['getState']>>({ phase: 'ready', transactions: [], error: null }), takeLogs: () => null };
 const NFT = new Interface([
   'function mint(address to, uint256 id, string u)',
   'function mint(address to, uint256 id, uint256 v)',
@@ -109,31 +112,46 @@ const setup = async () => {
   const db = await openWalletDb(memorySql(), words);
   const accounts = createAccounts();
   await accounts.open(db, words);
+  const sites = createSites();
+  await sites.open(db, words);
   const me = accounts.signer(0).address;
   await chain.send('anvil_setBalance', [me, `0x${parseEther('10').toString(16)}`]);
   const tx = async (to: string, data: string) => void (await (await deployer.sendTransaction({ to, data })).wait());
   const mint721 = (c: string, id: bigint, uri: string, to = me) => tx(c, NFT.encodeFunctionData('mint(address,uint256,string)', [to, id, uri]));
   const mint1155 = (c: string, id: bigint, v: bigint) => tx(c, NFT.encodeFunctionData('mint(address,uint256,uint256)', [me, id, v]));
-  return { deployer, deploy, words, db, accounts, me, tx, mint721, mint1155 };
+  /** A connected site, whose address can pay fees. */
+  const connect = async (url: string) => {
+    const { address } = await sites.connect(url, { verification: 'BROWSER' });
+    await chain.send('anvil_setBalance', [address, `0x${parseEther('1').toString(16)}`]);
+    return address;
+  };
+  /** A transaction that the wallet sends for a site, as `site-requests.ts` does, confirmed. */
+  const siteTx = async (send: SendService, address: string, to: string, data: string, n = LOCAL) => {
+    const signer = sites.signerAt(address).connect(chain);
+    const signed = await signer.signTransaction(await signer.populateTransaction({ to, data }));
+    const { hash } = await send.submit(n, signed, { chainId: n.chainId, kind: 'site', to, token: null, symbol: 'ETH', decimals: 18, amount: '0' }, address, 'site');
+    await chain.waitForTransaction(hash);
+    await until(() => send.getState().transactions.some((t) => t.hash === hash && t.status === 'confirmed'));
+    return send.getState().transactions.find((t) => t.hash === hash)!.id;
+  };
+  const sender = async (nets = networks, watchMs?: number) => {
+    const send = createSend({ networks: nets, accounts, sites, tokens, pollMs: 20, watchMs });
+    await send.open(db, words);
+    return send;
+  };
+  return { deployer, deploy, words, db, accounts, sites, me, tx, mint721, mint1155, connect, siteTx, sender };
 };
 
 const it = ANVIL ? test : test.skip;
 
-it('nfts: found in the logs (ERC-721, ERC-1155 single and batch) with their metadata; not an ad, one sent on, one before the window; add and hide', async () => {
+it('nfts: added by hand (ERC-721, ERC-1155) with their metadata, on an account and on a site; add and hide', async () => {
   const w = await setup();
-  const old = await w.deploy(NFT721_CODE, 'Old Apes');
-  await w.mint721(old, 9n, json({ name: 'Old #9' }));
-  await chain.send('anvil_mine', ['0x1e']);
   const apes = await w.deploy(NFT721_CODE, 'Test Apes');
-  const ad = await w.deploy(NFT721_CODE, 'Visit claim-apes.com');
   const items = await w.deploy(NFT1155_CODE, 'https://meta.test/{id}.json');
+  const site = await w.connect('https://mint.example');
   await w.mint721(apes, 1n, json({ name: 'Ape \u200b#1', image: 'ipfs://QmImg/1.png' }));
-  await w.mint721(apes, 2n, 'ipfs://QmMeta/2');
-  await w.mint721(apes, 3n, json({ name: 'Ape #3' }));
-  // #3 goes on to another address: the log says it came, the chain says it is not here.
-  const signer = w.accounts.signer(0).connect(chain);
-  await (await signer.sendTransaction({ to: apes, data: NFT.encodeFunctionData('safeTransferFrom(address,address,uint256)', [w.me, w.deployer.address, 3n]) })).wait();
-  await w.mint721(ad, 1n, json({ name: 'Free' }));
+  await w.mint721(apes, 2n, 'ipfs://QmMeta/2', site);
+  await w.mint721(apes, 3n, json({ name: 'Ape #3' }), w.deployer.address);
   await w.mint1155(items, 5n, 3n);
   await w.tx(items, NFT.encodeFunctionData('mintBatch', [w.me, [6n, 7n], [1n, 2n]]));
   const hex = (n: number) => n.toString(16).padStart(64, '0');
@@ -144,12 +162,10 @@ it('nfts: found in the logs (ERC-721, ERC-1155 single and batch) with their meta
     [`https://meta.test/${hex(7)}.json`]: { name: 'Bow', image_url: 'ar://bow' },
   });
 
-  const nfts = createNfts({ networks, accounts: w.accounts, send: noSends, transport: meta.transport, ipfsGateway: GATEWAY });
+  const nfts = createNfts({ networks, accounts: w.accounts, sites: w.sites, send: noSends, transport: meta.transport, ipfsGateway: GATEWAY });
   await nfts.open(w.db, w.words);
-  const discovery = createNftDiscovery({ networks, accounts: w.accounts, nfts, windowBlocks: 20, chunkBlocks: 7, reorgBlocks: 2, learnPerScan: 10 });
-  await discovery.open(w.db, w.words);
-  await until(() => discovery.getState().phase === 'idle' && nfts.getState().nfts.length === 5);
-  const list = () => nfts.getState().nfts.map((x) => [x.contract === apes ? 'apes' : x.contract === items ? 'items' : x.contract, x.tokenId, x.standard, x.balance, x.name, x.collection, x.image, x.metadata]);
+  for (const [c, t] of [[apes, 1], [apes, 2], [items, 5], [items, 6], [items, 7]] as const) await nfts.add(31337, c, String(t));
+  const list = () => nfts.getState().nfts.map((x) => [x.contract === apes ? 'apes' : 'items', x.tokenId, x.standard, x.balance, x.name, x.collection, x.image, x.metadata]);
   expect(list()).toEqual([
     ['apes', '1', 'erc721', '1', 'Ape #1', 'Test Apes', `${GATEWAY}QmImg/1.png`, true],
     ['apes', '2', 'erc721', '1', 'Ape #2', 'Test Apes', `data:image/svg+xml;base64,${encodeBase64(toUtf8Bytes('<svg xmlns="http://www.w3.org/2000/svg"/>'))}`, true],
@@ -158,68 +174,864 @@ it('nfts: found in the logs (ERC-721, ERC-1155 single and batch) with their meta
     ['items', '6', 'erc1155', '1', 'Shield', null, null, true],
     ['items', '7', 'erc1155', '2', 'Bow', null, 'https://arweave.net/bow', true],
   ]);
-  expect(nfts.getState().nfts.every((x) => x.owner === w.me.toLowerCase())).toBe(true);
-  expect(discovery.getState().errors).toEqual({});
+  expect(nfts.getState().nfts.map((x) => x.owner)).toEqual([w.me, site, w.me, w.me, w.me].map((a) => a.toLowerCase()));
   // Only the metadata at an URL went through the transport; no image (a UI asks `nftImages`).
   expect(meta.asked.sort()).toEqual([`${GATEWAY}QmMeta/2`, ...[5, 6, 7].map((n) => `https://meta.test/${hex(n)}.json`)].sort());
-  // The ad is refused, with its block.
-  expect(JSON.parse((await getMeta(w.db, 'nftDiscovery.refused.31337')) ?? '[]').map((x: { a: string }) => x.a)).toEqual([`${ad}:1`]);
-  expect(JSON.parse((await getMeta(w.db, 'nftDiscovery.waiting.31337')) ?? '[]')).toEqual([]);
 
-  // By hand: the old one, from before the window.
-  expect((await nfts.add(31337, old, '9')).map((x) => [x.tokenId, x.name, x.collection])).toEqual([['9', 'Old #9', 'Old Apes']]);
   await expect(nfts.add(31337, apes, '3')).rejects.toThrow("None of the wallet's addresses holds that NFT.");
   await expect(nfts.add(31337, w.deployer.address, '1')).rejects.toThrow('is not an ERC-721 or ERC-1155 contract on Local');
   await expect(nfts.add(31337, apes, '1.5')).rejects.toThrow('whole number');
 
-  // Hidden: off the list, and a scan of its blocks again does not bring it back; a new one comes.
+  // Hidden: off the list, also after a lock; an add brings it back, at the end.
+  const names = () => list().map((x) => `${x[0]} ${x[1]}`);
   await nfts.hide(31337, apes, '1');
-  expect(list().map((x) => `${x[0]} ${x[1]}`)).toEqual(['apes 2', 'items 5', 'items 6', 'items 7', `${old} 9`]);
-  await w.mint721(apes, 10n, json({ name: 'Ape #10' }));
-  await discovery.scan();
-  expect(list().map((x) => `${x[0]} ${x[1]}`)).toEqual(['apes 2', 'items 5', 'items 6', 'items 7', `${old} 9`, 'apes 10']);
-  // Kept in the database: the next unlock has the list, without the hidden one.
-  await discovery.close();
+  expect(names()).toEqual(['apes 2', 'items 5', 'items 6', 'items 7']);
   await nfts.close();
   await nfts.open(w.db, w.words);
-  expect(list().map((x) => `${x[0]} ${x[1]}`)).toEqual(['apes 2', 'items 5', 'items 6', 'items 7', `${old} 9`, 'apes 10']);
-  expect(nfts.known(31337).has(`${apes}:1`)).toBe(true);
-  // An add brings a hidden one back.
+  await nfts.refresh();
+  expect(names()).toEqual(['apes 2', 'items 5', 'items 6', 'items 7']);
   await nfts.add(31337, apes, '1');
-  expect(nfts.known(31337).has(`${apes}:1`)).toBe(true);
-  expect(list().at(-1)?.slice(0, 2)).toEqual(['apes', '1']);
+  expect(names()).toEqual(['apes 2', 'items 5', 'items 6', 'items 7', 'apes 1']);
   await nfts.close();
 }, 30_000);
 
-it('nfts: metadata that does not come: a found NFT waits for it; one added by hand shows, and a refresh reads it', async () => {
+it("nfts: found in the receipts of the sites' transactions: at once, and the ones from before at the next unlock; not an ad, one sent on, or a hidden one", async () => {
   const w = await setup();
-  const apes = await w.deploy(NFT721_CODE, 'Slow Apes');
-  await w.mint721(apes, 1n, 'https://meta.test/1');
-  await w.mint721(apes, 2n, 'https://meta.test/2');
-  const meta = server({ 'https://meta.test/1': { name: 'Slow #1' }, 'https://meta.test/2': { name: 'Slow #2' } });
-  meta.setDown(true);
-  const nfts = createNfts({ networks, accounts: w.accounts, send: noSends, transport: meta.transport });
+  const site = await w.connect('https://mint.example');
+  const apes = await w.deploy(NFT721_CODE, 'Site Apes');
+  const ad = await w.deploy(NFT721_CODE, 'Visit claim-apes.com');
+  const items = await w.deploy(NFT1155_CODE, json({ name: 'Ticket' }));
+  const mint = (id: bigint, uri: string, to = site) => NFT.encodeFunctionData('mint(address,uint256,string)', [to, id, uri]);
+  const send = await w.sender();
+  // From before the list knew of receipts: two mints, one of them sent on, and an ad.
+  await w.siteTx(send, site, apes, mint(1n, json({ name: 'Ape #1' })));
+  await w.siteTx(send, site, apes, mint(2n, json({ name: 'Ape #2' })));
+  await w.siteTx(send, site, apes, NFT.encodeFunctionData('safeTransferFrom(address,address,uint256)', [site, w.deployer.address, 2n]));
+  await w.siteTx(send, site, ad, mint(1n, json({ name: 'Free' })));
+  // The next unlock: the receipts are read from the network.
+  await send.close();
+  await send.open(w.db, w.words);
+  const meta = server({});
+  const nfts = createNfts({ networks, accounts: w.accounts, sites: w.sites, send, transport: meta.transport });
   await nfts.open(w.db, w.words);
-  const discovery = createNftDiscovery({ networks, accounts: w.accounts, nfts, windowBlocks: 20, reorgBlocks: 2 });
-  await discovery.open(w.db, w.words);
-  await until(() => discovery.getState().phase === 'idle' && meta.asked.length >= 2);
-  await discovery.scan();
-  expect(nfts.getState().nfts).toEqual([]);
-  // Both wait; each one that failed went to the end of the list.
-  expect(JSON.parse((await getMeta(w.db, 'nftDiscovery.waiting.31337')) ?? '[]').map((x: { a: string }) => x.a).sort()).toEqual([`${apes}:1`, `${apes}:2`]);
+  const read = async () => (JSON.parse((await getMeta(w.db, 'nfts.read')) ?? '[]') as string[]).length;
+  const list = () => nfts.getState().nfts.map((x) => [x.contract === apes ? 'apes' : x.contract === items ? 'items' : x.contract, x.tokenId, x.owner, x.balance, x.name]);
+  for (let i = 0; i < 500 && (await read()) < 4; i++) await Bun.sleep(10);
+  expect(await read()).toBe(4);
+  expect(list()).toEqual([['apes', '1', site, '1', 'Ape #1']]);
 
-  // By hand while the server is down: it shows with no metadata.
-  const [added] = await nfts.add(31337, apes, '2');
-  expect([added!.name, added!.metadata, added!.collection]).toEqual([null, false, 'Slow Apes']);
+  // While the wallet is open: a mint to the site's address, one to an account, and an ERC-1155 batch.
+  await w.siteTx(send, site, apes, mint(3n, json({ name: 'Ape #3' })));
+  await w.siteTx(send, site, apes, mint(4n, json({ name: 'Ape #4' }), w.me));
+  await w.siteTx(send, site, items, NFT.encodeFunctionData('mintBatch', [site, [6n, 7n], [1n, 2n]]));
+  await until(() => nfts.getState().nfts.length === 5);
+  expect(list()).toEqual([
+    ['apes', '1', site, '1', 'Ape #1'],
+    ['apes', '3', site, '1', 'Ape #3'],
+    ['apes', '4', w.me.toLowerCase(), '1', 'Ape #4'],
+    ['items', '6', site, '1', 'Ticket'],
+    ['items', '7', site, '2', 'Ticket'],
+  ]);
+  // The site moves one away: it leaves the list, with no refresh of the rest.
+  await w.siteTx(send, site, apes, NFT.encodeFunctionData('safeTransferFrom(address,address,uint256)', [site, w.deployer.address, 3n]));
+  await until(() => !list().some((x) => x[1] === '3'));
+  // A hidden one that comes again stays hidden; a receipt that was read is not read again.
+  await nfts.hide(31337, apes, '1');
+  await w.siteTx(send, site, apes, NFT.encodeFunctionData('safeTransferFrom(address,address,uint256)', [site, site, 1n]));
+  for (let i = 0; i < 500 && (await read()) < 9; i++) await Bun.sleep(10);
+  expect(await read()).toBe(9);
+  await nfts.close();
+  await nfts.open(w.db, w.words);
+  await nfts.refresh();
+  expect(list().map((x) => `${x[0]} ${x[1]}`)).toEqual(['apes 4', 'items 6', 'items 7']);
+  await nfts.close();
+  await send.close();
+}, 30_000);
+
+it('nfts: a receipt or a metadata that does not come is asked again; before the addresses are open nothing leaves the list', async () => {
+  const w = await setup();
+  const site = await w.connect('https://mint.example');
+  const apes = await w.deploy(NFT721_CODE, 'Slow Apes');
+  let list = [LOCAL];
+  const nets: Store<NetworksState> = { getState: () => ({ phase: 'ready', networks: list, active: LOCAL, showTestnets: true, error: null }), subscribe: () => () => {} };
+  const send = await w.sender(nets);
+  await w.siteTx(send, site, apes, NFT.encodeFunctionData('mint(address,uint256,string)', [site, 1n, 'https://meta.test/1']));
+  await send.close();
+  await send.open(w.db, w.words);
+  const meta = server({ 'https://meta.test/1': { name: 'Slow #1' } });
+  meta.setDown(true);
+  // The network does not answer: the receipt stays to be read.
+  list = [{ ...LOCAL, rpcUrls: ['http://127.0.0.1:1'] }];
+  const nfts = createNfts({ networks: nets, accounts: w.accounts, sites: w.sites, send, transport: meta.transport });
+  await nfts.open(w.db, w.words);
+  await nfts.refresh();
+  expect([nfts.getState().nfts, await getMeta(w.db, 'nfts.read')]).toEqual([[], null]);
+  // It answers, the metadata's server does not: the NFT shows with no name.
+  list = [LOCAL];
+  await nfts.refresh();
+  expect(nfts.getState().nfts.map((x) => [x.tokenId, x.name, x.metadata, x.collection])).toEqual([['1', null, false, 'Slow Apes']]);
   meta.setDown(false);
   await nfts.refresh();
-  expect(nfts.getState().nfts.map((x) => [x.tokenId, x.name, x.metadata])).toEqual([['2', 'Slow #2', true]]);
-  // The next scan learns the one that waited.
-  await discovery.scan();
-  expect(nfts.getState().nfts.map((x) => [x.tokenId, x.name])).toEqual([['2', 'Slow #2'], ['1', 'Slow #1']]);
-  expect(JSON.parse((await getMeta(w.db, 'nftDiscovery.waiting.31337')) ?? '[]')).toEqual([]);
-  await discovery.close();
+  expect(nfts.getState().nfts.map((x) => [x.name, x.metadata])).toEqual([['Slow #1', true]]);
+
+  // The sites are not open (an error of their table): a refresh reads nothing, and an add says so.
+  await w.sites.close();
+  await nfts.refresh();
+  expect(nfts.getState().nfts.length).toBe(1);
+  await expect(nfts.add(31337, apes, '1')).rejects.toThrow('not open yet');
   await nfts.close();
+  await send.close();
+}, 30_000);
+
+it("nfts: no request names two of the wallet's addresses, and a refresh of an ERC-1155 asks only about its holder", async () => {
+  const w = await setup();
+  const items = await w.deploy(NFT1155_CODE, json({ name: 'Item' }));
+  const site = await w.connect('https://one.example');
+  const other = await w.connect('https://two.example');
+  await w.tx(items, NFT.encodeFunctionData('mint(address,uint256,uint256)', [site, 5n, 2n]));
+  /** Each HTTP request to the RPC, as it came. */
+  const seen: string[] = [];
+  const proxy = Bun.serve({
+    port: 0,
+    fetch: async (req) => {
+      const body = await req.text();
+      seen.push(body.toLowerCase());
+      return new Response(await (await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body })).text(), { headers: { 'content-type': 'application/json' } });
+    },
+  });
+  try {
+    const nets = store<NetworksState>({ phase: 'ready', networks: [{ ...LOCAL, rpcUrls: [`http://127.0.0.1:${proxy.port}`] }], active: LOCAL, showTestnets: true, error: null });
+    const nfts = createNfts({ networks: nets, accounts: w.accounts, sites: w.sites, send: noSends, transport: server({}).transport });
+    await nfts.open(w.db, w.words);
+    const mine = [w.me, site, other].map((a) => a.toLowerCase().slice(2));
+    const named = (body: string) => mine.filter((a) => body.includes(a));
+    expect((await nfts.add(31337, items, '5')).map((x) => [x.owner, x.balance])).toEqual([[site, '2']]);
+    expect(seen.filter((b) => named(b).length > 1)).toEqual([]);
+    expect(new Set(seen.flatMap(named)).size).toBe(3);
+    seen.length = 0;
+    await nfts.refresh();
+    expect([...new Set(seen.flatMap(named))]).toEqual([site.slice(2)]);
+    await nfts.close();
+  } finally {
+    await proxy.stop(true);
+  }
+}, 30_000);
+
+it("nfts: a send from a site's address: also after a disconnect, in turn with the site's own transaction; a fee that the address cannot pay", async () => {
+  const w = await setup();
+  const site = await w.connect('https://sell.example');
+  const apes = await w.deploy(NFT721_CODE, 'Site Apes');
+  await w.mint721(apes, 1n, json({ name: 'Ape #1' }), site);
+  await w.mint721(apes, 2n, json({ name: 'Ape #2' }), site);
+  const send = await w.sender();
+  const requests = createSiteRequests({ sites: w.sites, networks, send });
+  await requests.open(w.db, w.words);
+  const nfts = createNfts({ networks, accounts: w.accounts, sites: w.sites, send, transport: server({}).transport });
+  await nfts.open(w.db, w.words);
+  await nfts.add(31337, apes, '1');
+  await nfts.add(31337, apes, '2');
+  const to = Wallet.createRandom().address;
+  const draft = { network: LOCAL.key, from: site, to, contract: apes, tokenId: '1' };
+  await expect(nfts.preview({ ...draft, from: Wallet.createRandom().address })).rejects.toThrow('no key for that address');
+  await expect(nfts.preview({ ...draft, from: 0 })).rejects.toThrow('That address does not hold that NFT.');
+
+  // At the same time as a transaction that the site asked for: each takes its own nonce.
+  const p = await nfts.preview(draft);
+  expect([p.from, p.fromAddress, p.kind]).toEqual(['site', site, 'nft']);
+  const asked = requests.request('https://sell.example', { method: 'eth_sendTransaction', params: [{ from: site, to, value: '0x1' }] });
+  await until(() => requests.getState().requests.length === 1);
+  const id = requests.getState().requests[0]!.id;
+  const [hash] = await Promise.all([send.send(p), requests.approve(id)]);
+  const other = (await asked) as string;
+  await until(() => [hash, other].every((h) => send.getState().transactions.some((t) => t.hash === h && t.status === 'confirmed')));
+  expect(new Set(await Promise.all([hash, other].map(async (h) => (await chain.getTransaction(h))!.nonce)))).toEqual(new Set([0, 1]));
+  expect(send.getState().transactions.find((t) => t.hash === hash)).toMatchObject({ kind: 'nft', account: site, to, tokenId: '1' });
+  await until(() => nfts.getState().nfts.map((x) => x.tokenId).join() === '2');
+
+  // The address is the user's after a disconnect too.
+  await w.sites.disconnect('sell.example');
+  const q = await nfts.preview({ ...draft, tokenId: '2' });
+  await chain.send('anvil_setBalance', [site, '0x1']);
+  await expect(nfts.preview({ ...draft, tokenId: '2' })).rejects.toThrow(/^There is not enough ETH to pay the network fee: this address needs about 0\.\d+ ETH more\.$/);
+  await chain.send('anvil_setBalance', [site, `0x${parseEther('1').toString(16)}`]);
+  await send.send(q);
+  await until(() => nfts.getState().nfts.length === 0);
+
+  // A send that waits for its turn when a lock comes does not go out, also after the next unlock; nor does a preview from before.
+  let go = () => {};
+  const before = send.nonces.turn(31337, site, () => new Promise<void>((r) => (go = r)));
+  const waiting = send.send(q).then(() => 'sent', (e: Error) => e.message);
+  await send.close();
+  await send.open(w.db, w.words);
+  go();
+  await before;
+  expect(await waiting).toBe('The wallet was locked. Nothing was sent.');
+  await send.close();
+  await expect(send.send(q)).rejects.toThrow('Unlock the wallet first.');
+  await nfts.close();
+}, 30_000);
+
+/** An RPC in front of anvil's that changes a call before it goes on (`call`), or its answer (`answer`). */
+const rpcWith = (change: { call?: (c: { method: string; params: unknown[] }) => void; answer?: (c: { method: string; params: unknown[] }, a: { result?: unknown; error?: unknown }) => void }) => {
+  type Call = { id: number; method: string; params: unknown[] };
+  const server = Bun.serve({
+    port: 0,
+    fetch: async (req) => {
+      const body = (await req.json()) as Call | Call[];
+      const calls = [body].flat();
+      for (const c of calls) change.call?.(c);
+      const answers = (await (await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json()) as { id: number; result?: unknown } | { id: number; result?: unknown }[];
+      for (const a of [answers].flat()) change.answer?.(calls.find((c) => c.id === a.id)!, a);
+      return Response.json(answers);
+    },
+  });
+  const nets = store<NetworksState>({ ...networks.getState(), networks: [{ ...LOCAL, rpcUrls: [`http://127.0.0.1:${server.port}`] }] });
+  return { nets, stop: () => server.stop(true) };
+};
+const WAITS = 'An earlier transaction from this address still waits for the network. Try again in a few minutes.';
+const IN_USE = 'Another transaction of this address still uses the nonce 0 or a later one. Nothing was sent.';
+/** A site that holds one NFT, on a chain that mines nothing by itself until `end`. */
+const pending = async (nets = networks, watchMs?: number) => {
+  const w = await setup();
+  const url = 'https://sell.example';
+  const site = await w.connect(url);
+  const apes = await w.deploy(NFT721_CODE, 'Site Apes');
+  await w.mint721(apes, 1n, json({ name: 'Ape #1' }), site);
+  const send = await w.sender(nets, watchMs);
+  const nfts = createNfts({ networks: nets, accounts: w.accounts, sites: w.sites, send, transport: server({}).transport });
+  await nfts.open(w.db, w.words);
+  await nfts.add(31337, apes, '1');
+  const requests = createSiteRequests({ sites: w.sites, networks: nets, send });
+  await requests.open(w.db, w.words);
+  const draft = { network: LOCAL.key, from: site, to: Wallet.createRandom().address, contract: apes, tokenId: '1' };
+  /** The site asks for a payment, with a high fee, and the user approves it. Gives the error of the approval, and the hash. */
+  const pay = async (nonce?: string, fee = '0x174876e800') => {
+    const asked = requests
+      .request(url, { method: 'eth_sendTransaction', params: [{ from: site, to: draft.to, value: '0x1', gas: '0x5208', maxFeePerGas: fee, maxPriorityFeePerGas: `0x${(BigInt(fee) / 10n).toString(16)}`, ...(nonce ? { nonce } : {}) }] })
+      .then((h) => h as string, () => null);
+    await until(() => requests.getState().requests.length === 1);
+    const error = await requests.approve(requests.getState().requests[0]!.id);
+    return { error: error?.message ?? null, hash: await asked };
+  };
+  await chain.send('evm_setAutomine', [false]);
+  return {
+    ...w,
+    site,
+    send,
+    nfts,
+    draft,
+    pay,
+    nonceOf: async (hash: string) => (await chain.getTransaction(hash))?.nonce,
+    mined: async (hash: string) => !!(await chain.getTransactionReceipt(hash)),
+    end: async () => {
+      await chain.send('anvil_dropAllTransactions', []);
+      await chain.send('evm_setAutomine', [true]);
+      await nfts.close();
+      requests.close();
+      await send.close();
+    },
+  };
+};
+
+it("nfts: a site's transaction with a nonce of its own does not replace the user's send, also after a restart", async () => {
+  const late = rpcWith({
+    answer: (c, a) => {
+      if (c.method === 'eth_getTransactionByHash') a.result = null;
+    },
+  });
+  const w = await pending();
+  try {
+    const hash = await w.send.send(await w.nfts.preview(w.draft));
+    expect(await w.nonceOf(hash)).toBe(0);
+    expect((await w.pay('0x0')).error).toBe(IN_USE);
+    // Its own one, it can replace.
+    const first = await w.pay();
+    expect(await w.nonceOf(first.hash!)).toBe(1);
+    // A restart: a new send service knows the nonces from the history.
+    let again = await w.sender();
+    expect([await again.nonces.holdsBack(31337, w.site, 0), await again.nonces.holdsBack(31337, w.site, 1), await again.nonces.next(31337, w.site, { latest: 0, pending: 0 })]).toEqual([true, false, 2]);
+    await again.close();
+    // Behind an RPC that finds neither of them: no nonce, not one of theirs.
+    again = await w.sender(late.nets);
+    expect([await again.nonces.holdsBack(31337, w.site, 0), await again.nonces.holdsBack(31337, w.site, 1)]).toEqual([true, false]);
+    await expect(again.nonces.next(31337, w.site, { latest: 0, pending: 0 })).rejects.toThrow(WAITS);
+    await again.close();
+    await chain.send('evm_mine', []);
+    expect(await w.mined(hash)).toBe(true);
+  } finally {
+    await w.end();
+    await late.stop();
+  }
+}, 30_000);
+
+it('nfts: a send that the network took without an answer keeps its nonce; one that it did not take gives it back when its watch ends', async () => {
+  // The answer to a broadcast is lost, and the pending count is late.
+  // `known`: the RPC finds it by its hash. `late`: not at first. `lost`: the broadcast itself did not arrive.
+  // `restart`: lost, and the wallet starts again. `down`: lost, and the RPC does not say whether it has it until the watch ended.
+  for (const how of ['known', 'late', 'lost', 'restart', 'down']) {
+    let first = true;
+    let raw = '';
+    let late = how === 'late';
+    let down = how === 'down';
+    const isLost = how !== 'known' && how !== 'late';
+    const rpc = rpcWith({
+      call: (c) => {
+        if (c.method !== 'eth_sendRawTransaction' || !first) return;
+        raw = c.params[0] as string;
+        if (isLost) c.params[0] = '0x00';
+      },
+      answer: (c, a) => {
+        if (c.method === 'eth_getTransactionCount') a.result = '0x0';
+        if (c.method === 'eth_getTransactionByHash' && late) a.result = null;
+        if (c.method === 'eth_getTransactionByHash' && down) {
+          delete a.result;
+          a.error = { code: -32005, message: 'rate limit' };
+        }
+        if (c.method !== 'eth_sendRawTransaction' || !first) return;
+        first = false;
+        delete a.error;
+        a.result = null;
+      },
+    });
+    const w = await pending(rpc.nets, how === 'late' ? 60_000 : 400);
+    try {
+      const preview = await w.nfts.preview(w.draft);
+      await expect(w.send.send(preview)).rejects.toThrow('The network did not answer.');
+      const sent = Transaction.from(raw);
+      expect(sent.nonce).toBe(0);
+      const failed = () => w.send.getState().transactions.find((t) => t.hash === sent.hash)?.status === 'failed';
+      if (how !== 'known') {
+        // Nobody can say yet: neither the site nor the user sends another one.
+        expect((await w.pay()).error).toBe(WAITS);
+        await expect(w.send.send(preview)).rejects.toThrow(WAITS);
+      }
+      late = false;
+      if (how === 'restart') {
+        await w.send.close();
+        await w.send.open(w.db, w.words);
+        expect((await w.pay()).error).toBe(WAITS);
+      }
+      if (down) {
+        // The watch ends, and nobody knows more: a new look starts with the next try.
+        await Bun.sleep(700);
+        expect(failed()).toBe(false);
+        down = false;
+        expect((await w.pay()).error).toBe(WAITS);
+      }
+      if (isLost) await until(failed);
+      const { hash } = await w.pay();
+      expect(await w.nonceOf(hash!)).toBe(isLost ? 0 : 1);
+      await chain.send('evm_mine', []);
+      expect([await w.mined(sent.hash!), await w.mined(hash!)]).toEqual([!isLost, true]);
+    } finally {
+      await w.end();
+      await rpc.stop();
+    }
+  }
+}, 30_000);
+
+it('nfts: a dropped send that comes back from another node is not replaced by a site; an accepted one that goes away leaves no gap', async () => {
+  const w = await pending(networks, 300);
+  try {
+    const status = (hash: string) => w.send.getState().transactions.find((t) => t.hash === hash)?.status;
+    const hash = await w.send.send(await w.nfts.preview(w.draft));
+    const raw = await chain.send('eth_getRawTransactionByHash', [hash]).catch(() => null);
+    // The network drops it at once: the next one does not go out with the nonce after it.
+    await chain.send('anvil_dropTransaction', [hash]);
+    expect((await w.pay()).error).toBe(WAITS);
+    await until(() => status(hash) === 'failed');
+    // Another node still had it.
+    expect(raw).toStartWith('0x');
+    await chain.send('eth_sendRawTransaction', [raw]);
+    expect((await w.pay('0x0')).error).toBe(IN_USE);
+    const next = await w.pay();
+    expect(await w.nonceOf(next.hash!)).toBe(1);
+    await chain.send('evm_mine', []);
+    expect([await w.mined(hash), await w.mined(next.hash!)]).toEqual([true, true]);
+  } finally {
+    await w.end();
+  }
+}, 30_000);
+
+it('nfts: one wrong answer of the RPC neither opens a gap nor lets a site replace a send', async () => {
+  let lie: 'hash' | 'count' | null = null;
+  let known: unknown = null;
+  const rpc = rpcWith({
+    answer: (c, a) => {
+      if (c.method === 'eth_getTransactionByHash') {
+        if (a.result) known = a.result;
+        // It names one that is gone, one time.
+        else if (lie === 'hash') {
+          a.result = known;
+          lie = null;
+        }
+      }
+      // It counts one that waits as one in a block, one time.
+      if (lie === 'count' && c.method === 'eth_getTransactionCount' && c.params[1] === 'latest') {
+        a.result = '0x1';
+        lie = null;
+      }
+    },
+  });
+  const w = await pending(rpc.nets, 300);
+  try {
+    const preview = await w.nfts.preview(w.draft);
+    const gone = await w.pay();
+    // Known once more, so that the RPC can name it later.
+    await until(() => known !== null);
+    await chain.send('anvil_dropTransaction', [gone.hash]);
+    lie = 'hash';
+    await expect(w.send.send(preview)).rejects.toThrow(WAITS);
+    expect(lie).toBeNull();
+    await until(() => w.send.getState().transactions[0]?.status === 'failed');
+    const hash = await w.send.send(preview);
+    expect(await w.nonceOf(hash)).toBe(0);
+    lie = 'count';
+    expect((await w.pay('0x0', '0x2e90edd000')).error).toBe('The nonce 0 is used already. Nothing was sent.');
+    expect((await w.pay('0x0', '0x2e90edd000')).error).toBe(IN_USE);
+    await chain.send('evm_mine', []);
+    expect(await w.mined(hash)).toBe(true);
+  } finally {
+    await w.end();
+    await rpc.stop();
+  }
+}, 30_000);
+
+it('nfts: a pending count that still has a lost send does not put the next one behind a gap', async () => {
+  let stale = false;
+  const rpc = rpcWith({
+    answer: (c, a) => {
+      if (stale && c.method === 'eth_getTransactionCount' && c.params[1] === 'pending') a.result = '0x1';
+    },
+  });
+  const w = await pending(rpc.nets, 300);
+  try {
+    const preview = await w.nfts.preview(w.draft);
+    const lost = await w.pay();
+    await chain.send('anvil_dropTransaction', [lost.hash]);
+    stale = true;
+    await expect(w.send.send(preview)).rejects.toThrow(WAITS);
+    // Also once its watch says that it is lost.
+    await until(() => w.send.getState().transactions[0]?.status === 'failed');
+    await expect(w.send.send(preview)).rejects.toThrow(WAITS);
+    stale = false;
+    const hash = await w.send.send(preview);
+    expect(await w.nonceOf(hash)).toBe(0);
+    // With a right count, the next one follows at once.
+    const next = await w.pay();
+    expect(await w.nonceOf(next.hash!)).toBe(1);
+  } finally {
+    await w.end();
+    await rpc.stop();
+  }
+}, 30_000);
+
+it('nfts: a batch and its replacement on two nodes: the next send waits until one of them is in a block', async () => {
+  const kept = new Map<string, unknown>();
+  // The second node keeps the batch.
+  const rpc = rpcWith({
+    answer: (c, a) => {
+      if (c.method !== 'eth_getTransactionByHash') return;
+      a.result ??= kept.get(c.params[0] as string) ?? null;
+    },
+  });
+  const w = await pending(rpc.nets);
+  try {
+    const preview = await w.nfts.preview(w.draft);
+    const signer = w.sites.signerAt(w.site).connect(chain);
+    const signed = await signer.signTransaction(await signer.populateTransaction({ to: w.draft.to, value: 1n, nonce: 0 }));
+    await w.send.submit(LOCAL, signed, { chainId: 31337, kind: 'site', to: w.site, token: null, symbol: 'ETH', decimals: 18, amount: '1', nonces: [0, 1] }, w.site, 'site');
+    const batch = Transaction.from(signed).hash!;
+    kept.set(batch, await chain.send('eth_getTransactionByHash', [batch]));
+    expect(kept.get(batch)).toBeTruthy();
+    const instead = await w.pay('0x0', '0x2e90edd000');
+    expect(await w.nonceOf(instead.hash!)).toBe(0);
+    await expect(w.send.send(preview)).rejects.toThrow(WAITS);
+    await chain.send('evm_mine', []);
+    await until(() => w.send.getState().transactions.some((t) => t.hash === instead.hash && t.status === 'confirmed'));
+    const sent = await w.send.send(preview);
+    expect(await w.nonceOf(sent)).toBe(1);
+  } finally {
+    await w.end();
+    await rpc.stop();
+  }
+}, 30_000);
+
+it('nfts: a site does not replace a send of the user that a reorg took out of its block, also long after; a lost one leaves no gap', async () => {
+  const w = await pending();
+  const row = () => w.send.getState().transactions.find((t) => t.kind !== 'site');
+  const old = async () => {
+    await w.send.close();
+    await w.db.run('UPDATE transactions SET confirmed_at = ? WHERE confirmed_at IS NOT NULL', [Date.now() - 3_600_000]);
+    await w.send.open(w.db, w.words);
+  };
+  try {
+    const hash = await w.send.send(await w.nfts.preview(w.draft));
+    const raw = Transaction.from(await chain.getTransaction(hash)).serialized;
+    await chain.send('evm_mine', []);
+    await until(() => row()?.status === 'confirmed');
+    await chain.send('anvil_rollback', [1]);
+    // It waits again.
+    await chain.send('eth_sendRawTransaction', [raw]).catch(() => null);
+    expect(await chain.getTransactionCount(w.site, 'latest')).toBe(0);
+    expect((await w.pay('0x0', '0x2e90edd000')).error).toBe(IN_USE);
+    await old();
+    expect((await w.pay('0x0', '0x2e90edd000')).error).toBe(IN_USE);
+    await chain.send('evm_mine', []);
+    expect(await w.mined(hash)).toBe(true);
+    // In a block again: the site goes on after it.
+    const next = await w.pay('0x1');
+    expect(await w.nonceOf(next.hash!)).toBe(1);
+    await chain.send('evm_mine', []);
+    await until(() => w.send.getState().transactions.some((t) => t.hash === next.hash && t.status === 'confirmed'));
+
+    // The reorg loses the site's one: nothing goes past its nonce. Long after, as on a local chain that started again, its nonce is free.
+    await chain.send('anvil_rollback', [1]);
+    await chain.send('anvil_dropAllTransactions', []);
+    expect(await chain.getTransactionCount(w.site, 'pending')).toBe(1);
+    expect((await w.pay()).error).toBe(WAITS);
+    await old();
+    const again = await w.pay();
+    expect(await w.nonceOf(again.hash!)).toBe(1);
+  } finally {
+    await w.end();
+  }
+}, 30_000);
+
+it('nfts: a batch that a mined transaction replaced does not hold its second nonce', async () => {
+  for (const old of [false, true]) {
+    const w = await pending(networks, old ? 300 : undefined);
+    try {
+      // As a batch's row: its own nonce, and its authorization's.
+      const signer = w.sites.signerAt(w.site).connect(chain);
+      const signed = await signer.signTransaction(await signer.populateTransaction({ to: w.draft.to, value: 1n, nonce: 0 }));
+      await w.send.submit(LOCAL, signed, { chainId: 31337, kind: 'site', to: w.site, token: null, symbol: 'ETH', decimals: 18, amount: '1', nonces: [0, 1] }, w.site, 'site');
+      const instead = await w.pay('0x0', '0x2e90edd000');
+      expect(await w.nonceOf(instead.hash!)).toBe(0);
+      await chain.send('evm_mine', []);
+      await until(() => w.send.getState().transactions.some((t) => t.hash === instead.hash && t.status === 'confirmed'));
+      const preview = await w.nfts.preview(w.draft);
+      if (old) {
+        // Its watch says that it is lost, and the confirmation of the other one is no news any more.
+        await until(() => w.send.getState().transactions.some((t) => t.nonces?.length === 2 && t.status === 'failed'));
+        await w.send.close();
+        await w.db.run('UPDATE transactions SET confirmed_at = ? WHERE hash = ?', [Date.now() - 3_600_000, instead.hash!]);
+        await w.send.open(w.db, w.words);
+      }
+      const sent = await w.send.send(preview);
+      expect(await w.nonceOf(sent)).toBe(1);
+      await chain.send('evm_mine', []);
+      expect(await w.mined(sent)).toBe(true);
+    } finally {
+      await w.end();
+    }
+  }
+}, 30_000);
+
+it('nfts: a send that the network forgets after its watch ended does not hold the address for good', async () => {
+  const w = await pending(networks, 200);
+  try {
+    // The watch ends while the network has it: the row waits.
+    const hash = await w.send.send(await w.nfts.preview(w.draft));
+    await Bun.sleep(500);
+    const status = () => w.send.getState().transactions.find((t) => t.hash === hash)?.status;
+    expect(status()).toBe('pending');
+    await chain.send('anvil_dropTransaction', [hash]);
+    expect((await w.pay()).error).toBe(WAITS);
+    await until(() => status() === 'failed');
+    const first = await w.pay();
+    expect(await w.nonceOf(first.hash!)).toBe(0);
+    // The dropped one can still come back: the site chooses no nonce until this one is over.
+    expect((await w.pay('0x0', '0x2e90edd000')).error).toBe(IN_USE);
+    await chain.send('evm_mine', []);
+    const next = await w.pay('0x1');
+    expect(await w.nonceOf(next.hash!)).toBe(1);
+  } finally {
+    await w.end();
+  }
+}, 30_000);
+
+it('nfts: a site replaces its own transaction, but not when a send of the user waits behind it, nor one that the user sent again', async () => {
+  const w = await pending(networks, 300);
+  try {
+    const preview = await w.nfts.preview(w.draft);
+    const first = await w.pay('0x0');
+    const second = await w.pay('0x0', '0x2e90edd000');
+    expect(await w.nonceOf(second.hash!)).toBe(0);
+    // What comes next does not wait for the one that was replaced.
+    const hash = await w.send.send(preview);
+    expect(await w.nonceOf(hash)).toBe(1);
+    expect((await w.pay('0x0', '0x5d21dba000')).error).toBe(IN_USE);
+    await chain.send('evm_mine', []);
+    expect([await w.mined(first.hash!), await w.mined(second.hash!), await w.mined(hash)]).toEqual([false, true, true]);
+  } finally {
+    await w.end();
+  }
+
+  // The site asked for the same transfer; it was dropped, and the user sends it again: one transaction, one row, and it is the user's.
+  const v = await pending(networks, 300);
+  try {
+    const preview = await v.nfts.preview(v.draft);
+    const raw = await v.sites.signerAt(v.site).signTransaction({ to: preview.call!.to, data: preview.call!.data, value: 0n, type: 2, chainId: 31337, nonce: 0, gasLimit: preview.gasLimit, maxFeePerGas: preview.maxFeePerGas, maxPriorityFeePerGas: preview.maxPriorityFeePerGas });
+    const { hash } = await v.send.submit(LOCAL, raw, { chainId: 31337, kind: 'site', to: v.draft.contract, token: null, symbol: 'ETH', decimals: 18, amount: '0', nonces: [0] }, v.site, 'site');
+    const row = () => v.send.getState().transactions.find((t) => t.hash === hash);
+    await chain.send('anvil_dropTransaction', [hash]);
+    await until(() => row()?.status === 'failed');
+    // As a row from before the wallet kept the nonces.
+    await v.send.close();
+    await v.db.run("UPDATE transactions SET metadata = '{}'", []);
+    await v.send.open(v.db, v.words);
+    expect(row()?.nonces).toBeUndefined();
+    expect(await v.send.send(preview)).toBe(hash);
+    // Also after a lock.
+    await v.send.close();
+    await v.send.open(v.db, v.words);
+    expect(row()).toMatchObject({ kind: 'site', status: 'pending', byUser: true, nonces: [0] });
+    expect((await v.pay('0x0', '0x2e90edd000')).error).toBe(IN_USE);
+    await chain.send('evm_mine', []);
+    expect(await v.mined(hash)).toBe(true);
+  } finally {
+    await v.end();
+  }
+}, 30_000);
+
+it('nfts: a send that the network dropped gives its nonce back, also when a lock comes during the write of its end', async () => {
+  for (const locked of [false, true]) {
+    const w = await pending(networks, 100);
+    let release = () => {};
+    try {
+      const { run } = w.db;
+      let writing = false;
+      const gate = locked ? new Promise<void>((r) => (release = r)) : null;
+      w.db.run = async (q, p) => {
+        if (q.startsWith('UPDATE transactions SET hash') && p?.[1] === 'failed') {
+          writing = true;
+          await gate;
+        }
+        return run(q, p);
+      };
+      const hash = await w.send.send(await w.nfts.preview(w.draft));
+      await chain.send('anvil_dropTransaction', [hash]);
+      await until(() => writing);
+      if (locked) {
+        const closing = w.send.close();
+        release();
+        await closing;
+        await w.send.open(w.db, w.words);
+      }
+      await until(() => w.send.getState().transactions[0]?.status === 'failed');
+      const again = await w.send.send(await w.nfts.preview(w.draft));
+      expect(await w.nonceOf(again)).toBe(0);
+      await chain.send('evm_mine', []);
+      expect(await w.mined(again)).toBe(true);
+    } finally {
+      release();
+      await w.end();
+    }
+  }
+}, 30_000);
+
+it('nfts: a dropped send that goes out again and is lost gives its nonce back after a restart', async () => {
+  let lose = false;
+  const rpc = rpcWith({
+    call: (c) => {
+      if (lose && c.method === 'eth_sendRawTransaction') c.params[0] = '0x00';
+    },
+    answer: (c, a) => {
+      if (!lose || c.method !== 'eth_sendRawTransaction') return;
+      delete a.error;
+      a.result = null;
+    },
+  });
+  const w = await pending(rpc.nets, 100);
+  try {
+    const preview = await w.nfts.preview(w.draft);
+    const hash = await w.send.send(preview);
+    await chain.send('anvil_dropTransaction', [hash]);
+    await until(() => w.send.getState().transactions[0]?.status === 'failed');
+    // The same preview is the same transaction: its row waits again, and no RPC has it.
+    lose = true;
+    await expect(w.send.send(preview)).rejects.toThrow('The network did not answer.');
+    expect(w.send.getState().transactions.map((t) => [t.hash, t.status])).toEqual([[hash, 'pending']]);
+    await w.send.close();
+    // Nobody can say yet; when its new watch ends, the nonce is free.
+    await w.send.open(w.db, w.words);
+    await expect(w.send.nonces.next(31337, w.site, { latest: 0, pending: 0 })).rejects.toThrow(WAITS);
+    await until(() => w.send.getState().transactions[0]?.status === 'failed');
+    expect(await w.send.nonces.next(31337, w.site, { latest: 0, pending: 0 })).toBe(0);
+  } finally {
+    await w.end();
+    await rpc.stop();
+  }
+}, 30_000);
+
+it("nfts: nothing goes out from a site's address while the history is not open", async () => {
+  const w = await pending();
+  try {
+    const preview = await w.nfts.preview(w.draft);
+    const hash = await w.send.send(preview);
+    for (const broken of [false, true]) {
+      let release = () => {};
+      const gate = new Promise<void>((r) => (release = r));
+      const send = createSend({ networks, accounts: w.accounts, sites: w.sites, tokens, pollMs: 20 });
+      const requests = createSiteRequests({ sites: w.sites, networks, send });
+      const all: typeof w.db.all = async (q, p) => {
+        if (broken) throw new Error('no history');
+        await gate;
+        return w.db.all(q, p);
+      };
+      const opening = send.open({ ...w.db, all }, w.words);
+      await requests.open(w.db, w.words);
+      const asked = requests.request('https://sell.example', { method: 'eth_sendTransaction', params: [{ from: w.site, to: w.draft.to, value: '0x1', nonce: '0x0', gas: '0x5208', maxFeePerGas: '0x174876e800', maxPriorityFeePerGas: '0x2540be400' }] }).catch(() => null);
+      await until(() => requests.getState().requests.length === 1);
+      expect((await requests.approve(requests.getState().requests[0]!.id))?.message).toBe('The history of the transactions is not open. Nothing was sent.');
+      expect(await asked).toBeNull();
+      await expect(send.send(preview)).rejects.toThrow('The history of the transactions is not open. Nothing was sent.');
+      release();
+      await opening;
+      requests.close();
+      await send.close();
+    }
+    await chain.send('evm_mine', []);
+    expect(await w.mined(hash)).toBe(true);
+  } finally {
+    await w.end();
+  }
+}, 30_000);
+
+it('nfts: an RPC that is a block behind does not lose a mint; a contract name that does not decode does not stop the read', async () => {
+  let behind: string | null = null;
+  /** The RPC says the network's own last block, and a node that is behind answers the calls. */
+  let mixed = false;
+  let receipts = 0;
+  const old = (c: { method: string; params: unknown[] }) => !!behind && c.method === 'eth_call' && c.params[1] !== 'latest' && BigInt(c.params[1] as string) > BigInt(behind);
+  const rpc = rpcWith({
+    call: (c) => {
+      if (c.method === 'eth_getTransactionReceipt') receipts++;
+      if (behind && c.method === 'eth_call' && c.params[1] === 'latest') c.params[1] = behind;
+    },
+    answer: (c, a) => {
+      if (behind && !mixed && c.method === 'eth_blockNumber') a.result = behind;
+      // `name()`: a text that is no UTF-8.
+      if (c.method === 'eth_call' && (c.params[0] as { data: string }).data === '0x06fdde03') a.result = AbiCoder.defaultAbiCoder().encode(['bytes'], ['0xff']);
+      if (!old(c)) return;
+      delete a.result;
+      a.error = { code: -32000, message: 'header not found' };
+    },
+  });
+  const w = await setup();
+  const site = await w.connect('https://mint.example');
+  const apes = await w.deploy(NFT721_CODE, 'Late Apes');
+  const items = await w.deploy(NFT1155_CODE, json({ name: 'Item' }));
+  await w.mint1155(items, 5n, 2n);
+  const send = await w.sender();
+  const nfts = createNfts({ networks: rpc.nets, accounts: w.accounts, sites: w.sites, send, transport: server({}).transport, retryMs: 100 });
+  const ids = () => nfts.getState().nfts.map((x) => `${x.contract === apes ? 'ape' : 'item'} ${x.tokenId} ${x.owner === site ? 'site' : 'me'} ${x.balance}`);
+  const mint = (id: bigint) => w.siteTx(send, site, apes, NFT.encodeFunctionData('mint(address,uint256,string)', [site, id, json({ name: `Late #${id}` })]));
+  try {
+    await nfts.open(w.db, w.words);
+    await nfts.add(31337, items, '5');
+    for (const [i, m] of [false, true].entries()) {
+      mixed = m;
+      behind = await chain.send('eth_blockNumber', []);
+      await mint(BigInt(i + 1));
+      await Bun.sleep(150);
+      // A refresh meanwhile takes nothing off the list.
+      await nfts.refresh();
+      expect(ids()).toEqual(['item 5 me 2', 'ape 1 site 1'].slice(0, i + 1));
+      behind = null;
+      // It comes by itself.
+      await until(() => nfts.getState().nfts.length === i + 2);
+    }
+    expect(nfts.getState().nfts[1]).toMatchObject({ name: 'Late #1', collection: null });
+    // An ERC-1155 of the list that comes to another address of the wallet.
+    behind = await chain.send('eth_blockNumber', []);
+    await w.siteTx(send, site, items, NFT.encodeFunctionData('mint(address,uint256,uint256)', [site, 5n, 3n]));
+    await Bun.sleep(150);
+    behind = null;
+    await until(() => ids().includes('item 5 site 3'));
+    expect(ids()).toEqual(['item 5 me 2', 'item 5 site 3', 'ape 1 site 1', 'ape 2 site 1']);
+    // An older receipt that comes late does not undo what a newer one brought: it waits until the RPC has both.
+    const first = await chain.send('eth_blockNumber', []);
+    behind = first;
+    mixed = false;
+    await w.siteTx(send, site, items, NFT.encodeFunctionData('mint(address,uint256,uint256)', [w.me, 6n, 1n]));
+    const older = await chain.send('eth_blockNumber', []);
+    await Bun.sleep(20);
+    await w.siteTx(send, site, items, NFT.encodeFunctionData('mint(address,uint256,uint256)', [site, 6n, 4n]));
+    behind = older;
+    await Bun.sleep(400);
+    expect(ids().filter((x) => x.startsWith('item 6'))).toEqual([]);
+    behind = null;
+    await until(() => ids().filter((x) => x.startsWith('item 6')).length === 2);
+
+    // A sent one leaves the list by itself, also when the RPC did not have the block at first.
+    behind = await chain.send('eth_blockNumber', []);
+    mixed = true;
+    const sent = await send.send(await nfts.preview({ network: LOCAL.key, from: site, to: w.deployer.address, contract: apes, tokenId: '1' }));
+    await until(() => send.getState().transactions.some((t) => t.hash === sent && t.status === 'confirmed'));
+    await Bun.sleep(100);
+    expect(ids()).toContain('ape 1 site 1');
+    behind = null;
+    await until(() => !ids().includes('ape 1 site 1'));
+
+    // Each receipt is read to its end one time.
+    const asked = receipts;
+    await nfts.close();
+    await nfts.open(w.db, w.words);
+    await nfts.refresh();
+    expect(receipts).toBe(asked);
+  } finally {
+    await nfts.close();
+    await send.close();
+    await rpc.stop();
+  }
+}, 30_000);
+
+it('nfts: an ad whose name comes late goes, and stays when the user added it; a refresh before the addresses are open stops nothing', async () => {
+  const w = await setup();
+  const site = await w.connect('https://mint.example');
+  const items = await w.deploy(NFT721_CODE, 'Items');
+  const send = await w.sender();
+  const meta = server({ 'https://meta.test/1': { name: 'Visit claim-apes.com' }, 'https://meta.test/2': { name: 'Visit claim-apes.com' }, 'https://meta.test/3': { name: 'Item #3' } });
+  meta.setDown(true);
+  const nfts = createNfts({ networks, accounts: w.accounts, sites: w.sites, send, transport: meta.transport });
+  await nfts.open(w.db, w.words);
+  const ids = () => nfts.getState().nfts.map((x) => x.tokenId);
+  for (const id of [1n, 2n, 3n]) await w.siteTx(send, site, items, NFT.encodeFunctionData('mint(address,uint256,string)', [site, id, `https://meta.test/${id}`]));
+  await until(() => nfts.getState().nfts.length === 3);
+  await nfts.add(31337, items, '2');
+  // Also after a lock.
+  await nfts.close();
+  meta.setDown(false);
+  await nfts.open(w.db, w.words);
+  await nfts.refresh();
+  expect(ids()).toEqual(['2', '3']);
+
+  // An add while the receipt's own read still waits for the metadata.
+  let open = () => {};
+  meta.setGate(new Promise((r) => (open = r)));
+  meta.setDown(true);
+  const before = meta.asked.length;
+  await w.siteTx(send, site, items, NFT.encodeFunctionData('mint(address,uint256,string)', [site, 4n, 'https://meta.test/1']));
+  await until(() => meta.asked.length > before);
+  meta.setGate(null);
+  await nfts.add(31337, items, '4');
+  open();
+  await Bun.sleep(100);
+  meta.setDown(false);
+  await nfts.refresh();
+  expect(ids()).toEqual(['2', '3', '4']);
+
+  await w.sites.close();
+  await nfts.refresh();
+  await w.sites.open(w.db, w.words);
+  const signer = w.sites.signerAt(site).connect(chain);
+  await (await signer.sendTransaction({ to: items, data: NFT.encodeFunctionData('safeTransferFrom(address,address,uint256)', [site, w.deployer.address, 3n]) })).wait();
+  await nfts.refresh();
+  expect(ids()).toEqual(['2', '4']);
+  await nfts.close();
+  await send.close();
 }, 30_000);
 
 it('nfts: send an ERC-721 and part of an ERC-1155; the list follows the confirmed sends; refusals', async () => {
@@ -228,10 +1040,8 @@ it('nfts: send an ERC-721 and part of an ERC-1155; the list follows the confirme
   const items = await w.deploy(NFT1155_CODE, json({ name: 'Item' }));
   await w.mint721(apes, 1n, json({ name: 'Ape #1' }));
   await w.mint1155(items, 5n, 3n);
-  const tokens = store<TokensState>({ phase: 'ready', tokens: [], error: null });
-  const send = createSend({ networks, accounts: w.accounts, tokens, pollMs: 20 });
-  await send.open(w.db, w.words);
-  const nfts = createNfts({ networks, accounts: w.accounts, send, transport: server({}).transport });
+  const send = await w.sender();
+  const nfts = createNfts({ networks, accounts: w.accounts, sites: w.sites, send, transport: server({}).transport });
   await nfts.open(w.db, w.words);
   await nfts.add(31337, apes, '1');
   await nfts.add(31337, items, '5');
@@ -268,7 +1078,7 @@ it('nfts: send an ERC-721 and part of an ERC-1155; the list follows the confirme
   await send.close();
 }, 30_000);
 
-test('nfts: URIs, and the keys of the logs', () => {
+test('nfts: URIs, and the moves of the logs', () => {
   expect(resolveUri('ipfs://QmX/1.json')).toBe('https://ipfs.io/ipfs/QmX/1.json');
   expect(resolveUri('ipfs://ipfs/QmX/1.json', 'https://gw/ipfs/')).toBe('https://gw/ipfs/QmX/1.json');
   expect(resolveUri('ar://abc')).toBe('https://arweave.net/abc');
@@ -277,25 +1087,28 @@ test('nfts: URIs, and the keys of the logs', () => {
   expect(resolveUri('data:application/json,{}')).toBe('data:application/json,{}');
 
   const c = '0x00000000000000000000000000000000000000aa';
-  const to = zeroPadValue('0x00000000000000000000000000000000000000bb', 32);
-  const log = (topics: string[], data = '0x') => ({ address: c, topics, data }) as never;
+  const [op, from, to] = ['0x00000000000000000000000000000000000000bb', '0x00000000000000000000000000000000000000cc', '0x00000000000000000000000000000000000000DD'].map((a) => zeroPadValue(a, 32)) as [string, string, string];
+  const moved = (topics: string[], data = '0x') => nftMoves({ address: '0x00000000000000000000000000000000000000AA', topics, data }).map((m) => `${m.contract === c} ${m.tokenId} ${m.from.slice(-2)} ${m.to.slice(-2)}`);
   const coder = AbiCoder.defaultAbiCoder();
-  expect(nftKeys(log([id('Transfer(address,address,uint256)'), to, to, zeroPadValue('0x07', 32)]))).toEqual([`${c}:7`]);
+  expect(moved([id('Transfer(address,address,uint256)'), from, to, zeroPadValue('0x07', 32)])).toEqual(['true 7 cc dd']);
   // An ERC-20's Transfer (3 topics) is not an NFT.
-  expect(nftKeys(log([id('Transfer(address,address,uint256)'), to, to], coder.encode(['uint256'], [7n])))).toEqual([]);
-  expect(nftKeys(log([id('TransferSingle(address,address,address,uint256,uint256)'), to, to, to], coder.encode(['uint256', 'uint256'], [5n, 3n])))).toEqual([`${c}:5`]);
-  expect(nftKeys(log([id('TransferBatch(address,address,address,uint256[],uint256[])'), to, to, to], coder.encode(['uint256[]', 'uint256[]'], [[6n, 7n, 6n], [1n, 2n, 1n]])))).toEqual([`${c}:6`, `${c}:7`]);
-  // Data that does not decode.
-  expect(nftKeys(log([id('TransferSingle(address,address,address,uint256,uint256)'), to, to, to], '0x01')).length).toBe(0);
+  expect(moved([id('Transfer(address,address,uint256)'), from, to], coder.encode(['uint256'], [7n]))).toEqual([]);
+  expect(moved([id('TransferSingle(address,address,address,uint256,uint256)'), op, from, to], coder.encode(['uint256', 'uint256'], [5n, 3n]))).toEqual(['true 5 cc dd']);
+  expect(moved([id('TransferBatch(address,address,address,uint256[],uint256[])'), op, from, to], coder.encode(['uint256[]', 'uint256[]'], [[6n, 7n, 6n], [1n, 2n, 1n]]))).toEqual(['true 6 cc dd', 'true 7 cc dd']);
+  // Data that does not decode, and another event.
+  expect(moved([id('TransferSingle(address,address,address,uint256,uint256)'), op, from, to], '0x01')).toEqual([]);
+  expect(moved([id('Approval(address,address,uint256)'), from, to, zeroPadValue('0x07', 32)])).toEqual([]);
 });
 
-it('nfts: a hide while a refresh or a scan reads the NFT wins', async () => {
+it('nfts: a hide while a refresh or a receipt reads the NFT wins', async () => {
   const w = await setup();
   const apes = await w.deploy(NFT721_CODE, 'Race Apes');
   await w.mint721(apes, 1n, 'https://meta.test/1');
   const meta = server({ 'https://meta.test/1': { name: 'Race #1' }, 'https://meta.test/2': { name: 'Race #2' } });
   meta.setDown(true);
-  const nfts = createNfts({ networks, accounts: w.accounts, send: noSends, transport: meta.transport });
+  const site = await w.connect('https://race.example');
+  const send = await w.sender();
+  const nfts = createNfts({ networks, accounts: w.accounts, sites: w.sites, send, transport: meta.transport });
   await nfts.open(w.db, w.words);
   await nfts.add(31337, apes, '1');
   expect(nfts.getState().nfts.map((x) => x.metadata)).toEqual([false]);
@@ -314,19 +1127,16 @@ it('nfts: a hide while a refresh or a scan reads the NFT wins', async () => {
   await nfts.open(w.db, w.words);
   expect(nfts.getState().nfts).toEqual([]);
 
-  // A scan learns a new one; the user hides it while its metadata read waits.
-  await w.mint721(apes, 2n, 'https://meta.test/2');
+  // A receipt brings a new one; the user hides it while its metadata read waits.
   meta.setGate(new Promise<void>((ok) => (release = ok)));
-  const discovery = createNftDiscovery({ networks, accounts: w.accounts, nfts, windowBlocks: 50, reorgBlocks: 2 });
-  await discovery.open(w.db, w.words);
+  await w.siteTx(send, site, apes, NFT.encodeFunctionData('mint(address,uint256,string)', [site, 2n, 'https://meta.test/2']));
   await until(() => meta.asked.includes('https://meta.test/2'));
   await nfts.hide(31337, apes, '2');
   release();
-  await discovery.scan();
+  await nfts.refresh();
   expect(nfts.getState().nfts).toEqual([]);
-  expect([nfts.known(31337).has(`${apes}:1`), nfts.known(31337).has(`${apes}:2`)]).toEqual([true, true]);
-  await discovery.close();
   await nfts.close();
+  await send.close();
 }, 30_000);
 
 it('nfts: metadata that keeps failing does not hold up the rest, in this unlock or the next', async () => {
@@ -336,7 +1146,7 @@ it('nfts: metadata that keeps failing does not hold up the rest, in this unlock 
   for (const i of ids) await w.mint721(apes, BigInt(i), `https://meta.test/${i}`);
   const meta = server(Object.fromEntries(ids.map((i) => [`https://meta.test/${i}`, { name: `Many #${i}` }])));
   meta.setDown(true);
-  const nfts = createNfts({ networks, accounts: w.accounts, send: noSends, transport: meta.transport });
+  const nfts = createNfts({ networks, accounts: w.accounts, sites: w.sites, send: noSends, transport: meta.transport });
   await nfts.open(w.db, w.words);
   // Added by hand while the servers are down: each one failed once, #6 last.
   for (const i of ids) await nfts.add(31337, apes, String(i));
@@ -356,12 +1166,11 @@ it('nfts: metadata that keeps failing does not hold up the rest, in this unlock 
   await nfts.close();
 }, 30_000);
 
-it('nfts: a hide whose write fails changes nothing: a scan that reads the NFT still keeps it', async () => {
+it('nfts: a hide whose write fails changes nothing: a receipt that brings the NFT still keeps it', async () => {
   const w = await setup();
   const apes = await w.deploy(NFT721_CODE, 'Flaky Apes');
-  await w.mint721(apes, 1n, 'https://meta.test/1');
-  // Past the blocks that a scan reads again: only the first scan sees the mint.
-  await chain.send('anvil_mine', ['0x5']);
+  const site = await w.connect('https://flaky.example');
+  const send = await w.sender();
   const meta = server({ 'https://meta.test/1': { name: 'Flaky #1' } });
   let release!: () => void;
   meta.setGate(new Promise<void>((ok) => (release = ok)));
@@ -375,19 +1184,17 @@ it('nfts: a hide whose write fails changes nothing: a scan that reads the NFT st
       return Promise.reject(new Error('disk I/O error'));
     },
   };
-  const nfts = createNfts({ networks, accounts: w.accounts, send: noSends, transport: meta.transport });
+  const nfts = createNfts({ networks, accounts: w.accounts, sites: w.sites, send, transport: meta.transport });
   await nfts.open(db, w.words);
-  const discovery = createNftDiscovery({ networks, accounts: w.accounts, nfts, windowBlocks: 50, reorgBlocks: 2 });
-  await discovery.open(db, w.words);
+  await w.siteTx(send, site, apes, NFT.encodeFunctionData('mint(address,uint256,string)', [site, 1n, 'https://meta.test/1']));
   await until(() => meta.asked.includes('https://meta.test/1'));
   failNext = true;
   await expect(nfts.hide(31337, apes, '1')).rejects.toThrow('disk I/O error');
   release();
-  await until(() => discovery.getState().phase === 'idle');
+  await until(() => nfts.getState().nfts.length > 0);
   expect(nfts.getState().nfts.map((x) => [x.tokenId, x.name])).toEqual([['1', 'Flaky #1']]);
-  expect(nfts.known(31337).has(`${apes}:1`)).toBe(true);
-  await discovery.close();
   await nfts.close();
+  await send.close();
 }, 30_000);
 
 it('nfts: metadata retries skip a network that left the list, and a read that fails on the chain counts as a try', async () => {
@@ -402,7 +1209,7 @@ it('nfts: metadata retries skip a network that left the list, and a read that fa
   const DEAD: NetworkInfo = { ...LOCAL, key: 'custom-998', chainId: 998 };
   let shown = [LOCAL, GONE, DEAD];
   const nets: Store<NetworksState> = { getState: () => ({ phase: 'ready', networks: shown, active: LOCAL, showTestnets: true, error: null }), subscribe: () => () => {} };
-  const nfts = createNfts({ networks: nets, accounts: w.accounts, send: noSends, transport: meta.transport, metadataPerRefresh: 2 });
+  const nfts = createNfts({ networks: nets, accounts: w.accounts, sites: w.sites, send: noSends, transport: meta.transport, metadataPerRefresh: 2 });
   await nfts.open(w.db, w.words);
   // Added while the servers are down, the oldest failures first: #1 and #2 on GONE, #3 and #4 on DEAD, #5 here.
   for (const [chainId, i] of [[999, 1], [999, 2], [998, 3], [998, 4], [31337, 5]] as const) await nfts.add(chainId, apes, String(i));

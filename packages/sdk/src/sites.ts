@@ -62,6 +62,11 @@ export type SitesService = Store<SitesState> &
     disconnect(origin: string): Promise<void>;
     /** The key of a connected site's address, for a flow that signs. Only while open. A proxy for a page must not give this method. */
     signer(origin: string): HDNodeWallet;
+    /**
+     * The key of a site's address, for a send that the user starts in the wallet, also after a disconnect:
+     * the address stays the user's. A proxy for a page must not give this method.
+     */
+    signerAt(address: string): HDNodeWallet;
   };
 
 /**
@@ -277,6 +282,13 @@ export const createSites = (): SitesService => {
       const path = s.paths.get(origin);
       if (!state.sites.find((x) => x.origin === origin)?.connected) throw new Error('That site is not connected.');
       if (!path) throw new Error("This wallet has no key for that site's address.");
+      return s.root.derivePath(path);
+    },
+    signerAt: (address) => {
+      const s = session;
+      if (!s) throw new Error('Unlock the wallet first.');
+      const path = state.sites.filter((x) => x.address === address.toLowerCase()).map((x) => s.paths.get(x.origin)).find(Boolean);
+      if (!path) throw new Error('This wallet has no key for that address.');
       return s.root.derivePath(path);
     },
   };

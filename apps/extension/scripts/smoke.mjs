@@ -1833,16 +1833,46 @@ try {
   await screen('send');
   if ((await text('[data-screen="send"]')).includes('0x5aAe')) errors.push("the Send form offers the receiver of an NFT's send");
   await back();
-  // An NFT that a site's address holds: its sheet shows it and its holder, and "Send" is not available yet.
+  // An NFT that a site's address holds: its sheet shows it and its holder. The address has no ETH for
+  // the fee: the form says how much, and opens the top-up from Railgun. Then it sends, from that address.
   await click('NFTs', 'label');
   await list('nfts');
   await nftClick('Pool position #4021');
   await sheetIs('nft');
   if (!(await text(sheet)).includes('Held byUniswap')) errors.push(`the sheet of a site's NFT: ${await text(sheet)}`);
   await click('Send', 'button', sheet);
-  await page.waitForFunction(() => document.querySelector('.toast')?.textContent === 'Sends of an NFT from the address of a site are not available yet.', { timeout: 5_000 }).catch(() => errors.push("the send of a site's NFT gives no toast"));
-  await page.keyboard.press('Escape');
-  await sheetGone();
+  await screen('send-nft');
+  await page.type('[data-screen="send-nft"] input[aria-label="To"]', NFT_TO);
+  await click('Review');
+  await page.waitForSelector('[data-screen="send-nft"] [data-problem]', { visible: true });
+  const feeShort = await text('[data-screen="send-nft"] [data-problem]');
+  if (!feeShort.startsWith('There is not enough ETH to pay the network fee: this address needs about 0.000123 ETH more.')) errors.push(`the send from a site's address with no ETH says: ${feeShort}`);
+  await shoot('send-nft-fee-short');
+  await click('Add ETH from Railgun');
+  await screen('move');
+  if ((await text('.bar h1')) !== 'Make public' || !(await text('[data-pick="receiver"]')).includes('Uniswap') || !(await text('[data-pick="source"]')).includes('Railgun')) errors.push("the top-up for the fee is not \"make public\" to the site's address");
+  await page.locator(amountField).fill('5');
+  await click('Review');
+  await sheetIs('review');
+  await click('Make public', 'button', 'dialog[open]');
+  await page.waitForSelector('[data-screen="move-done"]', { timeout: 20_000 });
+  await click('Done');
+  await screen('home');
+  await nftClick('Pool position #4021');
+  await sheetIs('nft');
+  await click('Send', 'button', sheet);
+  await screen('send-nft');
+  await page.type('[data-screen="send-nft"] input[aria-label="To"]', NFT_TO);
+  await click('Review');
+  await sheetIs('review-nft');
+  const siteReview = await text(sheet);
+  for (const part of ['Pool position #4021', `To${NFT_TO}`, 'FromUniswap · Ethereum']) if (!siteReview.includes(part)) errors.push(`the review of a site's NFT does not show "${part}": ${siteReview}`);
+  await shoot('send-nft-site-review');
+  await click('Send', 'button', sheet);
+  await screen('nft-done');
+  await click('Done');
+  await screen('home');
+  await page.waitForFunction(() => ![...document.querySelectorAll('[data-list="nfts"] .row')].some((r) => r.textContent.includes('Pool position')));
   // The hide asks first, and says what it does.
   await nftClick('Field Notes #7');
   await sheetIs('nft');
@@ -1886,7 +1916,7 @@ try {
   await page.waitForSelector('[data-list="nfts"] .list-note', { visible: true });
   await shoot('nfts-empty');
   await writer.evaluate((nfts) => localStorage.setItem('ender.mock.v13', JSON.stringify({ ...JSON.parse(localStorage.getItem('ender.mock.v13')), nfts })), keptNfts);
-  await page.waitForFunction(() => document.querySelectorAll('[data-list="nfts"] .row').length === 4);
+  await page.waitForFunction(() => document.querySelectorAll('[data-list="nfts"] .row').length === 3);
   if (dialogs.length) errors.push(`a dialog opened: ${dialogs.join(' | ')}`);
   await click('Tokens', 'label');
 
@@ -2040,7 +2070,9 @@ try {
       (connected, icon) => {
         const saved = JSON.parse(localStorage.getItem('ender.mock.v13'));
         const sites = saved.sites.map((s, i) => (i === 0 ? { ...s, connected } : s));
-        localStorage.setItem('ender.mock.v13', JSON.stringify({ ...saved, sites, siteIcons: icon ? { [sites[0].origin]: icon } : undefined }));
+        // The NFT's fee left some ETH at this address: with it, the row would stay after the disconnect.
+        const holdings = saved.holdings.filter((h) => h.owner !== sites[0].address);
+        localStorage.setItem('ender.mock.v13', JSON.stringify({ ...saved, sites, holdings, siteIcons: icon ? { [sites[0].origin]: icon } : undefined }));
       },
       connected,
       icon,

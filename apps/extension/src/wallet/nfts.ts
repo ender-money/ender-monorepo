@@ -28,7 +28,7 @@ export const nftTitle = (n: Pick<Nft, 'name' | 'collection' | 'tokenId'>): strin
 /** What a row of the activity calls a sent NFT: the name that the wallet had at the send, and its ID. */
 export const sentTitle = (nft: NonNullable<Activity['nft']>): string => `${nft.name} #${shortId(nft.tokenId)}`;
 
-/** The SDK sends an NFT from an account only: a site's address has no HD index that the book gives. */
-export const SITE_NFT = 'Sends of an NFT from the address of a site are not available yet.';
+/** The refusal of a send whose address has too little of the network's currency for the fee: the form then offers a top-up. The words are the SDK's (`preview` in its `nfts.ts`). */
+export const isFeeShort = (problem: string): boolean => /^There is not enough \S+ to pay the network fee\b/.test(problem);
 /** An NFT goes to a public address only. */
 export const PRIVATE_NFT = 'An NFT cannot go to a private address. Give a 0x address or a name.';

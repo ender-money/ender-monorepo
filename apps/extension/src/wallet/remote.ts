@@ -138,8 +138,7 @@ export const createRemoteWallet = (): Wallet => {
     review: async (draft) => {
       const placed = place(draft);
       if (placed.kind === 'nft') {
-        // The holder first: a send that cannot start does not resolve a name. Never to a private address.
-        nftDraftOf(placed, '', book.getState());
+        // Never to a private address.
         const to = await receiverOf(placed.to.trim(), placed.network);
         if (addressKind(to) === 'private') throw new Error(PRIVATE_NFT);
         return payments.call('previewNft', nftDraftOf(placed, to, book.getState()));

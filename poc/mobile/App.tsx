@@ -65,7 +65,7 @@ const wallet = createWallet({
   },
   engineLog: (level, message) => (level === 'error' ? console.error : console.log)('[engine]', message.slice(0, 400)),
 });
-const { vault, session, transport, accounts, sites, networks, tokens, balances, privateHistory, publicBalances, tokenDiscovery, send, siteRequests, shield, publicSwap, spend, browser, walletName, nfts, nftDiscovery, nftImages } = wallet;
+const { vault, session, transport, accounts, sites, networks, tokens, balances, privateHistory, publicBalances, send, siteRequests, shield, publicSwap, spend, browser, walletName, nfts, nftImages } = wallet;
 // WalletConnect's store of earlier builds (AsyncStorage, its default here) kept the sessions in the
 // clear: it goes, once.
 void AsyncStorage.getAllKeys()
@@ -170,9 +170,7 @@ const isHermes = (globalThis as { HermesInternal?: unknown }).HermesInternal != 
 export default function App() {
   const s = useBalances(balances);
   const activity = useStore(privateHistory);
-  const discovery = useStore(tokenDiscovery);
   const nftList = useStore(nfts);
-  const nftScan = useStore(nftDiscovery);
   // The images come through Nox: a new one re-renders.
   useStore(nftImages);
   const v = useStore(vault);
@@ -581,7 +579,7 @@ export default function App() {
         )}
         {pub.phase !== 'locked' && (
           <>
-            <Pressable testID="public-refresh" style={styles.button} onPress={() => void Promise.all([publicBalances.refresh(), tokenDiscovery.scan()]).catch(() => {})}>
+            <Pressable testID="public-refresh" style={styles.button} onPress={() => void publicBalances.refresh().catch(() => {})}>
               <Text style={styles.buttonText}>Refresh public balances</Text>
             </Pressable>
             <TextInput testID="send-to" style={styles.input} value={to} onChangeText={setTo} placeholder="To address" placeholderTextColor="#5b6b66" autoCapitalize="none" autoCorrect={false} />
@@ -831,18 +829,13 @@ export default function App() {
             {b.builtIn ? '' : ` · added ${b.token.slice(0, 10)}…`}
           </Text>
         ))}
-        <Text testID="token-discovery" style={styles.line}>
-          Token discovery: {discovery.phase}
-          {Object.entries(discovery.errors).map(([n, e]) => ` · ${n}: ${e.slice(0, 80)}`).join('')}
-        </Text>
-        <Text testID="nft-discovery" style={styles.line}>
+        <Text testID="nft-list" style={styles.line}>
           NFTs: {nftList.phase} · {nftList.nfts.length}
-          {nftList.refreshing ? ' · refreshing' : ''} · discovery {nftScan.phase}
-          {Object.entries(nftScan.errors).map(([n, e]) => ` · ${n}: ${e.slice(0, 80)}`).join('')}
+          {nftList.refreshing ? ' · refreshing' : ''}
         </Text>
         {nftList.phase === 'ready' && (
-          <Pressable testID="nft-scan" style={styles.button} onPress={() => void Promise.all([nftDiscovery.scan(), nfts.refresh()]).catch(() => {})}>
-            <Text style={styles.buttonText}>Look for NFTs</Text>
+          <Pressable testID="nft-refresh" style={styles.button} onPress={() => void nfts.refresh().catch(() => {})}>
+            <Text style={styles.buttonText}>Refresh the NFTs</Text>
           </Pressable>
         )}
         {nftList.nfts.map((x) => {

@@ -14,8 +14,8 @@
 // chain and the test tokens come in through the network's form and the token's form, with their
 // refusals; an RPC URL with a made-up key (a small proxy in front of anvil) never reaches a page;
 // a removed token and a removed network stay away after a lock. The NFTs (step 8b): the SDK's test
-// contracts, with metadata and images as `data:` URIs, come in through the NFT's form, show, are
-// hidden, sent, and refused; no page asks a server for anything of an NFT. Every transaction is on the local
+// contracts, with metadata and images as `data:` URIs, come in through the NFT's form or a site's
+// transaction, show, are hidden, sent (from a site's address too), and refused; no page asks a server for anything of an NFT. Every transaction is on the local
 // chain, which runs the Prague hard fork (EIP-7702) with Simple7702Account's code at its address.
 // `anvil` (Foundry) must be on the PATH.
 //   CHROME=<a Chromium or Chrome for Testing binary> bun run e2e
@@ -69,11 +69,14 @@ const MADE_UP_KEY = 'e2e-made-up-key-5f3a9c';
 const MADE_UP_QUERY = 'e2e-made-up-query-81d7';
 const KEYED_RPC = `http://127.0.0.1:18546/v3/${MADE_UP_KEY}?apikey=${MADE_UP_QUERY}`;
 let proxyDown = false;
+/** Every method that the wallet asked the keyed network. */
+const keyedAsked = new Set();
 const proxy = createServer(async (req, res) => {
   if (proxyDown || req.method !== 'POST' || req.url !== `/v3/${MADE_UP_KEY}?apikey=${MADE_UP_QUERY}`) return void res.writeHead(proxyDown ? 502 : 404).end();
   const chunks = [];
   for await (const c of req) chunks.push(c);
   const asked = JSON.parse(Buffer.concat(chunks).toString());
+  for (const q of [asked].flat()) keyedAsked.add(q.method);
   const answer = await (await fetch(ANVIL_RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(asked) })).json();
   const fix = (q, a) => (q?.method === 'eth_chainId' ? { ...a, result: '0x7a6a' } : a);
   res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(Array.isArray(asked) ? answer.map((a) => fix(asked.find((q) => q.id === a.id), a)) : fix(asked, answer)));
@@ -145,6 +148,8 @@ const launch = async () => {
   // The core's log, for a failure: its last lines show where it stopped.
   core.on('console', (m) => coreLog.push(`${((Date.now() - t0) / 1000).toFixed(1)}s ${m.type()} ${m.text().slice(0, 300)}`));
   const page = await browser.newPage();
+  // On a small computer the engine can hold the page for more than the 30 s that Puppeteer waits.
+  page.setDefaultTimeout(90_000);
   await page.setViewport({ width: 360, height: 720 });
   page.on('pageerror', (e) => errors.push(`page error: ${e.message}`));
   page.on('console', (m) => m.type() === 'error' && errors.push(`console error: ${m.text()}`));
@@ -176,7 +181,7 @@ try {
         const usable = (el) => !el.disabled && !el.closest('[inert]') && el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
         return [...document.querySelectorAll(`${within} ${tag}`)].find((el) => el.textContent.trim().includes(text) && usable(el) && inPlace(el)) ?? false;
       },
-      { timeout: 30_000 },
+      { timeout: 90_000 },
       text,
       tag,
       within,
@@ -415,7 +420,7 @@ try {
   await page.waitForSelector('[data-rpc="nox"]', { timeout: 10_000 });
   await click('Direct', 'label');
   await page.waitForSelector('[data-rpc="direct"]', { timeout: 10_000 });
-  check((await text('[data-rpc] .caution')) === 'The RPC sees your IP address.', `direct RPC says "${await text('[data-rpc] .caution')}"`);
+  check((await text('[data-rpc] .caution')) === 'The RPC provider sees your IP address and the public addresses you query.', `direct RPC says "${await text('[data-rpc] .caution')}"`);
   await shoot('settings-direct');
 
   // Quick unlock with a passkey, on the page's virtual authenticator.
@@ -472,7 +477,7 @@ try {
   await screen('settings');
   await click('Nox', 'label');
   await page.waitForSelector('[data-rpc="nox"]', { timeout: 10_000 });
-  check((await text('[data-rpc] .caption')) === 'The RPC does not see your IP address.', `Nox says "${await text('[data-rpc] .caption')}"`);
+  check((await text('[data-rpc] .caption')) === 'Requests go through Nox to protect your IP address. The RPC provider sees the public addresses you query.', `Nox says "${await text('[data-rpc] .caption')}"`);
   await view('Home', 'home');
   log('rpc mode');
 
@@ -480,7 +485,9 @@ try {
   const files = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : [join(dir, e.name)]));
   const secrets = [PASSWORD, NEW_PASSWORD, phrase].map((s) => [Buffer.from(s, 'utf8'), Buffer.from(s, 'utf16le')]).flat();
   for (const file of files(profile)) {
-    if (statSync(file).size > 200_000_000) continue;
+    // Chrome's lock on Linux is a link to nothing.
+    const size = statSync(file, { throwIfNoEntry: false })?.size;
+    if (size === undefined || size > 200_000_000) continue;
     let bytes;
     try {
       bytes = readFileSync(file);
@@ -517,7 +524,7 @@ try {
   // Two test tokens, which come to Account 1 from another address, as a user's tokens come: the test
   // token, and a copy that calls itself "ETH". Anvil's last test account deploys them, with no key
   // here. Their code makes no log at the deploy: each one comes to Account 1 after its add through
-  // the form, so that the wallet's own scan of the logs cannot add it first.
+  // the form.
   const deployer = (await rpc('eth_accounts')).at(-1);
   const deploy = async (data) => (await receiptOf(await rpc('eth_sendTransaction', [{ from: deployer, data }]))).contractAddress.toLowerCase();
   const sendToken = async (token, to, units) => receiptOf(await rpc('eth_sendTransaction', [{ from: deployer, to: token, data: `0xa9059cbb${word(to)}${word(units.toString(16))}` }]));
@@ -568,7 +575,7 @@ try {
   await page.bringToFront();
   /** The screen is the top one. */
   const onScreen = (name) => page.$(`[data-screen="${name}"]`).then((el) => el?.isVisible() ?? false);
-  const networkKeys = async () => ((await fromCore([], 300)).states.networks?.networks ?? []).map((n) => n.key);
+  const networkKeys = async () => ((await fromCore([], 1500)).states.networks?.networks ?? []).map((n) => n.key);
   const builtInKeys = await networkKeys();
   /** The network's form: fills it, adds, and gives the refusal on the screen, or null when the form closed with the network in the list. */
   const networkForm = async ({ name = 'Anvil', chainId, rpcUrl }) => {
@@ -583,12 +590,13 @@ try {
     }
     for (const [field, value] of [['name', name], ['chainId', String(chainId)], ['rpcUrl', rpcUrl], ['symbol', 'ETH']]) await page.locator(`[data-screen="add-network"] input[name="${field}"]`).fill(value);
     await click('Add the network');
+    // On a small computer the engine, which starts after the import, can hold the answer for a while.
     const end = await new Promise((done) => {
-      page.waitForSelector('[data-screen="add-network"] [data-problem]', { visible: true, timeout: 30_000 }).then(() => done('refused'), () => {});
-      screen('networks', 30_000).then(() => done('added'), () => {});
-      setTimeout(() => done('timeout'), 31_000);
+      page.waitForSelector('[data-screen="add-network"] [data-problem]', { visible: true, timeout: 90_000 }).then(() => done('refused'), () => {});
+      screen('networks', 90_000).then(() => done('added'), () => {});
+      setTimeout(() => done('timeout'), 91_000);
     });
-    if (end === 'timeout') throw new Error(`the network's form gave no answer in 30 s for ${rpcUrl}`);
+    if (end === 'timeout') throw new Error(`the network's form gave no answer in 90 s for ${rpcUrl}`);
     return end === 'refused' ? text('[data-screen="add-network"] [data-problem]') : null;
   };
   // 2. The refusals: each one shows its reason, and the list does not change. No RPC of a real
@@ -627,6 +635,7 @@ try {
   await click('Remove', 'button', '[data-sheet="confirm-change"]');
   await sheetGone();
   await page.waitForFunction(() => !document.querySelector('[data-screen="networks"]').textContent.includes('Keyed'), { timeout: 10_000 }).catch(() => check(false, 'the keyed network is still in the list after its removal'));
+  check(keyedAsked.size > 0 && !keyedAsked.has('eth_getLogs'), `the wallet asked the keyed network: ${[...keyedAsked].join(', ')}`);
   check(!(await networkKeys()).includes('custom-31338') && (await networkKeys()).includes('custom-31337'), `the networks after the removal: ${await networkKeys()}`);
   check(![MADE_UP_KEY, MADE_UP_QUERY].some((k) => JSON.stringify(netRows).includes(k)), 'the list of the networks has the made-up key');
   await back('settings');
@@ -799,7 +808,7 @@ try {
   await page.locator(amountField).fill('0.5');
   const nativeShown = await toReview();
   const fee = await feeIn();
-  check(!!fee && /0\.5 ETH/.test(nativeShown) && nativeShown.includes('0x1234…5678'), `the review of a payment of 0.5 ETH shows: ${nativeShown}`);
+  check(!!fee && /0\.5 ETH/.test(nativeShown) && nativeShown.includes(getAddress(OUTSIDE)), `the review of a payment of 0.5 ETH shows: ${nativeShown}`);
   await shoot('pay-review');
   // The transaction that runs is the core's: a page that opens while it waits for a block shows it,
   // on home and on its own screen. The first page then closes, and the second one sees the end.
@@ -950,13 +959,13 @@ try {
   check((await text('[data-problem]')) === 'Invalid address, or its checksum does not match.', `a bad checksum says: ${await text('[data-problem]')}`);
   await page.locator('button[aria-label="Back"]').click();
   await screen('home');
-  await payForm(zk, 'Anvil ETH');
-  await page.locator(amountField).fill('0.1');
-  await click('Review');
-  // The wallet's own private address: the payment is a make private, which this network does not have.
-  await page.waitForSelector('[data-problem]', { timeout: 30_000 });
-  check((await text('[data-problem]')) === 'RAILGUN does not run on that network.', `a payment to the own private address says: ${await text('[data-problem]')}`);
-  check(!(await page.$(review)), 'the review opened for a payment to a private address');
+  // The wallet's own private address: that is a make private, so the form offers it, and no amount.
+  await view('Home', 'home');
+  await click('Send', 'button', '.acts');
+  await screen('send');
+  await page.type(receiverField, zk);
+  await page.waitForFunction(() => [...document.querySelectorAll('button.btn-primary')].some((b) => b.textContent.trim() === 'Make private'), { timeout: 10_000 });
+  check(!(await page.$('.send-rest')), 'the form of a public payment opened for the own private address');
   await shoot('pay-own-private');
   await page.locator('button[aria-label="Back"]').click();
   await screen('home');
@@ -1075,9 +1084,8 @@ try {
   await sheetGone();
   log('what a network that the user added offers');
 
-  // 6. The copy's removal, from its sheet: it leaves the lists, and the chain keeps its funds. A third
-  // token comes to Account 1, which no one adds: the wallet's scan of the logs finds it after the
-  // unlock, and so has read the copy's transfer again. The copy must not come back with it.
+  // 6. The copy's removal, from its sheet: it leaves the lists, also after a lock, and the chain keeps its
+  // funds. A third token comes to Account 1, which no one adds: the wallet does not look for it.
   const copyOnChain = await tokenOf(COPY, ANVIL_ADDRESS);
   await click(COPY_SHORT, 'button.row', '[data-list="tokens"]');
   await page.waitForSelector(`${sheet} [data-sheet="token"]`, { visible: true });
@@ -1092,14 +1100,16 @@ try {
   await lock();
   await unlock(PASSWORD);
   await screen('home', 180_000);
-  const tokenList = async () => (await fromCore([], 300)).states.tokens?.tokens ?? [];
-  // The scan after an unlock waits for the scan of the unlock before, whose requests to the real
-  // networks go through Nox and can hang for minutes: the check waits 90 s at most, and says so when
-  // the scan did not come. The SDK's test proves the rule itself (`tokens: a removed token does not come back`).
-  const foundAt = Date.now();
-  let scanned = false;
-  while (Date.now() - foundAt < 90_000 && !(scanned = (await tokenList()).some((t) => t.address === FOUND))) await new Promise((r) => setTimeout(r, 2_000));
-  log(scanned ? `the scan of the logs found the third token ${((Date.now() - foundAt) / 1000).toFixed(0)} s after the unlock: it read the copy's transfer again` : "NOT PROVED in this run: the scan of the logs did not come in 90 s after the unlock (it waits for the scan of the real networks through Nox); the list is the wallet database's");
+  /** The core's token list, once it is read: an empty answer before that says nothing. */
+  const tokenList = async () => {
+    for (let i = 0; i < 60; i++) {
+      const { tokens } = (await fromCore([], 300)).states;
+      if (tokens?.phase === 'ready') return tokens.tokens;
+    }
+    throw new Error('the token list did not open');
+  };
+  check((await tokenList()).some((t) => t.address === TST), 'the test token left the list after the lock');
+  check(!(await tokenList()).some((t) => t.address === FOUND), 'a token that no one added is in the list');
   check(!(await tokenList()).some((t) => t.address === COPY), 'the removed copy came back after the lock');
   check(!(((await text('[data-list="tokens"]')) ?? '').includes(COPY_SHORT)), 'home shows the removed copy after the lock');
   check((await tokenOf(COPY, ANVIL_ADDRESS)) === copyOnChain, "the removal changed the copy's balance on the chain");
@@ -1447,7 +1457,7 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
   check(shownTx.includes('Your other accounts do not pay'), 'the transaction does not say that no account and no private balance pays');
   check((await part('to')) === short4(R), `the transaction's receiver is ${await part('to')}`);
   check((await part('value'))?.startsWith('0.01 ETH'), `the transaction's value is ${await part('value')}`);
-  check(shownTx.includes('NetworkAnvil'), 'the transaction does not name its network');
+  check(shownTx.includes('Anvil · Chain ID 31337'), 'the transaction does not name its network');
   // The text rounds the most fee up; `data-fee` has it exact.
   const mostFee = units((await page.$eval(`${sheet} [data-part="fee"] [data-fee]`, (el) => el.dataset.fee).catch(() => null)) ?? '0', 18);
   check(mostFee > 0n && /^≤ .+ ETH$/.test((await part('fee')) ?? ''), `the most fee is ${await part('fee')}`);
@@ -1592,15 +1602,14 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
   log('the limit, and a closed tab');
 
   // 10. A site's address with no funds. A batch is refused before its question (the SDK checks the
-  // balance). Anvil prices a transaction that the address cannot pay (a real node's estimate
-  // refuses it): its question shows, and after the yes the network refuses it, which the question
-  // shows with the way to add funds.
+  // balance). The price of a transaction with no amount needs no funds: its question shows, and
+  // after the yes the network refuses it for its fee, which the question shows with the way to add funds.
   const siteN = await openSite('site-b.test');
   await callOn(siteN, 'wallet_switchEthereumChain', [{ chainId: '0x7a69' }]);
   check((await balanceOf(B)) === 0n, "the second site's address has funds");
   const poorCalls = await callOn(siteN, 'wallet_sendCalls', [{ version: '2.0.0', chainId: '0x7a69', from: B, atomicRequired: true, calls: [{ to: R2, value: '0x1' }] }], 10_000);
   check(poorCalls.code === -32603 && /not enough ETH/.test(poorCalls.message) && !(await questionsNow()).length, `a batch with no funds gave ${JSON.stringify(poorCalls)}`);
-  const poorKey = await ask(siteN, 'eth_sendTransaction', [{ from: B, to: R2, value: '0x1' }]);
+  const poorKey = await ask(siteN, 'eth_sendTransaction', [{ from: B, to: R2, value: '0x0' }]);
   await questionIn('transaction');
   // A simulation can say that it would fail: then the yes takes the box too.
   if (await page.$(`${sheet} .request .check`)) await page.locator(`${sheet} .request .check input`).click();
@@ -1866,22 +1875,16 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
   await sheetGone();
   const hiddenKey = (k) => k.startsWith(`${ART}:1:`);
   check(!(await nftKeysNow()).some(hiddenKey) && !(await rowOf('Harbor #1')), 'the hidden NFT is still in the list');
-  // A new NFT that no one adds: the scan of the logs after the unlock finds it, and so has read the hidden one's transfer again.
-  await mint721(ART, 6n, ANVIL_ADDRESS, { name: 'Found later', image: svg('6') });
-  const keysBeforeLock = (await nftKeysNow()).filter((k) => !k.startsWith(`${ART}:6:`));
+  const keysBeforeLock = await nftKeysNow();
   await lock();
   const lockedNfts = await nftState();
   check(!lockedNfts?.nfts.length, 'the page has NFTs while the wallet is locked');
   await unlock(PASSWORD);
   await screen('home', 180_000);
-  const nftFoundAt = Date.now();
-  let nftScanned = false;
-  while (Date.now() - nftFoundAt < 90_000 && !(nftScanned = (await nftKeysNow()).some((k) => k.startsWith(`${ART}:6:`)))) await new Promise((r) => setTimeout(r, 2_000));
-  log(nftScanned ? `the scan of the logs found the new NFT ${((Date.now() - nftFoundAt) / 1000).toFixed(0)} s after the unlock: it read the hidden one's transfer again` : "NOT PROVED in this run: the NFTs' scan of the logs did not come in 90 s after the unlock (it waits for the scan of the real networks through Nox); the list is the wallet database's");
   check(!(await nftKeysNow()).some(hiddenKey), 'the hidden NFT came back after the lock');
   check((await ownerOf(ART, 1n)) === ANVIL_ADDRESS, 'the hide changed the owner on the chain');
   // 10. After the lock and the unlock, the same NFTs, and the images come again (the core forgot them at the lock).
-  const keysAfter = (await nftKeysNow()).filter((k) => !k.startsWith(`${ART}:6:`));
+  const keysAfter = await nftKeysNow();
   check(JSON.stringify(keysAfter) === JSON.stringify(keysBeforeLock), `the NFTs after the lock: ${keysAfter.length}, before: ${keysBeforeLock.length}`);
   const ticketAgain = await rowUntil('Harbor Ticket', (r) => !!r?.src?.startsWith('data:image/'), 60_000);
   check(!!ticketAgain?.src?.startsWith('data:image/'), `the image of the ERC-1155 did not come again after the unlock: ${JSON.stringify(ticketAgain)}`);
@@ -1926,7 +1929,7 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
   await openSend('No fee');
   await page.type(nftTo, OUTSIDE);
   const feeRefusal = await reviewNft();
-  check(feeRefusal.refusal === 'There is not enough ETH to pay the network fee.', `the send of an NFT from an address with no ETH: ${JSON.stringify(feeRefusal)}`);
+  check(/^There is not enough ETH to pay the network fee: this address needs about 0\.\d+ ETH more\./.test(feeRefusal.refusal ?? ''), `the send of an NFT from an address with no ETH: ${JSON.stringify(feeRefusal)}`);
   await shoot('send-nft-no-fee');
   await back('home');
   await openSend('Harbor Ticket');
@@ -1975,11 +1978,43 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
   check((await held1155(TICKETS, ANVIL_ADDRESS, 7n)) === 3n && (await held1155(TICKETS, OUTSIDE, 7n)) === 2n, 'the chain does not have 3 at Account 1 and 2 at the receiver');
   const ticket3 = await rowUntil('Harbor Ticket', (r) => !!r?.text.includes('×3'), 120_000);
   check(!!ticket3?.text.includes('×3'), `home's row of the ERC-1155 after the send of 2: ${ticket3?.text}`);
-  // The activity has both rows: the NFT and the receiver, with no dollar value.
+  // An NFT that a site's transaction brings: a mint that site-a.test asks for, to its own address. It
+  // shows with no add. The user sends it on from there, and the site gets no question and no answer.
+  const siteMint = await openSite('site-a.test');
+  await callOn(siteMint, 'wallet_switchEthereumChain', [{ chainId: '0x7a69' }]);
+  await rpc('anvil_setBalance', [A, '0xde0b6b3a7640000']); // 1 ETH
+  const mintKey = await ask(siteMint, 'eth_sendTransaction', [{ from: A, to: ART, data: NFT_ABI.encodeFunctionData('mint(address,uint256,string)', [A, 60n, meta({ name: 'Site mint', image: svg('60') })]) }]);
+  await questionIn('transaction');
+  await click('Send', 'button', sheet);
+  await sheetGone();
+  await receiptOf((await answerOf(siteMint, mintKey)).result);
+  const minted = await rowUntil('Site mint', (r) => !!r, 120_000);
+  check(!!minted, "the NFT that a site's transaction brought is not in the list");
+  await shoot('nft-site-minted');
+  const postsBefore = await siteMint.evaluate(() => window.posts.length);
+  await rpc('anvil_setBalance', [A, '0x1']);
+  await openSend('Site mint');
+  await page.type(nftTo, OUTSIDE);
+  const short = await reviewNft();
+  check(/^There is not enough ETH to pay the network fee: this address needs about 0\.\d+ ETH more\./.test(short.refusal ?? '') && short.refusal.includes('Railgun does not work on Anvil.'), `the send from a site's address with no ETH: ${JSON.stringify(short)}`);
+  await shoot('send-nft-site-short');
+  await rpc('anvil_setBalance', [A, '0xde0b6b3a7640000']);
+  await click('Review');
+  await page.waitForSelector(nftReview, { visible: true, timeout: 60_000 });
+  check(((await text(nftReview)) ?? '').includes('Fromsite-a.test · Anvil'), `the review of a send from a site's address: ${await text(nftReview)}`);
+  await shoot('send-nft-site-review');
+  await click('Send', 'button', sheet);
+  await page.waitForSelector('[data-screen="nft-done"]', { timeout: 90_000 }).catch(async () => check(false, `the send from a site's address did not end in a block: ${await text('.run')}`));
+  await click('Done');
+  await screen('home');
+  check((await ownerOf(ART, 60n)) === OUTSIDE.toLowerCase(), "the site's NFT is not the receiver's on the chain");
+  check((await siteMint.evaluate(() => window.posts.length)) === postsBefore, 'the site got a message at a send that the user started');
+  await siteMint.close();
+  // The activity has the rows: the NFT and the receiver, with no dollar value.
   await click('Activity', 'label');
   await page.waitForSelector('[data-list="activity"] .row', { timeout: 10_000 });
   const nftActivity = await page.$$eval('[data-list="activity"] .row', (rows) => rows.map((r) => r.textContent).filter((t) => t.includes('NFT sent')));
-  check(nftActivity.length === 2 && nftActivity.some((t) => t.startsWith('Harbor Art #1') && t.includes('NFT sent to 0x1234…5678')) && nftActivity.some((t) => t.startsWith('Harbor Ticket #7') && t.includes('−2')) && !nftActivity.some((t) => /\$/.test(t)), `the activity's rows of the NFTs: ${nftActivity.join(' | ')}`);
+  check(nftActivity.length === 3 && nftActivity.some((t) => t.startsWith('Harbor Art #60')) && nftActivity.some((t) => t.startsWith('Harbor Art #1') && t.includes('NFT sent to 0x1234…5678')) && nftActivity.some((t) => t.startsWith('Harbor Ticket #7') && t.includes('−2')) && !nftActivity.some((t) => /\$/.test(t)), `the activity's rows of the NFTs: ${nftActivity.join(' | ')}`);
   await shoot('nft-activity');
   // 11. The Send form's receivers never have an NFT's contract.
   await view('Home', 'home');

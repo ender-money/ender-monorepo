@@ -19,7 +19,7 @@ import type { Account, SessionState, VaultState } from '@ender/sdk';
 import { createLocker } from '../core/lock';
 import { NotYet, PRIVATE, RAILGUN as RAILGUN_NAME } from './index';
 import type { AccountsState, Activity, Holding, Network, NetworksState, Nft, NftsState, Place, PortfolioState, Review, RpcState, Side, Site, SiteRequest, SitesState, SwapDraft, TokenInfo, Transfer, TransferState, TxPreview, Wallet } from './index';
-import { PRIVATE_NFT, SITE_NFT, nftKey } from './nfts';
+import { PRIVATE_NFT, nftKey } from './nfts';
 
 const KEY = 'ender.mock.v13';
 
@@ -217,7 +217,7 @@ const sampleNfts = (): Nft[] => {
     // No image in its metadata, and no name: the collection and its ID.
     nft('arbitrum', NOTES, '7', NFT_DROPS, { collection: 'Field Notes', image: false }),
     nft('ethereum', LONG, '88', ACCOUNT_1, { name: 'The very long name of an NFT whose metadata says much more than a row of a list can hold', collection: 'Long Names of the Open Sea' }),
-    // A site's address holds it: the wallet does not send from such an address yet.
+    // A site's address holds it, and has no ETH for the fee: the send offers a top-up from Railgun.
     nft('ethereum', POOLS, '4021', UNISWAP, { name: 'Pool position #4021', collection: 'Pool Positions' }),
   ];
 };
@@ -893,14 +893,17 @@ export const createMockWallet = (pace = 1): Wallet => {
         await sleep(300);
         reread();
         const { network, address, owner } = placed(draft);
-        // An NFT: from the account that holds it, which pays the fee; never to a private address.
+        // An NFT: from the address that holds it, which pays the fee; never to a private address.
         if (draft.kind === 'nft') {
-          if (!saved.accounts.some((a) => a.address === address)) throw new NotYet(SITE_NFT);
           if (draft.to.trim().startsWith('0zk')) throw new Error(PRIVATE_NFT);
           const held = saved.nfts.find((x) => x.network === network && x.contract === draft.contract && x.tokenId === draft.tokenId && x.owner === address);
           if (!held) throw new Error('That address does not hold that NFT.');
           if (!/^\d+$/.test(draft.amount) || BigInt(draft.amount) === 0n) throw new Error('Enter a whole number, more than zero.');
           if (BigInt(draft.amount) > BigInt(held.count)) throw new Error(`The address holds ${held.count} of it.`);
+          // As the SDK says it. The add of an NFT gives one to an account: its fee is not the point of the mock.
+          const native = allNetworks().find((n) => n.key === network)?.nativeCurrency ?? ETHEREUM.nativeCurrency;
+          const eth = saved.holdings.find((h) => h.network === network && h.owner === address && h.token === null)?.amount ?? '0';
+          if (saved.sites.some((x) => x.address === address) && toUnits(eth, 18)! < toUnits(MOCK_FEE, 18)!) throw new Error(`There is not enough ${native.symbol} to pay the network fee: this address needs about ${MOCK_FEE} ${native.symbol} more.`);
           const id = `r${Date.now()}-${randomHash().slice(2, 8)}`;
           reviews.set(id, { ...draft, network, address, railgunFee: 0n });
           return { id, kind: 'nft', to: /\.eth$/i.test(draft.to) ? fakeAddress(draft.to) : draft.to, from: address, amount: draft.amount, fee: MOCK_FEE, railgunFee: null, left: 1 };
