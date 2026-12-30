@@ -635,8 +635,10 @@ export const createSend = ({
       if (!isOpen(old)) return old;
       const next: TxRecord = { ...old, status: 'pending', confirmedAt: null };
       // The same transfer, fees and nonce as the site asked for: the same transaction, and a site must not replace it any more.
-      if (source === 'local' && old.kind === 'site' && !old.byUser) {
-        next.byUser = true;
+      const mineNow = source === 'local' && old.kind === 'site' && !old.byUser;
+      // A row from before the wallet kept the nonces has none.
+      if (mineNow || (fresh.nonces && !old.nonces)) {
+        Object.assign(next, { nonces: old.nonces ?? fresh.nonces, ...(mineNow ? { byUser: true } : {}) });
         await s.db.run('UPDATE transactions SET metadata = ? WHERE id = ?', [metadataText(next), next.id]);
       }
       await update(s, next);
@@ -689,7 +691,7 @@ export const createSend = ({
       runs: [...running].filter((x) => x.chainId === chainId && x.account === account),
     };
   };
-  /** Whether the network has the transaction of a row now. Asked at each send, and nothing is kept of the answer: what an RPC knew before says little of now. */
+  /** Whether the network has the transaction of a row now, `silent` when that is not clear. Asked at each send, and nothing is kept of the answer: what an RPC knew before says little of now. */
   const lookFor = async (r: TxRecord): Promise<Known> => {
     const n = networks.getState().networks.find((m) => m.chainId === r.chainId);
     if (!n) return 'silent';
@@ -698,7 +700,10 @@ export const createSend = ({
       await new Promise((ok) => setTimeout(ok, pollMs));
       known = await knownBy(n, r.hash!);
     }
-    return known;
+    if (known !== 'known') return known;
+    // The RPC's count does not have it, and one node can still name one that is gone: two looks must agree.
+    await new Promise((ok) => setTimeout(ok, pollMs));
+    return (await knownBy(n, r.hash!)) === 'known' ? 'known' : 'silent';
   };
   const nonces: Nonces = {
     ...createTurns(),
@@ -726,10 +731,9 @@ export const createSend = ({
       if (unclear.length || first !== free) throw new SendError('An earlier transaction from this address still waits for the network. Try again in a few minutes.', 'network');
       return first;
     },
-    holdsBack: (chainId, address, nonce, count) => {
+    holdsBack: (chainId, address, nonce) => {
       const { open, runs } = takenOf(chainId, address);
-      const from = Math.max(nonce, count);
-      return open.some((t) => (t.kind !== 'site' || t.byUser) && t.nonces!.some((x) => x >= from)) || runs.some((x) => x.user && x.nonces.some((y) => y >= from));
+      return open.some((t) => (t.kind !== 'site' || t.byUser) && t.nonces!.some((x) => x >= nonce)) || runs.some((x) => x.user && x.nonces.some((y) => y >= nonce));
     },
   };
 

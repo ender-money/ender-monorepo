@@ -449,11 +449,11 @@ it("nfts: a site's transaction with a nonce of its own does not replace the user
     expect(await w.nonceOf(first.hash!)).toBe(1);
     // A restart: a new send service knows the nonces from the history.
     let again = await w.sender();
-    expect([again.nonces.holdsBack(31337, w.site, 0, 0), again.nonces.holdsBack(31337, w.site, 1, 0), await again.nonces.next(31337, w.site, 0)]).toEqual([true, false, 2]);
+    expect([again.nonces.holdsBack(31337, w.site, 0), again.nonces.holdsBack(31337, w.site, 1), await again.nonces.next(31337, w.site, 0)]).toEqual([true, false, 2]);
     await again.close();
     // Behind an RPC that finds neither of them: no nonce, not one of theirs.
     again = await w.sender(late.nets);
-    expect([again.nonces.holdsBack(31337, w.site, 0, 0), again.nonces.holdsBack(31337, w.site, 1, 0)]).toEqual([true, false]);
+    expect([again.nonces.holdsBack(31337, w.site, 0), again.nonces.holdsBack(31337, w.site, 1)]).toEqual([true, false]);
     await expect(again.nonces.next(31337, w.site, 0)).rejects.toThrow(WAITS);
     await again.close();
     await chain.send('evm_mine', []);
@@ -553,6 +553,50 @@ it('nfts: a dropped send that comes back from another node is not replaced by a 
   }
 }, 30_000);
 
+it('nfts: one wrong answer of the RPC neither opens a gap nor lets a site replace a send', async () => {
+  let lie: 'hash' | 'count' | null = null;
+  let known: unknown = null;
+  const rpc = rpcWith({
+    answer: (c, a) => {
+      if (c.method === 'eth_getTransactionByHash') {
+        if (a.result) known = a.result;
+        // It names one that is gone, one time.
+        else if (lie === 'hash') {
+          a.result = known;
+          lie = null;
+        }
+      }
+      // It counts one that waits as one in a block, one time.
+      if (lie === 'count' && c.method === 'eth_getTransactionCount' && c.params[1] === 'latest') {
+        a.result = '0x1';
+        lie = null;
+      }
+    },
+  });
+  const w = await pending(rpc.nets, 300);
+  try {
+    const preview = await w.nfts.preview(w.draft);
+    const gone = await w.pay();
+    // Known once more, so that the RPC can name it later.
+    await until(() => known !== null);
+    await chain.send('anvil_dropTransaction', [gone.hash]);
+    lie = 'hash';
+    await expect(w.send.send(preview)).rejects.toThrow(WAITS);
+    expect(lie).toBeNull();
+    await until(() => w.send.getState().transactions[0]?.status === 'failed');
+    const hash = await w.send.send(preview);
+    expect(await w.nonceOf(hash)).toBe(0);
+    lie = 'count';
+    expect((await w.pay('0x0', '0x2e90edd000')).error).toBe('The nonce 0 is used already. Nothing was sent.');
+    expect((await w.pay('0x0', '0x2e90edd000')).error).toBe(IN_USE);
+    await chain.send('evm_mine', []);
+    expect(await w.mined(hash)).toBe(true);
+  } finally {
+    await w.end();
+    await rpc.stop();
+  }
+}, 30_000);
+
 it('nfts: a batch that a mined transaction replaced does not hold its second nonce', async () => {
   const w = await pending();
   try {
@@ -622,11 +666,16 @@ it('nfts: a site replaces its own transaction, but not when a send of the user w
     const row = () => v.send.getState().transactions.find((t) => t.hash === hash);
     await chain.send('anvil_dropTransaction', [hash]);
     await until(() => row()?.status === 'failed');
+    // As a row from before the wallet kept the nonces.
+    await v.send.close();
+    await v.db.run("UPDATE transactions SET metadata = '{}'", []);
+    await v.send.open(v.db, v.words);
+    expect(row()?.nonces).toBeUndefined();
     expect(await v.send.send(preview)).toBe(hash);
     // Also after a lock.
     await v.send.close();
     await v.send.open(v.db, v.words);
-    expect(row()).toMatchObject({ kind: 'site', status: 'pending', byUser: true });
+    expect(row()).toMatchObject({ kind: 'site', status: 'pending', byUser: true, nonces: [0] });
     expect((await v.pay('0x0', '0x2e90edd000')).error).toBe(IN_USE);
     await chain.send('evm_mine', []);
     expect(await v.mined(hash)).toBe(true);
