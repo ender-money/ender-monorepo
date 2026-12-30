@@ -65,8 +65,8 @@ const NetworkList = ({ chains, onAdd }: { chains: Network[]; onAdd?: () => void 
         </div>
       )}
       <div className="account-list chain-list" style={{ '--rows': Math.min(chains.length, 6) } as CSSProperties}>
-        {found.map((n) => <Row key={n.key} leading={<NetworkIcon network={n} />} title={n.shortName} meta={`Chain ${n.chainId}`} />)}
-        {found.length === 0 && <p className="list-note" role="status">No network matches.</p>}
+        {found.map((n) => <Row key={n.key} leading={<NetworkIcon network={n} />} title={n.shortName} meta={`Chain ${n.chainId}${n.isTestnet ? ' · Testnet' : ''}`} />)}
+        {found.length === 0 && <p className="list-note" role="status">{typed ? 'No network matches.' : 'No networks.'}</p>}
         {onAdd && <Row leading={<Disc icon="plus" />} title="Add a network" opens onClick={onAdd} />}
       </div>
     </div>
@@ -93,11 +93,12 @@ export const Receive = ({ address: first, art, onArt }: { address?: string; art?
   const address = entry?.address ?? railgun.address;
   const name = entry ? entry.label : privateLabel;
   const { state, copy } = useCopy(address);
-  // The networks where a payment to this address arrives. The ones where the account has funds come first.
+  // The networks where a payment to this address arrives: a testnet too, while the wallet shows them. The ones
+  // where the account has funds come first, and the testnets last.
   const funded = new Set(holdings.filter((h) => h.owner === owner).map((h) => h.network));
   const works = networks
-    .filter((n) => !n.isTestnet && (entry || hasPrivate(networks, n.key)))
-    .sort((a, b) => Number(funded.has(b.key)) - Number(funded.has(a.key)));
+    .filter((n) => entry || hasPrivate(networks, n.key))
+    .sort((a, b) => Number(a.isTestnet) - Number(b.isTestnet) || Number(funded.has(b.key)) - Number(funded.has(a.key)));
   const shown = works.slice(0, works.length > MOST ? MOST - 1 : MOST);
   const choose = (next: string): void => {
     setChosen(next);
@@ -156,11 +157,12 @@ export const Receive = ({ address: first, art, onArt }: { address?: string; art?
                   <Icon name="chevronDown" size={18} />
                 </button>
               )}
-              <button type="button" className="receive-nets" aria-haspopup="dialog" aria-label={`Works on ${works.length} ${works.length === 1 ? 'network' : 'networks'}. Show them`} onClick={() => setListing(true)}>
+              <button type="button" className="receive-nets" aria-haspopup="dialog" aria-label={works.length ? `Works on ${works.length} ${works.length === 1 ? 'network' : 'networks'}. Show them` : undefined} onClick={() => setListing(true)}>
                 {shown.map((n) => (
                   <NetworkIcon key={n.key} network={n} size={wide ? 28 : 24} />
                 ))}
                 {works.length > shown.length && <i>+{works.length - shown.length}</i>}
+                {works.length === 0 && <i>No networks</i>}
               </button>
             </div>
           </main>
