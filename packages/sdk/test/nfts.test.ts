@@ -454,19 +454,26 @@ it("nfts: a site's transaction with a nonce of its own does not replace the user
 it('nfts: a send that the network took without an answer keeps its nonce, and one that it did not take gives it back after a while', async () => {
   // The answer to a broadcast is lost, and the pending count is late. `lost`: the broadcast itself too.
   // `late`: the RPC took it, and does not find it by its hash for a moment either.
-  for (const how of ['known', 'late', 'lost']) {
+  // `restart`: lost, and the wallet starts again before the next one. `down`: lost, and then the RPC does not say whether it has it.
+  for (const how of ['known', 'late', 'lost', 'restart', 'down']) {
     let first = true;
     let raw = '';
     let late = how === 'late';
+    let down = how === 'down';
+    const isLost = how !== 'known' && how !== 'late';
     const rpc = rpcWith({
       call: (c) => {
         if (c.method !== 'eth_sendRawTransaction' || !first) return;
         raw = c.params[0] as string;
-        if (how === 'lost') c.params[0] = '0x00';
+        if (isLost) c.params[0] = '0x00';
       },
       answer: (c, a) => {
         if (c.method === 'eth_getTransactionCount') a.result = '0x0';
         if (c.method === 'eth_getTransactionByHash' && late) a.result = null;
+        if (c.method === 'eth_getTransactionByHash' && down) {
+          delete a.result;
+          a.error = { code: -32005, message: 'rate limit' };
+        }
         if (c.method !== 'eth_sendRawTransaction' || !first) return;
         first = false;
         delete a.error;
@@ -486,11 +493,21 @@ it('nfts: a send that the network took without an answer keeps its nonce, and on
         await expect(w.send.send(preview)).rejects.toThrow(wait);
         late = false;
         await Bun.sleep(500);
+        if (how === 'restart') {
+          // A new send service: the row says only that it waits.
+          const send = await w.sender(rpc.nets, undefined, 500);
+          expect(await send.nonces.next(31337, w.site, 0)).toBe(0);
+          await send.close();
+        }
+        if (down) {
+          expect((await w.pay()).error).toBe(wait);
+          down = false;
+        }
       }
       const { hash } = await w.pay();
-      expect(await w.nonceOf(hash!)).toBe(how === 'lost' ? 0 : 1);
+      expect(await w.nonceOf(hash!)).toBe(isLost ? 0 : 1);
       await chain.send('evm_mine', []);
-      expect([await w.mined(sent.hash!), await w.mined(hash!)]).toEqual([how !== 'lost', true]);
+      expect([await w.mined(sent.hash!), await w.mined(hash!)]).toEqual([!isLost, true]);
     } finally {
       await w.end();
       await rpc.stop();
@@ -620,6 +637,30 @@ it('nfts: an RPC that is a block behind does not lose a mint; a contract name th
     behind = null;
     await until(() => ids().includes('item 5 site 3'));
     expect(ids()).toEqual(['item 5 me 2', 'item 5 site 3', 'ape 1 site 1', 'ape 2 site 1']);
+    // An older receipt that comes late does not undo what a newer one brought: it waits until the RPC has both.
+    const first = await chain.send('eth_blockNumber', []);
+    behind = first;
+    mixed = false;
+    await w.siteTx(send, site, items, NFT.encodeFunctionData('mint(address,uint256,uint256)', [w.me, 6n, 1n]));
+    const older = await chain.send('eth_blockNumber', []);
+    await Bun.sleep(20);
+    await w.siteTx(send, site, items, NFT.encodeFunctionData('mint(address,uint256,uint256)', [site, 6n, 4n]));
+    behind = older;
+    await Bun.sleep(400);
+    expect(ids().filter((x) => x.startsWith('item 6'))).toEqual([]);
+    behind = null;
+    await until(() => ids().filter((x) => x.startsWith('item 6')).length === 2);
+
+    // A sent one leaves the list by itself, also when the RPC did not have the block at first.
+    behind = await chain.send('eth_blockNumber', []);
+    mixed = true;
+    const sent = await send.send(await nfts.preview({ network: LOCAL.key, from: site, to: w.deployer.address, contract: apes, tokenId: '1' }));
+    await until(() => send.getState().transactions.some((t) => t.hash === sent && t.status === 'confirmed'));
+    await Bun.sleep(100);
+    expect(ids()).toContain('ape 1 site 1');
+    behind = null;
+    await until(() => !ids().includes('ape 1 site 1'));
+
     // Each receipt is read to its end one time.
     const asked = receipts;
     await nfts.close();

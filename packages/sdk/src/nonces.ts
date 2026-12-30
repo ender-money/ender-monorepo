@@ -14,8 +14,8 @@ export type Nonces = {
   next(chainId: number, address: string, nonce: number, count?: number): Promise<number>;
   /** Marks the nonces of a broadcast that starts. Gives what says how it ended. */
   take(chainId: number, address: string, tx: Broadcast): (end: End) => void;
-  /** At an unlock: a transaction of the history that still waits. Nothing when it is known. */
-  restore(chainId: number, address: string, tx: Broadcast): void;
+  /** At an unlock: a transaction of the history that still waits, sent at `since`. Nothing when it is known here. Nobody knows any more whether an RPC accepted it: `unsure`. */
+  restore(chainId: number, address: string, tx: Broadcast, since: number): void;
   /** No RPC knows the transaction any more, and its watch ended: its nonces are free. */
   dropped(chainId: number, address: string, hash: string): void;
   /** Whether a transaction that the user started has the nonce: a site must not replace it. */
@@ -29,8 +29,8 @@ export type Broadcast = { hash: string; nonces: number[]; user: boolean };
 /** `sent`: an RPC accepted it. `unsure`: none gave a clear answer, it can still arrive. `refused`: it is on no RPC. */
 type End = 'sent' | 'unsure' | 'refused';
 
-/** Whether the RPCs of a network know a transaction. `unknown`: each one answers that it does not. `silent`: none has it, and one does not answer. */
-export type Known = 'known' | 'unknown' | 'silent';
+/** Whether the RPCs of a network know a transaction. `unknown`: each one answers that it does not. `partly`: some do not answer, the others do not know it. `silent`: none answers. */
+export type Known = 'known' | 'unknown' | 'partly' | 'silent';
 
 /**
  * `ask`: what the RPCs say of a transaction now. `lostMs`: an RPC can be behind for a moment, also
@@ -68,8 +68,9 @@ export const createNonces = (ask: (chainId: number, hash: string) => Promise<Kno
       for (const e of [...entries].filter((x) => x.state === 'unsure' && x.nonces.some((y) => y >= nonce))) {
         const known = await ask(chainId, e.hash);
         if (known === 'known') e.state = 'sent';
-        else if (Date.now() - e.since < lostMs) throw new Error('The last transaction from this address has no answer yet. Try again in a minute.');
-        else if (known === 'unknown') entries.delete(e);
+        // An RPC of the list that is always down must not hold the address for ever: the others' word counts later.
+        else if (known !== 'silent' && Date.now() - e.since >= (known === 'unknown' ? lostMs : lostMs * 10)) entries.delete(e);
+        else throw new Error('The last transaction from this address has no answer yet. Try again in a minute.');
       }
       const used = new Set([...entries].flatMap((e) => e.nonces));
       let n = nonce;
@@ -85,9 +86,9 @@ export const createNonces = (ask: (chainId: number, hash: string) => Promise<Kno
         else Object.assign(entry, { state: end, since: Date.now() });
       };
     },
-    restore: (chainId, address, tx) => {
+    restore: (chainId, address, tx, since) => {
       const entries = at(chainId, address);
-      if (![...entries].some((e) => e.hash === tx.hash)) entries.add({ ...tx, state: 'sent', since: 0 });
+      if (![...entries].some((e) => e.hash === tx.hash)) entries.add({ ...tx, state: 'unsure', since });
     },
     dropped: (chainId, address, hash) => {
       const entries = at(chainId, address);

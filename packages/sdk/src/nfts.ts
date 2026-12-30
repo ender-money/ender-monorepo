@@ -300,7 +300,7 @@ export const createNfts = ({
    * reads the testnets' NFTs). `all`: the next run reads every NFT of the list. `read`: the sites'
    * transactions whose receipts were read; `failed`: the ones that did not come (asked again
    * after a while, `tries` times so far, and at a refresh); `behind`: a refresh left out a network
-   * whose RPC was behind; `unnamed`: the NFTs of `UNNAMED_KEY`. By NFT (`chainId:contract:id`): `rev`, its writes and hides so far (a
+   * whose RPC was behind, or an NFT that it could not read; `unnamed`: the NFTs of `UNNAMED_KEY`. By NFT (`chainId:contract:id`): `rev`, its writes and hides so far (a
    * read that a newer write or a hide passed is not written); `tried`, when its metadata last failed
    * (0: never; in the database as a negative `fetched_at`).
    */
@@ -537,10 +537,11 @@ export const createNfts = ({
           if (!n) return;
           const p = providerFor(n);
           const rev = s.rev.get(key(x)) ?? 0;
+          let block: number | null = null;
           try {
             const asking = heads.get(n.chainId) ?? headOf(n, lastBlock(n.chainId));
             heads.set(n.chainId, asking);
-            const block = await asking;
+            block = await asking;
             // Before the wallet's own last transaction there: an NFT that it brought would leave the list.
             if (block === null) {
               s.behind = true;
@@ -569,7 +570,9 @@ export const createNfts = ({
               if (meta || !holdings.length) await setUnnamed(s, key(x), false);
             });
           } catch {
-            // The network: the entries stay, and the next refresh asks again.
+            // The network: the entries stay, and the next refresh asks again. Soon, when the RPC does answer
+            // (its last block): another node behind it does not have that block yet.
+            if (block !== null) s.behind = true;
             if (retry.has(key(x))) await triedNow(s, x);
           } finally {
             p.destroy();
@@ -626,7 +629,8 @@ export const createNfts = ({
     const fresh = [...moved.values()].filter((x) => x.came && !onList(x) && !s.hidden.has(key({ chainId: t.chainId, ...x }))).slice(0, PER_RECEIPT);
     const list = [...known, ...fresh];
     if (!list.length) return session === s;
-    const block = await headOf(n, t.blockNumber ?? 0).catch(() => null);
+    // Not before a newer transaction either: its receipt can be read already, and this would undo what it brought.
+    const block = await headOf(n, Math.max(t.blockNumber ?? 0, lastBlock(t.chainId))).catch(() => null);
     if (block === null) return false;
     let ok = true;
     for (let i = 0; i < list.length; i += 5) {

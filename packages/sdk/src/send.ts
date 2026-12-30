@@ -381,7 +381,7 @@ const knownBy = async (n: Pick<NetworkInfo, 'chainId' | 'rpcUrls'>, hash: string
   const list = n.rpcUrls.map((u) => new JsonRpcProvider(u, n.chainId, { staticNetwork: true }));
   try {
     const answers = await Promise.all(list.map((p) => p.getTransaction(hash).then((t): Known => (t ? 'known' : 'unknown'), (): Known => 'silent')));
-    return answers.includes('known') ? 'known' : answers.includes('silent') || !answers.length ? 'silent' : 'unknown';
+    return answers.includes('known') ? 'known' : !answers.includes('unknown') ? 'silent' : answers.includes('silent') ? 'partly' : 'unknown';
   } finally {
     list.forEach((p) => p.destroy());
   }
@@ -733,7 +733,7 @@ export const createSend = ({
             ...metadataOf(r.metadata),
           }),
         );
-        for (const r of transactions) if (r.status === 'pending' && r.hash && r.nonces) nonces.restore(r.chainId, r.account, { hash: r.hash, nonces: r.nonces, user: r.kind !== 'site' });
+        for (const r of transactions) if (r.status === 'pending' && r.hash && r.nonces) nonces.restore(r.chainId, r.account, { hash: r.hash, nonces: r.nonces, user: r.kind !== 'site' }, r.submittedAt);
         set({ phase: 'ready', transactions });
         // The dropped ones too: one that was mined after its watch ended must not stay failed.
         const watchOpen = () => {
