@@ -4,7 +4,7 @@ import { expect, test } from 'bun:test';
 import { BUILT_IN_NETWORKS, BUILT_IN_TOKENS } from '@ender/sdk';
 import type { NetworkInfo } from '@ender/sdk';
 
-import { dappName, groupOf, listingOf } from '../src/registry';
+import { aboutOf, dappName, groupAt, groupOf, listingOf } from '../src/registry';
 import { iconUrl, networkIconUrl } from '../src/registry/icons';
 import data from '../src/registry/registry.json';
 import { assetOf, assetsOf } from '../src/send';
@@ -135,4 +135,11 @@ test('the private part of a row: whole percent, by value in a group and by amoun
   expect(privatePart(mixed, free)).toBe(25);
   expect(privatePart(mixed, free, { asset: assetKey(find('arbitrum', 'WETH')) })).toBe(10);
   expect(privatePart(mixed, free, { group: 'ether' })).toBeNull();
+});
+
+test("the words about a group's versions are in the sheet of a wrapped one, and in no sheet of an issued one", () => {
+  expect(aboutOf(find('ethereum', 'WETH'))).toBe(groupAt('ether')!.about);
+  expect(aboutOf(find('ethereum', 'ETH'))).toBe(groupAt('ether')!.description);
+  // WBTC is of its issuer: the sheet of Bitcoin must have the whole text then.
+  expect(aboutOf(find('ethereum', 'WBTC'))).not.toBe(groupAt('bitcoin')!.about);
 });

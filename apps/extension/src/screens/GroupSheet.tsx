@@ -8,7 +8,7 @@ import { useStore } from '@ender/react';
 import { useNav } from '../nav';
 import type { Route } from '../nav';
 import { Button, Num, Row, Sheet, TokenMark, Veiled } from '../ui';
-import { groupAt, groupOf } from '../registry';
+import { aboutOf, groupAt, groupOf } from '../registry';
 import { PRIVATE, hasPrivate, useWallet } from '../wallet';
 import { amountOf, assetsIn, holdingsOf, mostOf, notCounted, tokenAt, unpriced, worthText } from '../wallet/holdings';
 import { AssetBody, AssetHead } from './AssetBody';
@@ -27,6 +27,7 @@ export const GroupSheet = ({ id, onClose }: { id: string | null; onClose: () => 
   const worth = worthText(holdings, tokens, where);
   const missing = notCounted(unpriced(holdings, tokens, where));
   const held = holdingsOf(holdings, tokens, where);
+  const versions = assetsIn(holdings, tokens, where);
   const most = mostOf(held, tokens);
   // As in the sheet of a token: no swap and no private balance on a network that the user added.
   const swaps = mostOf(held.filter((h) => tokenAt(tokens, h.network, h.token).builtIn || hasPrivate(networks, h.network)), tokens);
@@ -55,7 +56,7 @@ export const GroupSheet = ({ id, onClose }: { id: string | null; onClose: () => 
       <div data-sheet="group">
         <AssetBody key={group.id} about={group.description} note={worth !== null ? missing : null} of={(t) => groupOf(t)?.id === group.id} onClose={onClose}>
           <section className="versions" aria-label="Its versions">
-            {assetsIn(holdings, tokens, where).map(({ key, token }) => {
+            {versions.map(({ key, token }) => {
               const on = new Set(holdingsOf(holdings, tokens, { asset: key }).map((h) => h.network));
               const value = worthText(holdings, tokens, { asset: key });
               return (
@@ -79,8 +80,8 @@ export const GroupSheet = ({ id, onClose }: { id: string | null; onClose: () => 
               );
             })}
           </section>
-          {/* The first sentence. The sheet of a version has them all. */}
-          <p className="caption asset-note">{group.about.split(/(?<=\.) (?=[A-Z])/)[0]}</p>
+          {/* The first sentence, where the sheet of a version here has them all (WETH). In Bitcoin no version has them: they are all here. */}
+          <p className="caption asset-note">{versions.some(({ token }) => aboutOf(token) === group.about) ? group.about.split(/(?<=\.) (?=[A-Z])/)[0] : group.about}</p>
         </AssetBody>
       </div>
       <div className="sheet-acts">

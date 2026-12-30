@@ -191,6 +191,7 @@ test('the actions of a group start with the token that the wallet has the most o
 
 test('a name that two addresses have does not say which one it is', () => {
   const at = (address: string, label: string) => ({ address, label });
-  const all = [at('0x1', 'Savings'), at('0x2', 'Savings'), at('0x3', 'Payroll')];
+  // A page draws two spaces as one.
+  const all = [at('0x1', 'My savings'), at('0x2', ' My  savings'), at('0x3', 'Payroll')];
   expect(all.map((a) => sameName(all, a))).toEqual([true, true, false]);
 });

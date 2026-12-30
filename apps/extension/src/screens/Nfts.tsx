@@ -67,11 +67,11 @@ export const NftPicture = ({ nft, size = 40 }: { nft: Nft; size?: number }) => {
   );
 };
 
-/** How many an address holds, when it is more than one: the eye hides it, as an amount. */
-const Count = ({ nft }: { nft: Nft }) =>
+/** How many an address holds, when it is more than one: the eye hides it, as an amount. `mark`: "~" where it lost digits, for a sheet. */
+const Count = ({ nft, mark = false }: { nft: Nft; mark?: boolean }) =>
   nft.count === '1' ? null : (
     <Veiled>
-      ×<Num value={nft.count} round="down" mark={false} />
+      ×<Num value={nft.count} round="down" mark={mark} />
     </Veiled>
   );
 
@@ -192,7 +192,7 @@ export const NftSheet = ({ entry, onClose }: { entry: string | null; onClose: ()
             {nftTitle(nft)}
             {nft.count !== '1' && (
               <span className="nft-count">
-                <Count nft={nft} />
+                <Count nft={nft} mark />
               </span>
             )}
           </h2>

@@ -58,6 +58,15 @@ export const withListing = (chainId: number, token: TokenInfo): TokenInfo => {
 export const groupOf = (token: TokenInfo): Group | undefined =>
   token.listed?.group && !token.isTestnet && token.decimals === token.listed.decimals ? GROUPS.get(token.listed.group) : undefined;
 
+/**
+ * The words about a token in its own sheet. The group's description is of the asset itself (WETH is
+ * not "the currency of Ethereum"), and its `about` is of the versions that stand for it.
+ */
+export const aboutOf = (token: TokenInfo): string | undefined => {
+  const itself = token.listed?.kind === 'native' || token.listed?.kind === 'issued';
+  return token.listed?.description ?? (itself ? groupOf(token)?.description : groupOf(token)?.about);
+};
+
 export const groupAt = (id: string): Group | undefined => GROUPS.get(id);
 
 const DAPPS = new Map(Object.values(data.dapps).flatMap(({ name, domains }) => domains.map((host): [string, string] => [host, name])));

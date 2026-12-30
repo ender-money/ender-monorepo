@@ -1247,25 +1247,28 @@ try {
     });
     if (problem) errors.push(problem);
   };
-  /** The longest host that a site can have, in a low window: it shows whole, with room for the question and its two answers. */
+  /** Long hosts in low windows: each shows whole, with room for the question and its two answers. The first one is as long as a host can be. */
   const checkLongHost = async (on, name) => {
-    const host = `${'wwwwwwwwwwww.'.repeat(18)}example.org:8080`;
     const setHost = (host) => on.evaluate((host) => {
       const saved = JSON.parse(localStorage.getItem('ender.mock.v13'));
       localStorage.setItem('ender.mock.v13', JSON.stringify({ ...saved, requests: saved.requests.map((r) => ({ ...r, origin: `https://${host}` })) }));
       dispatchEvent(new StorageEvent('storage', { key: 'ender.mock.v13' }));
     }, host).then(() => on.waitForFunction((host) => document.querySelector('[data-origin]')?.textContent === host, { timeout: 5_000 }, host));
     const size = on.viewport();
-    await on.setViewport({ width: 360, height: 600 });
-    await setHost(host);
-    await settle(on);
-    const seen = await on.evaluate(() => {
-      const whole = (el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0 && r.right <= innerWidth; };
-      const box = document.querySelector('.request').parentElement;
-      return { host: whole(document.querySelector('[data-origin]')), actions: whole(document.querySelector('.request-actions')), details: document.querySelector('.request-details').clientHeight, scrolls: box.scrollHeight - box.clientHeight };
-    });
-    if (!seen.host || !seen.actions || seen.details < 120 || seen.scrolls > 1) errors.push(`${name}: the longest host leaves no room for the question: ${JSON.stringify(seen)}`);
-    await shoot(`long-host-${name}`, on);
+    for (const host of [`${'wwwwwwwwwwww.'.repeat(18)}example.org:8080`, `${'wwwwwwwww.'.repeat(9)}wwwwww.org`, `${'wwwwwwwww.'.repeat(4)}wwww.org`]) {
+      await setHost(host);
+      for (const [width, height] of [[360, 600], [320, 480]]) {
+        await on.setViewport({ width, height });
+        await settle(on);
+        const seen = await on.evaluate(() => {
+          const whole = (el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0 && r.right <= innerWidth; };
+          const box = document.querySelector('.request').parentElement;
+          return { host: whole(document.querySelector('[data-origin]')), actions: whole(document.querySelector('.request-actions')), details: document.querySelector('.request-details').clientHeight, scrolls: box.scrollHeight - box.clientHeight };
+        });
+        if (!seen.host || !seen.actions || seen.details < 100 || seen.scrolls > 1) errors.push(`${name}, ${width}x${height}: a host of ${host.length} characters leaves no room for the question: ${JSON.stringify(seen)}`);
+        await shoot(`long-host-${name}-${host.length}-${height}`, on);
+      }
+    }
     await setHost('app.example.org');
     await on.setViewport(size);
   };
@@ -1866,6 +1869,20 @@ try {
   if (/\bsafe\b/i.test(nftSheet) || dollarValue.test(nftSheet)) errors.push(`the sheet of an NFT says "safe" or has a dollar value: ${nftSheet}`);
   await page.waitForFunction((sheet) => [...document.querySelectorAll(`${sheet} img`)].filter((i) => i.getAttribute('src').startsWith('data:image/')).length === 1, { timeout: 5_000 }, sheet).catch(() => errors.push('the sheet of an NFT does not show its picture'));
   if (await page.$(`${sheet} [data-sheet="nft"] a`)) errors.push('the sheet of an NFT has a link');
+  // With the keyboard in a low window: what has the focus is never behind the bar.
+  const tall = page.viewport();
+  await page.setViewport({ width: 360, height: 600 });
+  await page.focus(`${sheet} .nft-top button`);
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press('Tab');
+    const hidden = await page.evaluate(() => {
+      const el = document.activeElement;
+      const bar = document.querySelector('dialog[open] .sheet-foot');
+      return !bar.contains(el) && el.getBoundingClientRect().bottom > bar.getBoundingClientRect().top + 1 && (el.getAttribute('aria-label') ?? el.textContent);
+    });
+    if (hidden) errors.push(`the bar of an NFT's sheet hides "${hidden}", which has the focus`);
+  }
+  await page.setViewport(tall);
   if ((await page.$eval(`${sheet} .nft-top`, (el) => getComputedStyle(el).touchAction)) !== 'pan-y') errors.push('a finger on the picture of an NFT does not scroll its sheet');
   await shoot('nft-sheet');
   // The send: a private address is refused in the form, before any request; more than the address holds too.

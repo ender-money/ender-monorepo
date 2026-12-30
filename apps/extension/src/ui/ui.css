@@ -1059,6 +1059,8 @@ html .app > .layer.over, .layer.over .receive-in { background: none; }
 .swap-info .icon { flex: none; color: var(--accent); }
 /* The actions stay in view below what scrolls. */
 .sheet-body:has([data-sheet=token], [data-sheet=group], [data-sheet=nft], [data-sheet=railgun]) { scroll-padding-bottom: 80px; padding-bottom: 0; }
+/* The bar of an NFT is higher, also when it asks before the hide: what has the focus is never behind it. */
+.sheet-body:has([data-sheet=nft]) { scroll-padding-bottom: 160px; }
 .versions .row { min-height: 74px; }
 .sheet-body:has([data-sheet=token], [data-sheet=group], [data-sheet=railgun]) .sheet-acts, .sheet-foot { position: sticky; z-index: 2; bottom: 0; padding-block: 14px 18px; border-top: 1px solid var(--line); background: var(--sheet); }
 .sheet-foot { display: grid; gap: 12px; padding-inline: 20px; }
@@ -1166,6 +1168,16 @@ html .app > .layer.over, .layer.over .receive-in { background: none; }
 .request-dapp .icon { color: var(--success); }
 [data-screen="request"] > .request-host { padding-top: 22px; }
 [data-screen="request"] h2 { padding-right: 0; }
+/* A low window: a smaller host and a higher sheet, so that the question has its place at any length of the host. */
+@media (max-height: 560px) {
+  .sheet:has(.request) { max-height: calc(var(--screen) * .96); }
+  .request-host { padding-block: 8px 10px; }
+  .request-host h2 { font: 600 var(--size-title)/22px var(--font-ui); }
+  .request-host[data-long] h2 { font: 600 var(--size-label)/17px var(--font-ui); overflow-wrap: anywhere; word-break: break-all; }
+  .request-host[data-long] h2 > span { display: inline; }
+  .request-host[data-long=very] h2 { font-size: var(--size-small); line-height: 15px; }
+  .request-host h2 + p { font: 400 var(--size-label)/18px var(--font-ui); }
+}
 /* What the site's address would lose and get. */
 .changes { display: grid; gap: 6px; padding: 8px 0; color: var(--fg-2); font: 400 var(--size-body)/20px var(--font-ui); }
 .changes > p:first-child { font-size: var(--size-label); line-height: 18px; }
