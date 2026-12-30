@@ -83,7 +83,7 @@ const network = (key: string, chainId: number): NetworkInfo => ({
 const ANVIL_NET = network('custom-31337', 31337);
 const OTHER = network('custom-9', 9);
 
-const setup = async (list = [ANVIL_NET, OTHER], watchMs?: number, lostMs?: number) => {
+const setup = async (list = [ANVIL_NET, OTHER], watchMs?: number) => {
   const words = Wallet.createRandom().mnemonic!.phrase;
   const db = await openWalletDb(memorySql(), words);
   let active = list[0]!;
@@ -96,7 +96,7 @@ const setup = async (list = [ANVIL_NET, OTHER], watchMs?: number, lostMs?: numbe
   await accounts.open(db, words);
   const sites = createSites();
   await sites.open(db, words);
-  const send = createSend({ networks, accounts, tokens, pollMs: 50, watchMs, lostMs });
+  const send = createSend({ networks, accounts, tokens, pollMs: 50, watchMs });
   await send.open(db, words);
   const requests = createSiteRequests({ sites, networks, send });
   await requests.open(db, words);
@@ -865,7 +865,7 @@ it('site requests: a broadcast that an RPC lost takes no nonce, and the status o
     },
   });
   try {
-    const w = await setup([{ ...ANVIL_NET, rpcUrls: [`http://127.0.0.1:${proxy.port}`] }], 500, 0);
+    const w = await setup([{ ...ANVIL_NET, rpcUrls: [`http://127.0.0.1:${proxy.port}`] }], 500);
     const site = await w.sites.connect(SITE, { verification: 'BROWSER' });
     await chain.send('anvil_setBalance', [site.address, `0x${parseEther('1').toString(16)}`]);
     const to = Wallet.createRandom().address;
@@ -878,9 +878,17 @@ it('site requests: a broadcast that an RPC lost takes no nonce, and the status o
     const { id } = (await approved('wallet_sendCalls', { version: '2.0.0', chainId: '0x7a69', from: site.address, atomicRequired: true, calls: [{ to, value: '0x1' }] })) as { id: string };
     const status = async () => ((await w.requests.request(SITE, { method: 'wallet_getCallsStatus', params: [id] })) as { status: number }).status;
     expect(await status()).toBe(100);
+    // Its nonces are free when its watch ends; until then nothing else goes out.
+    const early = w.requests.request(SITE, { method: 'eth_sendTransaction', params: [{ to, value: '0x1' }] });
+    await until(() => w.requests.getState().requests.length === 1);
+    expect((await w.requests.approve(w.requests.getState().requests[0]!.id))?.message).toContain('still waits for the network');
+    expect((await refused(early))?.message).toContain('still waits for the network');
+    const ended = () => w.send.getState().transactions.every((t) => t.status === 'failed');
+    await until(ended);
     await approved('eth_sendTransaction', { to, value: '0x1' });
     expect(await chain.getBalance(to)).toBe(0n);
-    // The nonces are free again: the next payment takes the first one, and is mined.
+    await until(ended);
+    // The next payment takes the first one, and is mined.
     await approved('eth_sendTransaction', { to, value: '0x1' });
     for (let i = 0; i < 100 && (await chain.getBalance(to)) === 0n; i++) await Bun.sleep(20);
     expect(await chain.getBalance(to)).toBe(1n);

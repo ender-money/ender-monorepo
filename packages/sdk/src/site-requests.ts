@@ -664,13 +664,11 @@ export const createSiteRequests = ({
           // In turn with what else goes out from this address: the site's other approvals, and the user's own sends.
           const run = send.nonces.turn(request.chainId, request.address, async () => {
             live();
-            // The nonces of what waits come from the history: without it, this could replace a send of the user.
-            if (send.getState().phase !== 'ready') throw new ProviderError(-32603, 'The history of the transactions is not open. Nothing was sent.');
             // The nonce only: the gas and the fees are the ones that the user saw.
             const tx = await wallet.populateTransaction(given);
-            // A batch takes two nonces: its own, and its authorization's (the next one).
             // The site's own nonce replaces a transaction of the site, never one that the user started: the question does not say that.
             if (given.nonce != null && send.nonces.isUsers(request.chainId, request.address, Number(given.nonce))) throw new ProviderError(-32603, `The nonce ${given.nonce} is in use by another transaction of this address. Nothing was sent.`);
+            // A batch takes two nonces: its own, and its authorization's (the next one).
             if (given.nonce == null) tx.nonce = await send.nonces.next(request.chainId, request.address, Number(tx.nonce), batch ? 2 : 1);
             if (batch) {
               // The address's code now: an authorization would replace a delegation that other software set after the question.
