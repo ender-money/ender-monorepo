@@ -7,7 +7,7 @@ import { etaText } from '@ender/sdk';
 import { useNav } from '../nav';
 import type { Route } from '../nav';
 import { Button, KeyValue, LinkButton, Sheet, TokenMark, Usd, Veiled, useFail } from '../ui';
-import { groupOf } from '../registry';
+import { aboutOf } from '../registry';
 import { PRIVATE, hasPrivate, useWallet } from '../wallet';
 import { publicAddresses } from '../wallet/addresses';
 import { amountOf, assetKey, byOwner, holdingsOf, tokenAt, worthOf } from '../wallet/holdings';
@@ -49,10 +49,7 @@ export const TokenSheet = ({ asset, onClose }: { asset: string | null; onClose: 
   const wallets = byOwner(holdingsOf(holdings, tokens, { asset }), networks, addresses.map((a) => a.address));
   // The funds that wait and the refused ones are private too, also when nothing there can be spent.
   if ((held.length > 0 || refused.length > 0) && wallets[0]?.owner !== PRIVATE) wallets.unshift({ owner: PRIVATE, holdings: [] });
-  // The group's first words are of the asset itself: WETH is not "the currency of Ethereum".
-  const group = groupOf(token);
-  const itself = token.listed?.kind === 'native' || token.listed?.kind === 'issued';
-  const about = token.listed?.description ?? (itself ? group?.description : group?.about);
+  const about = aboutOf(token);
   /** The sheet goes away before the screen comes. */
   const go = (route: Route): void => {
     onClose();

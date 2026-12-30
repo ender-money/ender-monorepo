@@ -968,7 +968,7 @@ try {
     check(!!(await page.$('dialog[open] [data-sheet="group"]')) && !(await page.$('dialog[open] [data-sheet="token"]')), "back: a token's sheet does not go back to its group");
     await click('Wrapped Ether', 'dialog[open]');
     await wait(500);
-    await click('Send', 'dialog[open]');
+    await click('Send', 'dialog[open]:has([data-sheet="token"])');
     check((await at('send', 'Send from a sheet')) === 1, 'back: a sheet that opened a screen leaves its step');
     await press();
     await at('home', 'Back from Send');

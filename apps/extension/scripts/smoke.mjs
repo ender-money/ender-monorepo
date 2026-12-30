@@ -133,6 +133,8 @@ try {
   };
   /** A sheet, by the name of what it shows. One sheet is open at a time. */
   const sheet = 'dialog[open]';
+  /** The sheet of a token, which can be above the sheet of its group: both are open then. */
+  const upper = `${sheet}:has([data-sheet="token"])`;
   const sheetIs = (name) => page.waitForSelector(`${sheet} [data-sheet="${name}"]`, { visible: true });
   const sheetGone = () => page.waitForFunction(() => !document.querySelector('dialog[open]'));
   // The forms that pay: the receiver of a payment, and the amount.
@@ -696,8 +698,56 @@ try {
   await sheetIs('group');
   const ether = await text(sheet);
   for (const part of ['The currency of Ethereum', 'Balances', 'Activity', 'Wrapped Ether', 'Ethereum, Arbitrum', 'WETH is ether in the form of a token']) if (!ether.includes(part)) errors.push(`the sheet of a group does not show "${part}": ${ether}`);
-  if (await page.$(`${sheet} .sheet-acts`)) errors.push('the sheet of a group offers a payment');
+  // The first sentence of what the registry says of the versions: the sheet of a version has the rest.
+  if (ether.includes('swaps one for the other')) errors.push(`the sheet of a group has the whole text of its versions: ${ether}`);
+  if ((await canAct()) !== 'Send,Swap,Make private') errors.push('the sheet of a group offers ' + (await canAct()));
+  // The sheet is as high as its balances. The activity makes it higher, never lower, and the balances bring it back.
+  const high = () => page.$eval(sheet, (el) => (el.getAnimations().some((a) => a.playState === 'running') ? 0 : el.offsetHeight));
+  const settledHigh = async () => {
+    await page.waitForFunction((s) => !document.querySelector(s).getAnimations().some((a) => a.playState === 'running'), {}, sheet);
+    return high();
+  };
+  const fitted = await settledHigh();
+  await click('Activity', 'label', sheet);
+  if ((await settledHigh()) < fitted) errors.push('the activity makes the sheet of a group lower');
+  await click('Balances', 'label', sheet);
+  if ((await settledHigh()) !== fitted) errors.push('the sheet of a group does not go back to the height of its balances');
+  // The window can change while the activity shows. A quick change of the tab and back ends where it started, with no way up first.
+  const size = page.viewport();
+  const least = () => page.$eval(sheet, (el) => parseFloat(el.style.getPropertyValue('--tall')) || 0);
+  await page.setViewport({ ...size, height: 460 });
+  const low = await settledHigh();
+  await click('Activity', 'label', sheet);
+  await settledHigh();
+  if ((await least()) !== low) errors.push(`the activity in a low window keeps ${await least()} px, not the ${low} px of the balances`);
+  await page.setViewport(size);
+  await page.waitForFunction((s, fitted) => parseFloat(document.querySelector(s).style.getPropertyValue('--tall')) === fitted, { timeout: 3_000 }, sheet, fitted).catch(async () => errors.push(`after the window grew, the activity keeps ${await least()} px, not the ${fitted} px of the balances`));
+  await click('Balances', 'label', sheet);
+  await settledHigh();
+  const quick = await page.$eval(sheet, async (el) => {
+    const [balances, activity] = el.querySelectorAll('.tabrow input');
+    activity.click();
+    await new Promise((done) => setTimeout(done, 65));
+    balances.click();
+    await new Promise(requestAnimationFrame);
+    const from = el.offsetHeight;
+    let most = from;
+    for (const end = performance.now() + 400; performance.now() < end; await new Promise(requestAnimationFrame)) most = Math.max(most, el.offsetHeight);
+    return { grew: most - from, end: el.offsetHeight };
+  });
+  if (quick.grew > 1 || quick.end !== fitted) errors.push(`a quick change of the tab and back moves the sheet the wrong way: ${JSON.stringify(quick)}, ${fitted}`);
   await shoot('group-sheet');
+  // A payment starts with the version that the wallet has the most of.
+  await click('Send', 'button', sheet);
+  await screen('send');
+  if (await page.$('dialog[open]')) errors.push('the sheet of the group stays open over the Send screen');
+  await click('mira.eth', 'button', '[aria-label="Recent"]');
+  await page.waitForSelector('.send-rest');
+  if (!(await text('[data-pick="asset"]')).startsWith('Ether')) errors.push(`Send from the sheet of a group has ${await text('[data-pick="asset"]')}`);
+  await back();
+  await screen('home');
+  await click('Ether', 'button.row', '[data-list="tokens"]');
+  await sheetIs('group');
   await click('Wrapped Ether', 'button.row', sheet);
   await sheetIs('token');
   // One wallet alone is open at the start.
@@ -708,8 +758,9 @@ try {
   await sheetIs('group');
   await click('Wrapped Ether', 'button.row', sheet);
   await sheetIs('token');
-  if ((await text('dialog[open] .sheet-acts')).includes('Make private')) errors.push('the sheet of a token with no public part offers "Make private"');
-  await click('Send', 'button', 'dialog[open]');
+  // The group's sheet is below it, with buttons of its own.
+  if ((await text(`${upper} .sheet-acts`)) !== 'SendSwap') errors.push('the sheet of a token with no public part offers ' + (await text(`${upper} .sheet-acts`)));
+  await click('Send', 'button', upper);
   await screen('send');
   if (await page.$('dialog[open]')) errors.push('the sheet of the token stays open over the Send screen');
   // The wallet has its WETH in the private balance, on Arbitrum only.
@@ -926,7 +977,7 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('[role="option"]')[1]?.getAttribute('aria-selected') === 'true');
   await page.keyboard.press('Enter');
   await searchGone();
-  await page.waitForFunction(() => document.querySelector('.menu-btn').textContent.includes('Ethereum'));
+  await page.waitForFunction(() => document.querySelector('.menu-btn').getAttribute('aria-label') === 'Network: Ethereum' && document.querySelector('.menu-btn .network-icon'));
   await page.locator('.menu-btn').click();
   await click('All networks', '.menu label');
   await page.waitForFunction(() => !document.querySelector(':popover-open'));
@@ -1179,19 +1230,47 @@ try {
         const rect = el.getBoundingClientRect();
         return rect.height > 0 && rect.top >= 0 && rect.bottom <= innerHeight;
       };
-      const network = box.querySelector('.request-site .request-network');
-      if (!network?.textContent.includes('Ethereum · Chain ID 1') || !network.querySelector('.network-icon') || !visible(network))
-        return 'the approval does not show the requested network under the origin';
+      const network = box.querySelector('[data-part="network"]');
+      if (network?.textContent !== 'Ethereum' || !network.querySelector('.network-icon')) return 'the approval does not show the requested network';
+      const host = document.querySelector('[data-origin]');
+      if (host?.textContent !== 'app.example.org' || !visible(host)) return 'the approval does not show the whole host of the site on top';
       const actions = box.querySelector('.request-actions');
       if (!visible(actions) || Math.abs(actions.getBoundingClientRect().bottom - innerHeight) > 1)
         return 'the approval controls are not at the bottom of the viewport';
       const details = box.querySelector('.request-details');
       details.scrollTop = details.scrollHeight;
       const pinned = visible(actions);
+      const kept = visible(host);
       details.scrollTop = 0;
+      if (!kept) return 'scrolling the approval hides the host of the site';
       if (!pinned) return 'scrolling the approval hides the controls';
     });
     if (problem) errors.push(problem);
+  };
+  /** Long hosts in low windows: each shows whole, with room for the question and its two answers. The first one is as long as a host can be. */
+  const checkLongHost = async (on, name) => {
+    const setHost = (host) => on.evaluate((host) => {
+      const saved = JSON.parse(localStorage.getItem('ender.mock.v13'));
+      localStorage.setItem('ender.mock.v13', JSON.stringify({ ...saved, requests: saved.requests.map((r) => ({ ...r, origin: `https://${host}` })) }));
+      dispatchEvent(new StorageEvent('storage', { key: 'ender.mock.v13' }));
+    }, host).then(() => on.waitForFunction((host) => document.querySelector('[data-origin]')?.textContent === host, { timeout: 5_000 }, host));
+    const size = on.viewport();
+    for (const host of [`${'wwwwwwwwwwww.'.repeat(18)}example.org:8080`, `${'wwwwwwwww.'.repeat(9)}wwwwww.org`, `${'wwwwwwwww.'.repeat(4)}wwww.org`]) {
+      await setHost(host);
+      for (const [width, height] of [[360, 600], [320, 480]]) {
+        await on.setViewport({ width, height });
+        await settle(on);
+        const seen = await on.evaluate(() => {
+          const whole = (el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0 && r.right <= innerWidth; };
+          const box = document.querySelector('.request').parentElement;
+          return { host: whole(document.querySelector('[data-origin]')), actions: whole(document.querySelector('.request-actions')), details: document.querySelector('.request-details').clientHeight, scrolls: box.scrollHeight - box.clientHeight };
+        });
+        if (!seen.host || !seen.actions || seen.details < 100 || seen.scrolls > 1) errors.push(`${name}, ${width}x${height}: a host of ${host.length} characters leaves no room for the question: ${JSON.stringify(seen)}`);
+        await shoot(`long-host-${name}-${host.length}-${height}`, on);
+      }
+    }
+    await setHost('app.example.org');
+    await on.setViewport(size);
   };
   await page.bringToFront();
   await click('A site asks to send calls');
@@ -1204,6 +1283,7 @@ try {
   if (!(await callsWindow.$('[data-warning="danger"]')) || !(await callsWindow.$('[data-part="delegates"]'))) errors.push("the batch in the request window has no danger warning, or does not say that the address gets the account's code");
   await shoot('site-calls-window', callsWindow);
   await checkApprovalLayout(callsWindow);
+  await checkLongHost(callsWindow, 'window');
   const callsClosed = new Promise((done) => callsWindow.once('close', done));
   await callsWindow.locator('.request .check input').click();
   await callsWindow.locator('.request .btn-primary').click();
@@ -1258,12 +1338,12 @@ try {
     const done = await on.$eval(within, (el) => el.textContent);
     // A preview is advice: no screen says that a transaction is safe.
     if (/\bsafe\b/i.test(done)) errors.push(`the ${kind} question says that it is safe`);
-    if (!done.includes('An estimate, not a promise')) errors.push(`the ${kind} question does not say that its preview is advice`);
+    if (!done.includes('If you send itEstimate')) errors.push(`the ${kind} question does not say that its preview is advice`);
     return done;
   };
   await arrive('transaction');
   const tx = await checkSend(page, sheet, 'transaction');
-  for (const part of ['Amount0.05 ETH · $17', 'Lose 0.05 ETH', 'Get 170.4 USDC', 'Data (68 bytes)'])
+  for (const part of ['Amount0.05 ETH · $17', 'You lose0.05 ETH', 'You get170.4 USDC', 'What it doesCall swapExactETHForTokens', 'NetworkEthereum', 'Chain ID1', 'Data (68 bytes)'])
     if (!tx.includes(part)) errors.push(`the transaction question does not show "${part}"`);
   if (await page.$(`${sheet} [data-warning="danger"]`)) errors.push('the transaction question with no danger shows a danger warning');
   if (await page.$(`${sheet} .request .btn-primary[disabled]`)) errors.push('the transaction question with no warning does not take a yes in one click');
@@ -1285,6 +1365,7 @@ try {
   if (!(await page.$eval(`${sheet} [data-warning="danger"]`, (el) => el.closest('.notice-negative') !== null).catch(() => false))) errors.push('the danger warning of the batch is not in red');
   if (!(await page.$(`${sheet} .request .btn-primary[disabled]`))) errors.push('the batch with a danger warning takes a yes in one click');
   await shoot('site-calls');
+  await checkLongHost(page, 'sheet');
   await click('I read the warnings', 'label', sheet);
   await hold();
   await click('Send', 'button', sheet);
@@ -1782,12 +1863,27 @@ try {
   await nftClick('Harbor Day Ticket');
   await sheetIs('nft');
   const nftSheet = await text(sheet);
-  for (const part of ['Harbor Day Ticket', 'Harbor Tickets', 'NetworkArbitrum', 'Held byNFT drops · 0x9e3c…b0d4', 'StandardERC-1155', 'How many5', 'Token ID1', 'Contract0x', 'The wallet does not know this NFT', 'Do not open a site that an NFT names'])
+  for (const part of ['Harbor Day Ticket', 'Harbor Tickets', 'NetworkArbitrum', '×5', 'Held byNFT drops', 'StandardERC-1155', 'Token ID1', 'Contract0x274c…', 'The wallet does not know this NFT', 'Do not open a site that this NFT names'])
     if (!nftSheet.includes(part)) errors.push(`the sheet of an NFT does not show "${part}": ${nftSheet}`);
   if (nftSheet.includes('NameHarbor') || nftSheet.includes('CollectionHarbor')) errors.push(`the sheet of an NFT repeats its head in rows: ${nftSheet}`);
   if (/\bsafe\b/i.test(nftSheet) || dollarValue.test(nftSheet)) errors.push(`the sheet of an NFT says "safe" or has a dollar value: ${nftSheet}`);
-  await page.waitForFunction((sheet) => [...document.querySelectorAll(`${sheet} img`)].filter((i) => i.getAttribute('src').startsWith('data:image/')).length === 2, { timeout: 5_000 }, sheet).catch(() => errors.push('the sheet of an NFT does not show its picture'));
+  await page.waitForFunction((sheet) => [...document.querySelectorAll(`${sheet} img`)].filter((i) => i.getAttribute('src').startsWith('data:image/')).length === 1, { timeout: 5_000 }, sheet).catch(() => errors.push('the sheet of an NFT does not show its picture'));
   if (await page.$(`${sheet} [data-sheet="nft"] a`)) errors.push('the sheet of an NFT has a link');
+  // With the keyboard in a low window: what has the focus is never behind the bar.
+  const tall = page.viewport();
+  await page.setViewport({ width: 360, height: 600 });
+  await page.focus(`${sheet} .nft-top button`);
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press('Tab');
+    const hidden = await page.evaluate(() => {
+      const el = document.activeElement;
+      const bar = document.querySelector('dialog[open] .sheet-foot');
+      return !bar.contains(el) && el.getBoundingClientRect().bottom > bar.getBoundingClientRect().top + 1 && (el.getAttribute('aria-label') ?? el.textContent);
+    });
+    if (hidden) errors.push(`the bar of an NFT's sheet hides "${hidden}", which has the focus`);
+  }
+  await page.setViewport(tall);
+  if ((await page.$eval(`${sheet} .nft-top`, (el) => getComputedStyle(el).touchAction)) !== 'pan-y') errors.push('a finger on the picture of an NFT does not scroll its sheet');
   await shoot('nft-sheet');
   // The send: a private address is refused in the form, before any request; more than the address holds too.
   await click('Send', 'button', sheet);
@@ -2012,13 +2108,13 @@ try {
   await shoot('token-sheet-blocked');
   // The private activity did not load: the sheet says so, and does not say that there is none.
   await reads([scanOf('ethereum', 'done', { progress: 1, history: 'The network did not answer.' })]);
-  await click('Activity', 'label', sheet);
+  await click('Activity', 'label', upper);
   await page.waitForSelector(`${sheet} [data-history="failed"]`);
-  if ((await text(sheet)).includes('No activity yet.')) errors.push('the sheet of a token says "No activity yet." after a failed read');
+  if ((await text(upper)).includes('No activity yet.')) errors.push('the sheet of a token says "No activity yet." after a failed read');
   await reads(undefined);
   await page.waitForFunction(() => !document.querySelector('dialog[open] [data-history="failed"]'));
   // The last private funds that it can spend go: the line stays for the blocked ones, and keeps the focus.
-  await click('Balances', 'label', sheet);
+  await click('Balances', 'label', upper);
   await page.focus(`${sheet} [data-wallet="private"] > .wallet-tree > button`);
   await writer.evaluate(() => {
     const saved = JSON.parse(localStorage.getItem('ender.mock.v13'));

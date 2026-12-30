@@ -17,7 +17,7 @@ const MARKS = {
 };
 
 const NETWORKS = [
-  { value: '', label: 'All networks', short: 'All', leading: <Icon name="globe" size={16} /> },
+  { value: '', label: 'All networks', short: 'All', leading: <Icon name="nodes" size={16} /> },
   { value: 'ethereum', label: 'Ethereum', leading: <i className="net-dot" style={{ background: '#627EEA' }} /> },
   { value: 'arbitrum', label: 'Arbitrum', leading: <i className="net-dot" style={{ background: '#28A0F0' }} /> },
 ];
@@ -173,7 +173,7 @@ const Components = ({ theme }: { theme: ThemeName }) => {
       </Section>
       <Section title="Rows">
         <div style={{ margin: '0 -16px' }}>
-          <SectionHeader title="Today" action={<Menu label="Network" options={NETWORKS} value={network} onChange={setNetwork} />} />
+          <SectionHeader title="Today" action={<Menu label="Network" icon="filter" options={NETWORKS} value={network} onChange={setNetwork} />} />
           <Row
             leading={<TokenMark token={MARKS.ETH} />}
             title="Ether"

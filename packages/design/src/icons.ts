@@ -69,6 +69,8 @@ export const icons = {
     ['circle', 12, 12, 9],
     ['path', 'M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18'],
   ],
+  /** A choice of what a list shows. */
+  filter: [['path', 'M3.5 4.5h17L14 12.7v5.6l-4 2v-7.6z']],
   /** Show a hidden value, or what anyone can see. Not the mascot: that is `eye.ts`. */
   show: [
     ['path', 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z'],

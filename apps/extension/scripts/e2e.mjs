@@ -575,7 +575,14 @@ try {
   await page.bringToFront();
   /** The screen is the top one. */
   const onScreen = (name) => page.$(`[data-screen="${name}"]`).then((el) => el?.isVisible() ?? false);
-  const networkKeys = async () => ((await fromCore([], 1500)).states.networks?.networks ?? []).map((n) => n.key);
+  /** The engine, which starts after the import, can hold the core's state back for a while: no state is not an empty list. */
+  const networkKeys = async () => {
+    for (let i = 0; i < 20; i++) {
+      const state = (await fromCore([], 1500)).states.networks;
+      if (state) return state.networks.map((n) => n.key);
+    }
+    throw new Error('the core gave no list of the networks in 30 s');
+  };
   const builtInKeys = await networkKeys();
   /** The network's form: fills it, adds, and gives the refusal on the screen, or null when the form closed with the network in the list. */
   const networkForm = async ({ name = 'Anvil', chainId, rpcUrl }) => {
@@ -611,7 +618,8 @@ try {
   ]) {
     const refusal = await networkForm({ chainId, rpcUrl });
     check(!!refusal?.startsWith(said), `the network's form with chain ID ${chainId} and its RPC says "${refusal}", not "${said}"`);
-    check(JSON.stringify(await networkKeys()) === JSON.stringify(builtInKeys), `a refused network changed the list: ${await networkKeys()}`);
+    const now = await networkKeys();
+    check(JSON.stringify(now) === JSON.stringify(builtInKeys), `a refused network changed the list: ${now}`);
     if (chainId === 5 && rpcUrl === ANVIL_RPC) await shoot('network-form-refused');
   }
   // 1. The local chain, and the keyed RPC as a second network. The list shows where each one reads from: its host.
@@ -1240,7 +1248,7 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
   const connectB = await ask(siteB, 'eth_requestAccounts');
   let popup = await nextWindow();
   await popup.waitForSelector('[data-request="connect"]', { visible: true, timeout: 30_000 });
-  check((await sheetOrigin(popup, '.request')) === 'site-b.test', `the request window shows the origin "${await sheetOrigin(popup, '.request')}"`);
+  check((await sheetOrigin(popup, '[data-screen="request"]')) === 'site-b.test', `the request window shows the origin "${await sheetOrigin(popup, '[data-screen="request"]')}"`);
   await shoot('site-connect-window', popup);
   const SIGNED_TEXT = 'Sign in to site-a.test\n\nNonce: 42';
   const signA = await ask(siteA, 'personal_sign', [SIGNED_TEXT, A]);
@@ -1457,11 +1465,11 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
   check(shownTx.includes('Your other accounts do not pay'), 'the transaction does not say that no account and no private balance pays');
   check((await part('to')) === short4(R), `the transaction's receiver is ${await part('to')}`);
   check((await part('value'))?.startsWith('0.01 ETH'), `the transaction's value is ${await part('value')}`);
-  check(shownTx.includes('Anvil · Chain ID 31337'), 'the transaction does not name its network');
+  check(shownTx.includes('NetworkAnvil') && shownTx.includes('Chain ID31337'), 'the transaction does not name its network');
   // The text rounds the most fee up; `data-fee` has it exact.
   const mostFee = units((await page.$eval(`${sheet} [data-part="fee"] [data-fee]`, (el) => el.dataset.fee).catch(() => null)) ?? '0', 18);
   check(mostFee > 0n && /^≤ .+ ETH$/.test((await part('fee')) ?? ''), `the most fee is ${await part('fee')}`);
-  check(shownTx.includes(`Send 0.01 ETH to ${getAddress(R).slice(0, 6)}`) && shownTx.includes('Lose 0.01 ETH'), `the preview does not show the send and what the address loses: ${shownTx}`);
+  check(shownTx.includes(`Send 0.01 ETH to ${getAddress(R).slice(0, 6)}`) && shownTx.includes('You lose0.01 ETH'), `the preview does not show the send and what the address loses: ${shownTx}`);
   const seenTx = await recorder.evaluate(() => window.seen.flatMap((s) => s.requests).filter((r) => r.kind === 'transaction').map((r) => r.preview.status));
   check(seenTx[0] === 'pending' && seenTx.includes('done'), `the preview did not go from pending to done: ${seenTx}`);
   await shoot('site-transaction-panel');
@@ -1505,7 +1513,7 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
   const tstBefore = await tokenOf(TST, OUTSIDE);
   const transferKey = await ask(siteT, 'eth_sendTransaction', [{ from: A, to: TST, data: `0xa9059cbb${word(OUTSIDE)}${word((1_000_000n).toString(16))}` }]);
   const shownTransfer = await questionIn('transaction');
-  check(shownTransfer.includes('Lose 1 TST'), `the transfer does not show what the address loses: ${shownTransfer}`);
+  check(shownTransfer.includes('You lose1 TST'), `the transfer does not show what the address loses: ${shownTransfer}`);
   check(!(await page.$(`${sheet} [data-warning="danger"]`)), 'a token transfer shows a danger warning');
   await click('Send', 'button', sheet);
   await sheetGone();
@@ -1613,8 +1621,12 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
   await questionIn('transaction');
   // A simulation can say that it would fail: then the yes takes the box too.
   if (await page.$(`${sheet} .request .check`)) await page.locator(`${sheet} .request .check input`).click();
+  // The user reads the end of the details, and sends from there: the refusal, on top, must be in view.
+  await page.$$eval(`${sheet} .request details`, (all) => all.forEach((d) => (d.open = true)));
+  await page.$eval(`${sheet} .request-details`, (el) => (el.scrollTop = el.scrollHeight));
   await click('Send', 'button', sheet);
   await page.waitForSelector(`${sheet} [data-part="refused"]`, { visible: true, timeout: 30_000 });
+  check(await page.$eval(`${sheet} [data-part="refused"]`, (el) => el.getBoundingClientRect().top >= el.closest('.request-details').getBoundingClientRect().top), "the network's refusal is above what the question shows");
   const refusedText = await page.$eval(`${sheet} .request`, (el) => el.textContent);
   check(/insufficient funds/i.test(refusedText) && refusedText.includes('open Send, pay from one of your accounts') && refusedText.includes(B), `the refusal of a transaction with no funds says: ${refusedText}`);
   await shoot('site-transaction-no-funds');
@@ -1804,7 +1816,7 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
   check(!!art1?.text.includes('Harbor Art · Account 1') && !!art1.src?.startsWith('data:image/'), `home's row of the added NFT: ${JSON.stringify(art1)}`);
   await nftSheet('Harbor #1');
   const artSheet = (await text(`${sheet} [data-sheet="nft"]`)) ?? '';
-  check(artSheet.includes(`Contract${ART}`) && artSheet.includes('Token ID1') && artSheet.includes(`Held byAccount 1 · ${SHORT}`) && artSheet.includes('NetworkAnvil'), `the sheet of the added NFT: ${artSheet}`);
+  check(artSheet.includes(`Contract${ART.slice(0, 6)}…${ART.slice(-4)}`) && artSheet.includes('Token ID1') && artSheet.includes('Held byAccount 1') && artSheet.includes('NetworkAnvil'), `the sheet of the added NFT: ${artSheet}`);
   await shoot('nft-sheet');
   await page.keyboard.press('Escape');
   await sheetGone();
@@ -1815,7 +1827,7 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
   const ticket = await rowUntil('Harbor Ticket', (r) => !!r?.src);
   check(!!ticket?.text.includes('×5'), `home's row of the ERC-1155: ${ticket?.text}`);
   await nftSheet('Harbor Ticket');
-  check(((await text(`${sheet} [data-sheet="nft"]`)) ?? '').includes('How many5') && ((await text(`${sheet} [data-sheet="nft"]`)) ?? '').includes('StandardERC-1155'), `the sheet of the ERC-1155: ${await text(`${sheet} [data-sheet="nft"]`)}`);
+  check(((await text(sheet)) ?? '').includes('Harbor Ticket×5') && ((await text(`${sheet} [data-sheet="nft"]`)) ?? '').includes('StandardERC-1155'), `the sheet of the ERC-1155: ${await text(`${sheet} [data-sheet="nft"]`)}`);
   await page.keyboard.press('Escape');
   await sheetGone();
   // The rest come in through the same action that the form calls: the image of another host, the name with markup, the NFT of the account with no ETH, and the 20 tiles.

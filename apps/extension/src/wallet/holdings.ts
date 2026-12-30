@@ -79,6 +79,16 @@ export const assetsIn = (holdings: Holding[], tokens: TokenInfo[], where: Where 
   return [...found.values()];
 };
 
+/** The asset that some holdings have the most of, by its value, or none: what the actions of a group start with. */
+export const mostOf = (holdings: Holding[], tokens: TokenInfo[]): string | undefined => {
+  const some = holdings.filter((h) => Number(h.amount) > 0);
+  // Not `worthOf`: that is in whole cents, and two small amounts would be the same.
+  const worth = (h: Holding): number => Number(h.amount) * (tokenAt(tokens, h.network, h.token).price ?? 0);
+  return assetsIn(some, tokens)
+    .map(({ key }) => ({ key, worth: holdingsOf(some, tokens, { asset: key }).reduce((sum, h) => sum + worth(h), 0) }))
+    .sort((a, b) => b.worth - a.worth)[0]?.key;
+};
+
 /**
  * The rows of a list of tokens: the assets of one group of the registry are one row, where the wallet
  * holds two or more of them. One alone keeps its own name: a row that says "Bitcoin" must not hide

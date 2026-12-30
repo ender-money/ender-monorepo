@@ -239,7 +239,7 @@ export const Home = ({
   const network = used.has(chosen) && networks.some((n) => n.key === chosen) ? chosen : ALL;
   const where = network ? { network } : {};
   const networkOptions = [
-    { value: ALL, label: 'All networks', short: 'All', leading: <Icon name="globe" size={16} /> },
+    { value: ALL, label: 'All networks', short: 'All', leading: <Icon name="nodes" size={16} /> },
     ...networks.filter((n) => used.has(n.key)).map((n) => ({ value: n.key, label: n.shortName, leading: <NetworkIcon network={n} size={18} /> })),
   ];
 
@@ -430,7 +430,7 @@ export const Home = ({
       {/* The reads of the private balance, and the ones that failed, are in the notifications (the top bar). */}
       <div className="tabrow stag" style={nth(3)}>
         <Segmented label="Lists" options={tabs} value={tab} onChange={onTab} />
-        <Menu label="Network" options={networkOptions} value={network} onChange={onNetwork} />
+        <Menu label="Network" icon="filter" options={networkOptions} value={network} onChange={onNetwork} />
       </div>
       {tab === 'tokens' && failed.length > 0 && (
         <div className="scans" data-balances="failed">

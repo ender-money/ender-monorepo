@@ -14,16 +14,17 @@ import { useStore } from '@ender/react';
 
 import { useNav } from '../nav';
 import { receiversOf, sameReceiver } from '../send';
-import { Button, Card, Caution, Field, Icon, KeyValue, LinkButton, Notice, Num, OnChain, Row, SectionHeader, Sheet, SheetTop, Sigil, Veiled, useFail, useHidden } from '../ui';
+import { Button, Card, Caution, Field, Icon, IconButton, KeyValue, LinkButton, Notice, Num, OnChain, Row, SectionHeader, Sheet, Sigil, Veiled, useFail, useHidden } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
 import { PRIVATE, hasPrivate, useWallet } from '../wallet';
 import type { Source } from '../send';
 import type { Nft, NftSendDraft, Review, TokenInfo } from '../wallet';
-import { publicAddresses } from '../wallet/addresses';
+import { publicAddresses, sameName } from '../wallet/addresses';
+import type { PublicAddress } from '../wallet/addresses';
 import { assetKey } from '../wallet/holdings';
 import { PRIVATE_NFT, entryKey, isFeeShort, nftImageSrc, nftKey, nftTitle } from '../wallet/nfts';
 import { KindMark, Pick, ReceiverField, UNFINISHED, chosenMark, feeText, useSources } from './form';
-import { NFT_SHOWS, Screen } from './parts';
+import { AddressMark, CopyRefused, NFT_SHOWS, Screen, useCopy } from './parts';
 
 const STANDARD: Record<Nft['standard'], string> = { erc721: 'ERC-721', erc1155: 'ERC-1155' };
 
@@ -31,9 +32,11 @@ const STANDARD: Record<Nft['standard'], string> = { erc721: 'ERC-721', erc1155: 
  * What the wallet says of every NFT: it cannot check its words, and a scam airdrop is common. A
  * caution: the line that stays in view has what to do, the reason is behind "Why?".
  */
-const Unknown = () => (
-  <Caution help="The wallet does not know this NFT. Its name, its collection and its picture are the words of its contract and of a document that anyone can write. Anyone can send an NFT to any address: an NFT that you did not ask for can tell you to open a site.">
-    Do not open a site that an NFT names, or sign what such a site asks.
+const Unknown = ({ one }: { one?: boolean }) => (
+  <Caution
+    help={`The wallet does not know this NFT. Its name, its collection and its picture are the words of its contract and of a document that anyone can write. Anyone can send an NFT to any address: an NFT that you did not ask for can tell you to open a site.${one ? ' Do not sign what such a site asks.' : ''}`}
+  >
+    {one ? 'Do not open a site that this NFT names.' : 'Do not open a site that an NFT names, or sign what such a site asks.'}
   </Caution>
 );
 
@@ -64,11 +67,11 @@ export const NftPicture = ({ nft, size = 40 }: { nft: Nft; size?: number }) => {
   );
 };
 
-/** How many an address holds, when it is more than one: the eye hides it, as an amount. */
-const Count = ({ nft }: { nft: Nft }) =>
+/** How many an address holds, when it is more than one: the eye hides it, as an amount. `mark`: "~" where it lost digits, for a sheet. */
+const Count = ({ nft, mark = false }: { nft: Nft; mark?: boolean }) =>
   nft.count === '1' ? null : (
     <Veiled>
-      ×<Num value={nft.count} round="down" mark={false} />
+      ×<Num value={nft.count} round="down" mark={mark} />
     </Veiled>
   );
 
@@ -78,8 +81,8 @@ export const NftRow = ({ nft, holder, onClick }: { nft: Nft; holder: string; onC
 );
 
 /**
- * What the wallet read of an NFT, and its contract and token ID whole: the sheet and the add show
- * them. Its name and its collection are the title above.
+ * What the wallet read of an NFT, and its contract and token ID whole, for the add. Its name and its
+ * collection are the title above.
  */
 const NftFacts = ({ nft, holders }: { nft: Nft; holders: Array<{ address: string; label: string }> }) => {
   const { networks } = useStore(useWallet().networks);
@@ -111,13 +114,34 @@ const NftFacts = ({ nft, holders }: { nft: Nft; holders: Array<{ address: string
   );
 };
 
-/** The name of a public address of the wallet, as the other screens name it, or the address cut short. */
-const useHolder = () => {
+const useAddresses = (): PublicAddress[] => {
   const wallet = useWallet();
   const { accounts } = useStore(wallet.accounts);
   const { sites } = useStore(wallet.sites);
-  const all = publicAddresses(accounts, sites);
+  return publicAddresses(accounts, sites);
+};
+/** A public address of the wallet, with its name as the other screens have it. */
+const useHolder = () => {
+  const all = useAddresses();
   return (address: string) => all.find((a) => a.address.toLowerCase() === address.toLowerCase());
+};
+
+/** A long value of an NFT, cut in its middle, with a button that copies it whole. */
+const Copied = ({ label, text }: { label: string; text: string }) => {
+  const { state, copy } = useCopy(text);
+  return (
+    <>
+      <KeyValue label={label}>
+        <span className="with-mark">
+          <span className="mono" title={text}>
+            {text.length > 14 ? `${text.slice(0, 6)}…${text.slice(-4)}` : text}
+          </span>
+          <IconButton className="kv-copy" icon={state === 'copied' ? 'check' : 'copy'} label={state === 'copied' ? 'Copied' : `Copy the ${label === 'Contract' ? 'contract' : label}`} onClick={copy} />
+        </span>
+      </KeyValue>
+      {state === 'refused' && <CopyRefused />}
+    </>
+  );
 };
 
 /** One NFT on the address that holds it (`entry`: its `entryKey`), in a sheet over home. Null closes it. */
@@ -126,7 +150,9 @@ export const NftSheet = ({ entry, onClose }: { entry: string | null; onClose: ()
   const nav = useNav();
   const fail = useFail();
   const { nfts } = useStore(wallet.nfts);
+  const { networks } = useStore(wallet.networks);
   const holderOf = useHolder();
+  const addresses = useAddresses();
   // The hide asks first: the question replaces the actions.
   const [hiding, setHiding] = useState<'ask' | 'busy' | null>(null);
   useEffect(() => setHiding(null), [entry]);
@@ -134,6 +160,7 @@ export const NftSheet = ({ entry, onClose }: { entry: string | null; onClose: ()
   if (!nft || !entry) return <Sheet title="" open={false} onClose={onClose} children={null} />;
 
   const holder = holderOf(nft.owner);
+  const network = networks.find((n) => n.key === nft.network);
   const send = (): void => {
     onClose();
     nav.go({ name: 'send-nft', nft: entry });
@@ -157,42 +184,65 @@ export const NftSheet = ({ entry, onClose }: { entry: string | null; onClose: ()
       title={nftTitle(nft)}
       open
       onClose={onClose}
-      head={<SheetTop leading={<NftPicture nft={nft} size={44} />} title={nftTitle(nft)} meta={nft.collection ?? STANDARD[nft.standard]} value={<Count nft={nft} />} onClose={onClose} />}
+      head={
+        <div className="sheet-top nft-top">
+          <IconButton icon="close" label="Close" onClick={onClose} />
+          <NftPicture nft={nft} size={224} />
+          <h2>
+            {nftTitle(nft)}
+            {nft.count !== '1' && (
+              <span className="nft-count">
+                <Count nft={nft} mark />
+              </span>
+            )}
+          </h2>
+          {nft.collection && <p>{nft.collection}</p>}
+        </div>
+      }
     >
-      <div className="part nft-big">
-        <NftPicture nft={nft} size={176} />
-      </div>
-      <div className="part" data-sheet="nft">
-        <NftFacts nft={nft} holders={[{ address: nft.owner, label: holder?.label ?? 'Not in the wallet' }]} />
-      </div>
-      <div className="sheet-pad">
-        <Unknown />
+      <div className="sheet-pad" data-sheet="nft">
+        <Card>
+          <KeyValue label="Held by">
+            <span className="with-mark">
+              {holder ? <AddressMark entry={holder} size={22} /> : <Sigil seed={nft.owner} size={22} />}
+              <span title={nft.owner}>
+                {holder?.label}
+                {(!holder || sameName(addresses, holder)) && <span className="mono nft-holder">{short(nft.owner)}</span>}
+              </span>
+            </span>
+          </KeyValue>
+          <KeyValue label="Network">
+            <span className="with-mark">
+              {network && <NetworkIcon network={network} size={18} />}
+              {network?.shortName ?? nft.network}
+            </span>
+          </KeyValue>
+          <KeyValue label="Standard">{STANDARD[nft.standard]}</KeyValue>
+          <Copied label="Token ID" text={nft.tokenId} />
+          <Copied label="Contract" text={nft.contract} />
+        </Card>
+        {!nft.metadata && <p className="caption">No name and picture yet. The wallet tries again later.</p>}
+        <Unknown one />
       </div>
       {hiding ? (
-        <div className="part stack" data-part="hide">
+        <div className="sheet-foot" data-part="hide">
           <p className="caption">The NFT stays on the chain, at the same address. It stays out of the list until you add it again.</p>
-          <div className="sheet-acts">
-            <Button variant="secondary" disabled={hiding === 'busy'} onClick={() => setHiding(null)}>
+          <div className="trio">
+            <Button variant="secondary" size="lg" disabled={hiding === 'busy'} onClick={() => setHiding(null)}>
               Keep it
             </Button>
-            <Button variant="danger" busy={hiding === 'busy'} onClick={hide}>
+            <Button variant="danger" size="lg" busy={hiding === 'busy'} onClick={hide}>
               Hide it
             </Button>
           </div>
         </div>
       ) : (
-        <>
-          <div className="sheet-acts">
-            <Button variant="secondary" icon="send" onClick={send}>
-              Send
-            </Button>
-          </div>
-          <div className="part" data-part="hide">
-            <LinkButton onClick={() => setHiding('ask')}>
-              Hide it from the list
-            </LinkButton>
-          </div>
-        </>
+        <div className="sheet-foot" data-part="hide">
+          <Button size="lg" icon="send" block onClick={send}>
+            Send
+          </Button>
+          <LinkButton onClick={() => setHiding('ask')}>Hide it from the list</LinkButton>
+        </div>
       )}
     </Sheet>
   );

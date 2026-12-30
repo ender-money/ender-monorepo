@@ -21,7 +21,7 @@ import { AddNetwork, Networks } from './screens/Networks';
 import { AddToken, Tokens } from './screens/Tokens';
 import { AddNft, NftSheet, SendNft } from './screens/Nfts';
 import { NotificationsButton, NotificationsSheet } from './screens/Notifications';
-import { SiteRequestBody, requestTitle, useQuestion } from './screens/SiteRequest';
+import { SiteRequestBody, SiteRequestHead, requestTitle, useQuestion } from './screens/SiteRequest';
 import { artOnHome } from './screens/Moon';
 import type { Art } from './screens/Moon';
 import { AddFunds, Receive } from './screens/Receive';
@@ -242,6 +242,8 @@ const Wallet = ({ privateAddress, palette, first }: { privateAddress: string; pa
   useBrowserBack(depth + (search ? 1 : 0) + (view === 'home' ? 0 : 1), () => (search ? setSearch(false) : depth ? nav.back() : show('home')));
   const question = useQuestion();
   const { request } = question;
+  /** To close the sheet is to say no. A transaction that the user approved goes on, and a refusal of the network was read. */
+  const leaveRequest = (): void => (question.error !== null ? question.dismiss() : question.sending ? question.leave() : question.answer(false));
   return (
     <NavContext.Provider value={nav}>
       <HiddenProvider value={hidden}>
@@ -316,7 +318,7 @@ const Wallet = ({ privateAddress, palette, first }: { privateAddress: string; pa
         <NotificationsSheet open={notes} onClose={() => setNotes(false)} />
         {/* To close the sheet is to say no: a request does not stay open behind the wallet. */}
         {/* A transaction that the user approved stays until the network's answer, or until the user closes it: it goes on, and the lock button is free. */}
-        <Sheet title={request ? requestTitle(request) : ''} open={!!request} onClose={() => (question.error !== null ? question.dismiss() : question.sending ? question.leave() : question.answer(false))}>
+        <Sheet title={request ? requestTitle(request) : ''} head={request && <SiteRequestHead request={request} onClose={leaveRequest} />} open={!!request} onClose={leaveRequest}>
           {request && <SiteRequestBody key={request.id} question={{ ...question, request }} />}
         </Sheet>
       </HiddenProvider>

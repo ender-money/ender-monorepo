@@ -20,6 +20,11 @@ export const publicAddresses = (accounts: Account[], sites: Site[]): PublicAddre
   ...sites.map((site) => ({ address: site.address, label: dappName(site.origin) ?? new URL(site.origin).host, site })),
 ];
 
+/** A name as a screen shows it: a page draws two spaces as one. */
+const drawn = (label: string): string => label.trim().replace(/\s+/g, ' ');
+/** True when another address has the same name on a screen: the name alone does not say which one it is. */
+export const sameName = (all: PublicAddress[], one: PublicAddress): boolean => all.some((a) => a.address !== one.address && drawn(a.label) === drawn(one.label));
+
 /**
  * The ones that the list of the public addresses shows, and that a form offers. Not an archived
  * account, and not a site that is not connected now, but each of these is there while its address

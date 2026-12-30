@@ -110,7 +110,7 @@ export const statusOf = (a: Activity): string => (a.status === 'confirmed' ? 'Co
 
 /** The icon of an activity that has no other side to draw. */
 export const iconOf = (a: Activity) =>
-  a.kind === 'site' ? 'globe' : a.kind === 'nft' ? 'send' : a.kind === 'swap' || a.approves === 'swap' ? 'swap' : a.kind === 'send' ? 'send' : a.kind === 'receive' ? 'receive' : 'shield';
+  a.kind === 'site' ? 'link' : a.kind === 'nft' ? 'send' : a.kind === 'swap' || a.approves === 'swap' ? 'swap' : a.kind === 'send' ? 'send' : a.kind === 'receive' ? 'receive' : 'shield';
 
 /**
  * `grouped`: the row is below the head of its day, and has the hour only. `own`: the name of the

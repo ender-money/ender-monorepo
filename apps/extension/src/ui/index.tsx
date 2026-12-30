@@ -613,7 +613,7 @@ type MenuOption<T> = {
   value: T;
   /** In the list. */
   label: string;
-  /** On the button, where it is not the label. */
+  /** On the button, in place of its picture. */
   short?: string;
   leading: ReactNode;
 };
@@ -621,8 +621,9 @@ type MenuOption<T> = {
 /**
  * One choice from a list that opens below its button. The list is the browser's popover: Escape or a
  * click outside closes it, and the focus goes back to the button. Radio inputs below, as in `Segmented`.
+ * The button has `icon`, then the picture of the choice (or its `short` words). A reader hears its name.
  */
-export const Menu = <T extends string>({ label, options, value, onChange }: { label: string; options: readonly MenuOption<T>[]; value: T; onChange: (value: T) => void }) => {
+export const Menu = <T extends string>({ label, icon, options, value, onChange }: { label: string; icon: IconName; options: readonly MenuOption<T>[]; value: T; onChange: (value: T) => void }) => {
   const id = useId();
   const list = useRef<HTMLDivElement>(null);
   // The list is at its own button: each menu has an anchor name of its own.
@@ -630,9 +631,9 @@ export const Menu = <T extends string>({ label, options, value, onChange }: { la
   const chosen = options.find((o) => o.value === value) ?? options[0];
   return (
     <>
-      <button type="button" className={cx('menu-btn', chosen !== options[0] && 'on')} popoverTarget={id} aria-label={`${label}: ${chosen?.label}`} style={{ anchorName: anchor } as CSSProperties}>
-        {chosen?.leading}
-        {chosen?.short ?? chosen?.label}
+      <button type="button" className={cx('menu-btn', chosen !== options[0] && 'on')} popoverTarget={id} aria-label={`${label}: ${chosen?.label}`} title={chosen?.label} style={{ anchorName: anchor } as CSSProperties}>
+        <Icon name={icon} size={16} />
+        {chosen?.short ?? chosen?.leading}
         <Icon name="chevronDown" size={14} />
       </button>
       <div ref={list} id={id} popover="auto" className="menu" style={{ positionAnchor: anchor } as CSSProperties}>

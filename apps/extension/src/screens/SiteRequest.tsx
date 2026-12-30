@@ -1,9 +1,9 @@
 /** What a site asks for, and the user's answer: in a sheet over the side panel, or in the request's own window. */
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { short } from '@ender/design';
 import { useStore } from '@ender/react';
 
-import { Button, Card, Caution, Checkbox, Disc, Disclosure, Help, KeyValue, Notice, Num, Usd } from '../ui';
+import { Button, Card, Caution, Checkbox, Disclosure, Help, Icon, IconButton, KeyValue, Notice, Num, Sigil, Usd } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
 import { dappName } from '../registry';
 import { useWallet } from '../wallet';
@@ -11,19 +11,22 @@ import type { SiteRequest, TxPreview } from '../wallet';
 import { tokenAt } from '../wallet/holdings';
 import { feeText } from './form';
 
-const TITLES: Record<SiteRequest['kind'], string> = {
-  connect: 'A site asks to connect',
-  sign: 'A site asks you to sign',
-  transaction: 'A site asks to send a transaction',
-  calls: 'A site asks to send calls',
-};
-export const requestTitle = (request: SiteRequest): string => TITLES[request.kind];
-
 /** The site as the browser gave it: its host, with the scheme when it is not https (a page on this computer). */
 export const siteName = (origin: string): string => {
   const url = new URL(origin);
   return url.protocol === 'https:' ? url.host : `${url.protocol}//${url.host}`;
 };
+
+/** What a site asks for, after its name. */
+const wants = (request: SiteRequest): string =>
+  request.kind === 'connect'
+    ? 'wants to connect'
+    : request.kind === 'sign'
+      ? 'wants you to sign a message'
+      : request.kind === 'transaction'
+        ? 'wants to send a transaction'
+        : `wants to send ${request.calls.length === 1 ? 'a call' : `${request.calls.length} calls`} in one transaction`;
+export const requestTitle = (request: SiteRequest): string => `${siteName(request.origin)} ${wants(request)}`;
 
 type Transaction = Extract<SiteRequest, { kind: 'transaction' | 'calls' }>;
 const sends = (r: SiteRequest): r is Transaction => r.kind === 'transaction' || r.kind === 'calls';
@@ -66,11 +69,35 @@ const AGREE_PENDING = 'Send it before the check ends';
 const AGREE_DANGER = 'I read the warnings, and I want to send it';
 
 /**
- * The origin comes first: the browser gave it. The registry's name of the dapp on that host stands
- * below it, and never in its place. "It calls itself" has the site's own words. A question shows no
- * icon of the site: a copy of a known site's logo is a tool of a fake site, and here the user decides
- * whether to trust it. The lists of the sites that the user connected show the icon (`SiteMark`).
+ * The head of a question. The origin is the title, and it always shows whole: the browser gave it, and
+ * the end of a long host says whose it is. It breaks after a dot. The registry's name of the dapp on
+ * that host stands below it, and never in its place. A question shows no icon of the site: a copy of a
+ * known site's logo is a tool of a fake site, and here the user decides whether to trust it. The lists
+ * of the sites that the user connected show the icon (`SiteMark`). `onClose`: none in the request's own window.
  */
+export const SiteRequestHead = ({ request, onClose }: { request: SiteRequest; onClose?: () => void }) => {
+  const site = siteName(request.origin);
+  const known = dappName(request.origin);
+  return (
+    <header className="sheet-top request-host" data-long={site.length > 100 ? 'very' : site.length > 48 || undefined}>
+      {onClose && <IconButton icon="close" label="Close" onClick={onClose} />}
+      <h2 data-origin>
+        {site.split(/(?<=\.)/).map((part, i) => (
+          <span key={i}>{part}</span>
+        ))}
+      </h2>
+      <p>{wants(request)}</p>
+      {known && (
+        <p className="request-dapp" data-dapp>
+          <Icon name="check" size={14} />
+          {known}, in Ender's registry
+        </p>
+      )}
+    </header>
+  );
+};
+
+/** What the site asks for, and the two answers. "It calls itself" has the site's own words, where the registry does not know its host. */
 export const SiteRequestBody = ({ question }: { question: Question & { request: SiteRequest } }) => {
   const { request, sending, error, answer, dismiss, leave } = question;
   // A transaction whose check runs, or that has a warning with danger, takes a second step: the box.
@@ -107,56 +134,49 @@ export const SiteRequestBody = ({ question }: { question: Question & { request: 
   );
 };
 
+/** One of the wallet's addresses, with its picture. */
+const Address = ({ label, address }: { label: string; address: string }) => (
+  <KeyValue label={label}>
+    <span className="with-mark">
+      <Sigil seed={address} size={22} />
+      <span className="mono" data-part="from">
+        {short(address)}
+      </span>
+    </span>
+  </KeyValue>
+);
+
 const RequestDetails = ({ request, error }: { request: SiteRequest; error: string | null }) => {
-  const { networks } = useStore(useWallet().networks);
-  const network = sends(request) ? networks.find((n) => n.key === request.network) : undefined;
-  const known = dappName(request.origin);
-  // The title says what the site asks: a connect and a signature need no line more.
-  const meta =
-    request.kind === 'connect' || request.kind === 'sign'
-      ? null
-      : request.kind === 'transaction'
-        ? 'From its own address'
-        : `${request.calls.length === 1 ? 'A call' : `${request.calls.length} calls`} in one transaction, from its own address`;
+  const box = useRef<HTMLDivElement>(null);
+  // The network's refusal is on top. A user who scrolled down before the send must see it.
+  useLayoutEffect(() => {
+    if (error !== null) box.current?.scrollTo(0, 0);
+  }, [error]);
   return (
-    <div className="request-details">
-      <div className="request-site">
-        <Disc icon="globe" size={34} />
-        <span className="row-main">
-          <span className="row-title" data-origin>
-            {siteName(request.origin)}
-          </span>
-          {known && <span className="row-meta" data-dapp>{known}, in Ender's registry</span>}
-          {sends(request) && (
-            <span className="request-network">
-              {network && <NetworkIcon network={network} size={18} />}
-              <span>{network ? `${network.shortName} · Chain ID ${network.chainId}` : `Network: ${request.network}`}</span>
-            </span>
-          )}
-          {meta && <span className="row-meta">{meta}</span>}
-        </span>
-      </div>
+    <div ref={box} className="request-details">
+      {error !== null && (
+        <>
+          <Notice tone="negative">
+            <span data-part="refused">Ender could not send it. The network said: {error}</span>
+          </Notice>
+          {/insufficient funds|not enough/i.test(error) && <p className="caption">{fundsHint(request)}</p>}
+        </>
+      )}
       {request.risk && <Notice tone="negative">{request.risk}</Notice>}
       {request.kind === 'connect' ? (
         <Card>
-          {request.name && <KeyValue label="It calls itself">{request.name}</KeyValue>}
+          {request.name && !dappName(request.origin) && <KeyValue label="It calls itself">{request.name}</KeyValue>}
           {/* The address is only for this site: new, or the one that it got before. */}
-          <KeyValue label={request.known ? 'Its address, as before' : 'A new address for it'}>
-            <span className="mono">{short(request.address)}</span>
-          </KeyValue>
+          <Address label={request.known ? 'Its address, as before' : 'A new address for it'} address={request.address} />
           <KeyValue label="It sees">This address and its funds</KeyValue>
-          <KeyValue label="Hidden">Railgun · Other accounts</KeyValue>
+          <KeyValue label="Hidden">Everything else in your wallet</KeyValue>
         </Card>
       ) : request.kind === 'sign' ? (
         <>
-          <Card>
-            <KeyValue label="Signs as">
-              <span className="mono">{short(request.address)}</span>
-            </KeyValue>
-            {request.typed && <KeyValue label="Type">{request.typed.primaryType}</KeyValue>}
-          </Card>
           {request.typed && (
             <>
+              {/* Above the two parts: they can fill the screen, and this line says what they can do. */}
+              <Caution help="With a permit, the site can move tokens from this address, with no other question. Sign only if you know what this message does.">It can be a permit: the site could then move your tokens.</Caution>
               <p className="caption">
                 Domain
                 <Help name="Domain">The contract and the network that the signature is for.</Help>
@@ -170,23 +190,14 @@ const RequestDetails = ({ request, error }: { request: SiteRequest; error: strin
           <pre className="message" tabIndex={0} aria-label="The message to sign" data-part="message">
             {request.message}
           </pre>
-          {/* A caution: one line in view, the reason behind "Why?". */}
-          {request.typed ? (
-            <Caution help="With a permit, the site can move tokens from this address, with no other question. Sign only if you know what this message does.">It can be a permit: the site could then move your tokens.</Caution>
-          ) : (
-            <Caution help="A signature can give a site rights over this address.">Sign only a message that you understand.</Caution>
-          )}
+          {!request.typed && <Caution help="A signature can give a site rights over this address.">Sign only a message that you understand.</Caution>}
+          <Card>
+            <Address label="Signs as" address={request.address} />
+            {request.typed && <KeyValue label="Type">{request.typed.primaryType}</KeyValue>}
+          </Card>
         </>
       ) : (
-        <TransactionPart request={request} symbol={network?.nativeCurrency.symbol} />
-      )}
-      {error !== null && (
-        <>
-          <Notice tone="negative">
-            <span data-part="refused">Ender could not send it. The network said: {error}</span>
-          </Notice>
-          {/insufficient funds|not enough/i.test(error) && <p className="caption">{fundsHint(request)}</p>}
-        </>
+        <TransactionPart request={request} />
       )}
     </div>
   );
@@ -197,15 +208,17 @@ const fundsHint = (request: SiteRequest): string =>
   `This site's address pays for what the site sends. To add funds to it, open Send, pay from one of your accounts, and paste this address as the receiver: ${request.address}`;
 
 /**
- * A site's transaction or batch. The result first: what each call would do, what the site's address
- * would lose and get, and the most fee. A danger stays on top. Who pays, the receiver,
- * each call's parts and the data are one click away, in "Details".
+ * A site's transaction or batch. A danger is on top, then what the site's address would lose and get,
+ * then what each call does, who pays, and the most fee. The receiver, each call's parts and the data
+ * are one click away, in "Details".
  */
-const TransactionPart = ({ request, symbol: currency }: { request: Transaction; symbol?: string }) => {
+const TransactionPart = ({ request }: { request: Transaction }) => {
   const wallet = useWallet();
   const { tokens } = useStore(wallet.portfolio);
+  const { networks } = useStore(wallet.networks);
+  const network = networks.find((n) => n.key === request.network);
   const native = tokenAt(tokens, request.network, null);
-  const symbol = currency ?? native.symbol;
+  const symbol = network?.nativeCurrency.symbol ?? native.symbol;
   // What the site's address pays: rounded up.
   const money = (text: string) => (
     <>
@@ -241,12 +254,6 @@ const TransactionPart = ({ request, symbol: currency }: { request: Transaction; 
           Makes this address a smart account, for good.
         </Caution>
       )}
-      <Card>
-        <PreviewPart preview={preview} />
-        <KeyValue label="Network fee">
-          <span data-part="fee">{feeText(request.fee, { ...native, symbol })}</span>
-        </KeyValue>
-      </Card>
       {preview.status === 'done' && !preview.simulated && <Caution>Not simulated: these lines come from its data only.</Caution>}
       {preview.status === 'done' &&
         preview.warnings
@@ -256,14 +263,22 @@ const TransactionPart = ({ request, symbol: currency }: { request: Transaction; 
               <span data-warning="note">{w.text}</span>
             </Caution>
           ))}
-      {preview.status === 'done' && <p className="caption">An estimate, not a promise.</p>}
+      <Changes preview={preview} />
+      <Card>
+        {preview.status === 'done' && <CallLines lines={preview.calls} />}
+        <Address label="From its own address" address={request.address} />
+        <KeyValue label="Network">
+          <span className="with-mark" data-part="network">
+            {network && <NetworkIcon network={network} size={18} />}
+            {network?.shortName ?? request.network}
+          </span>
+        </KeyValue>
+        <KeyValue label="Network fee">
+          <span data-part="fee">{feeText(request.fee, { ...native, symbol })}</span>
+        </KeyValue>
+      </Card>
       <Disclosure title="Details">
         <Card>
-          <KeyValue label="Pays">
-            <span className="mono" data-part="from">
-              {short(request.address)}
-            </span>
-          </KeyValue>
           <KeyValue stack label="Who pays">The address of this site pays the amount and the network fee. Your other accounts do not pay.</KeyValue>
           {request.kind === 'transaction' && (
             <>
@@ -273,6 +288,7 @@ const TransactionPart = ({ request, symbol: currency }: { request: Transaction; 
               </KeyValue>
             </>
           )}
+          {network && <KeyValue label="Chain ID">{network.chainId}</KeyValue>}
         </Card>
         {request.kind === 'calls' && request.calls.map((c, i) => <CallPart key={i} index={i} call={c} money={money} />)}
         {request.kind === 'transaction' && <DataPart data={request.data} />}
@@ -282,13 +298,18 @@ const TransactionPart = ({ request, symbol: currency }: { request: Transaction; 
   );
 };
 
-/** What each call would do, from its data. */
+/**
+ * What each call does, from its data. These lines are never behind a click. A call can give a right and
+ * change no balance (an allowance that is not unlimited, a right inside Permit2): the preview has a
+ * warning for an unlimited allowance only, so the call's line is then the one sign of it.
+ */
 const CallLines = ({ lines }: { lines: string[] }) => (
-  <KeyValue stack label="What it would do">
+  <KeyValue stack label="What it does">
     <span data-preview="done">
       {lines.map((line, i) => (
         <span key={i} className="preview-line">
-          {line}
+          {/* A short address stays on one line. */}
+          {line.split(/(0x[0-9a-fA-F]{4}…[0-9a-fA-F]{4})/).map((part, k) => (k % 2 ? <span key={k} className="nowrap">{part}</span> : part))}
         </span>
       ))}
     </span>
@@ -319,38 +340,30 @@ const DataPart = ({ data }: { data: string }) =>
     </Disclosure>
   );
 
-/**
- * What the transaction would do, at the top of its card: a line for each call, from its data, and
- * what the address would lose and get, from a simulation. Advice, never a promise.
- *
- * The lines of the calls are never behind a click. A call can give a right and change no balance (an
- * allowance that is not unlimited, a right inside Permit2): the preview has a warning for an
- * unlimited allowance only, so the call's line is then the one sign of it.
- */
-const PreviewPart = ({ preview }: { preview: TxPreview }) => {
-  if (preview.status === 'pending') {
-    return (
-      <KeyValue stack label="This address would">
-        <span data-preview="pending">Checking on the network…</span>
-      </KeyValue>
-    );
-  }
+/** What the site's address would lose and get, from a simulation. Advice, never a promise: the card says "Estimate". */
+const Changes = ({ preview }: { preview: TxPreview }) => {
+  if (preview.status === 'done' && !preview.simulated) return null;
+  const changes = preview.status === 'done' ? [...preview.changes].sort((a, b) => Number(a.in) - Number(b.in)) : [];
   return (
-    <>
-      <CallLines lines={preview.calls} />
-      {preview.simulated && (
-        <KeyValue stack label="This address would">
-          {preview.changes.length ? (
-            preview.changes.map((c, i) => (
-              <span key={i} className={c.in ? 'preview-line accent' : 'preview-line'} data-change={c.in ? 'in' : 'out'}>
-                {c.in ? 'Get' : 'Lose'} {c.text.replace(/^[+−]/, '')}
-              </span>
-            ))
-          ) : (
-            <span className="preview-line">Show no change of the balances that Ender checked</span>
-          )}
-        </KeyValue>
-      )}
-    </>
+    <Card>
+      <div className="changes">
+        <p>
+          <b>If you send it</b>
+          <span>Estimate</span>
+        </p>
+        {preview.status === 'pending' ? (
+          <p data-preview="pending">Checking on the network…</p>
+        ) : changes.length ? (
+          changes.map((c, i) => (
+            <p key={i} className="change" data-change={c.in ? 'in' : 'out'}>
+              <span>{c.in ? 'You get' : 'You lose'}</span>
+              <b>{c.text.replace(/^[+−]/, '')}</b>
+            </p>
+          ))
+        ) : (
+          <p>No change of the balances that Ender checked.</p>
+        )}
+      </div>
+    </Card>
   );
 };

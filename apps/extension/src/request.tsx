@@ -8,7 +8,7 @@ import { createRoot } from 'react-dom/client';
 import { useStore } from '@ender/react';
 
 import { usePagePalette } from './theme';
-import { SiteRequestBody, requestTitle, siteName, useQuestion } from './screens/SiteRequest';
+import { SiteRequestBody, SiteRequestHead, siteName, useQuestion } from './screens/SiteRequest';
 import { Unlock } from './screens/Unlock';
 import { WalletProvider, useWallet } from './wallet';
 import { createMockWallet } from './wallet/mock';
@@ -58,14 +58,10 @@ const RequestWindow = () => {
     );
   }
   return (
-    <>
-      <header className="bar">
-        <h1 style={{ paddingLeft: 4 }}>{requestTitle(request)}</h1>
-      </header>
-      <main className="scroll" data-screen="request">
-        <SiteRequestBody key={request.id} question={{ ...question, request }} />
-      </main>
-    </>
+    <main className="scroll" data-screen="request">
+      <SiteRequestHead request={request} />
+      <SiteRequestBody key={request.id} question={{ ...question, request }} />
+    </main>
   );
 };
 
