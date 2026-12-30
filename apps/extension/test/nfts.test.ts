@@ -6,11 +6,10 @@ import type { AccountsState, NetworkInfo, NetworksState, SendPreview, SendState,
 
 import { reviewOf, runningOf } from '../src/core/payment';
 import { receiversOf, paidTo } from '../src/send';
-import { NotYet } from '../src/wallet';
 import type { Activity, Wallet } from '../src/wallet';
 import { activityOf, nftDraftOf, nftsOf } from '../src/wallet/adapt';
 import type { PageNfts } from '../src/wallet/adapt';
-import { SITE_NFT, entryKey, nftImageSrc, nftTitle, sentTitle } from '../src/wallet/nfts';
+import { entryKey, isFeeShort, nftImageSrc, nftTitle, sentTitle } from '../src/wallet/nfts';
 
 const ME = '0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266';
 const SITE = '0x1111111111111111111111111111111111111111';
@@ -76,11 +75,15 @@ test("the SDK's NFTs as the screens show them: on the networks that show, one en
   expect(nftsOf({ phase: 'error', nfts: [], refreshing: false, error: 'The NFT list did not open: no.' }, networks).error).toBe('The NFT list did not open: no.');
 });
 
-test("a form's send of an NFT becomes the SDK's draft from the account's HD index; from a site's address, it is not available yet", () => {
+test("a form's send of an NFT becomes the SDK's draft from the account's HD index, or from a site's address as it is", () => {
   const draft = { to: 'typed', contract: ART, tokenId: '7', amount: '2', name: 'Art', network: 'custom-31337', address: ME };
   expect(nftDraftOf(draft, TO, book)).toEqual({ network: 'custom-31337', from: 0, to: TO, contract: ART, tokenId: '7', amount: '2' });
-  expect(() => nftDraftOf({ ...draft, address: SITE }, TO, book)).toThrow(new NotYet(SITE_NFT));
-  expect(() => nftDraftOf(draft, TO, null)).toThrow(NotYet);
+  expect(nftDraftOf({ ...draft, address: SITE }, TO, book).from).toBe(SITE);
+});
+
+test("the SDK's refusal of a fee that the address cannot pay is known by its words", () => {
+  expect(isFeeShort('There is not enough ETH to pay the network fee: this address needs about 0.00214 ETH more.')).toBe(true);
+  for (const other of ['This transfer fails.', 'The address holds 3 of it.', 'The network did not answer.']) expect(isFeeShort(other)).toBe(false);
 });
 
 const preview: SendPreview = {
@@ -228,9 +231,19 @@ test('the mock: NFTs on two networks and two addresses, an add with its refusals
   await settled(wallet);
   expect(list().some((x) => x.contract === harbor.contract && x.tokenId === '12')).toBe(false);
   wallet.transfers.clear();
-  // A site's address holds one: not available yet. A refused send changes nothing.
+  // A site's address holds one, with no ETH for the fee: a top-up from Railgun, then it sends.
   const pool = list().find((x) => x.name === 'Pool position #4021')!;
-  await expect(wallet.transfers.review({ ...draft, contract: pool.contract, tokenId: pool.tokenId, amount: '1', network: pool.network, address: pool.owner })).rejects.toThrow(NotYet);
+  const ofSite = { ...draft, contract: pool.contract, tokenId: pool.tokenId, amount: '1', network: pool.network, address: pool.owner };
+  const refusal = await wallet.transfers.review(ofSite).then(() => '', (e: Error) => e.message);
+  expect(isFeeShort(refusal)).toBe(true);
+  await wallet.transfers.send((await wallet.transfers.review({ kind: 'move', to: 'public', token: null, amount: '0.01', network: pool.network, address: pool.owner })).id);
+  await settled(wallet);
+  wallet.transfers.clear();
+  await wallet.transfers.send((await wallet.transfers.review(ofSite)).id);
+  expect(await settled(wallet)).toMatchObject({ phase: 'done', activity: { kind: 'nft', address: pool.owner } });
+  expect(list().some((x) => x.contract === pool.contract)).toBe(false);
+  wallet.transfers.clear();
+  // A refused send changes nothing.
   await wallet.transfers.send((await wallet.transfers.review({ ...draft, to: FAILING_ADDRESS, amount: '1' })).id);
   expect((await settled(wallet)).phase).toBe('failed');
   expect(list().find((x) => x.contract === tickets.contract)?.count).toBe('3');

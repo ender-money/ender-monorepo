@@ -1,30 +1,33 @@
-import { AbiCoder, Interface, decodeBase64, encodeBase64, getAddress, id, isError, toUtf8Bytes, toUtf8String, type AbstractProvider, type Log, type Result } from 'ethers';
+import { AbiCoder, Interface, decodeBase64, encodeBase64, formatUnits, getAddress, id, isError, toUtf8Bytes, toUtf8String, type Log, type Result } from 'ethers';
 
 import type { AccountsService } from './accounts';
 import { getMeta, setMeta, type SharedSql } from './db';
 import { isLocalHost } from './icons';
 import { shownNetworks, type NetworkInfo, type NetworksState } from './networks';
 import type { Store } from './ports';
-import { providerFor } from './rpc';
-import { SendError, fees, mapError, type SendPreview, type SendState } from './send';
+import { providerFor, readerFor, type Reader } from './rpc';
+import { SendError, fees, mapError, type SendPreview, type SendService, type TxRecord } from './send';
 import type { WalletService } from './session';
-import { createLogDiscovery, walletAddresses, type DiscoveryOptions, type TokenDiscoveryService } from './token-discovery';
+import type { SitesService } from './sites';
 import { HIDDEN, isRevert, looksLikeAd } from './tokens';
 import type { TransportService } from './transport';
 
 /**
- * The NFTs (ERC-721, ERC-1155) of the wallet's public addresses, with no indexer: an indexer learns
- * the addresses. `nftDiscovery` finds them in the networks' own Transfer, TransferSingle and
- * TransferBatch logs to the addresses (as the tokens' discovery, the same window of blocks); an NFT
- * from before the window is added by hand (`add`). The chain says who holds each one (`ownerOf`,
- * `balanceOfBatch`), at each unlock and after a send. Its metadata (`tokenURI`, `uri`) comes through
- * the transport, always through Nox (`fetchBytes`): its URL is the contract's choice, and a server
- * that sees who asks for a just-airdropped NFT learns whose address it is. `ipfs://` goes through
- * an IPFS gateway, `ar://` through arweave.net. A UI shows an image through `nftImages`, never from
- * its URL.
+ * The NFTs (ERC-721, ERC-1155) of the wallet's public addresses, the sites' too, with no indexer (an
+ * indexer learns the addresses) and no search of a network's logs. An NFT comes to the list in two
+ * ways: the user adds it (`add`), or a transaction that the wallet sent for a site brought it (the
+ * logs of its receipt, which the wallet reads anyway to see that it confirmed). An NFT that someone
+ * else sends to an address is added by hand.
  *
- * A found NFT that the chain or its metadata names as an ad (`looksLikeAd`) is refused, as a found
- * token is; one whose metadata does not come waits for a later scan. In the wallet database: what a
+ * The chain says who holds each one (`ownerOf`, `balanceOf`), at each unlock and after a send. No
+ * request names two of the wallet's addresses: an RPC would learn that they are one wallet's. Its
+ * metadata (`tokenURI`, `uri`) comes through the transport, always through Nox (`fetchBytes`): its URL
+ * is the contract's choice, and a server that sees who asks learns whose address it is. `ipfs://`
+ * goes through an IPFS gateway, `ar://` through arweave.net. A UI shows an image through `nftImages`,
+ * never from its URL.
+ *
+ * An NFT from a receipt that the chain or its metadata names as an ad (`looksLikeAd`) is refused: a
+ * contract can put one in a transaction that has another purpose. In the wallet database: what a
  * wallet holds says much about it. Not here: private NFTs (RAILGUN can shield them).
  */
 
@@ -61,8 +64,8 @@ export type NftsState = {
 export type NftSendDraft = {
   /** The network's key. */
   network: string;
-  /** The HD index of the address that holds it; it pays the gas. */
-  from: number;
+  /** The address that holds it, which pays the gas: an account's HD index, or the 0x address of a site. */
+  from: number | string;
   to: string;
   contract: string;
   tokenId: string;
@@ -77,16 +80,12 @@ export type NftsService = Store<NftsState> &
      * keeps it, also one that was hidden. Gives its entries.
      */
     add(chainId: number, contract: string, tokenId: string): Promise<Nft[]>;
-    /** Takes it off the list; a scan does not bring it back (an `add` does). */
+    /** Takes it off the list; a receipt does not bring it back (an `add` does). */
     hide(chainId: number, contract: string, tokenId: string): Promise<void>;
-    /** Reads again who holds each NFT of the list, and the metadata that did not come. */
+    /** Reads again who holds each NFT of the list, the metadata that did not come, and the receipts that could not be read. */
     refresh(): Promise<void>;
     /** A send of an NFT from the address that holds it: `send.send` signs it. Throws a `SendError`. */
     preview(draft: NftSendDraft): Promise<SendPreview>;
-    /** For `nftDiscovery`: the NFTs (`contract:id`) of the network on the list or hidden. */
-    known(chainId: number): Set<string>;
-    /** For `nftDiscovery`: reads a found NFT (`contract:id`), and keeps it if an address holds it. */
-    learn(n: NetworkInfo, key: string): Promise<'done' | 'refused' | 'retry'>;
   };
 
 export const IPFS_GATEWAY = 'https://ipfs.io/ipfs/';
@@ -95,6 +94,12 @@ const ARWEAVE = 'https://arweave.net/';
 const META_BYTES = 100_000;
 /** `meta`: the NFTs that the user hid, `chainId:contract:id`. */
 const HIDDEN_KEY = 'nfts.hidden';
+/** `meta`: the sites' transactions whose receipts were read (`TxRecord.id`). */
+const READ_KEY = 'nfts.read';
+/** New NFTs that one transaction can bring, at most: a contract can put any number of logs in it. */
+const PER_RECEIPT = 100;
+/** One silent RPC does not hold back a read of a holder. */
+const STALL_MS = 3_000;
 
 const NFT = new Interface([
   'function supportsInterface(bytes4) view returns (bool)',
@@ -102,7 +107,7 @@ const NFT = new Interface([
   'function ownerOf(uint256) view returns (address)',
   'function tokenURI(uint256) view returns (string)',
   'function uri(uint256) view returns (string)',
-  'function balanceOfBatch(address[], uint256[]) view returns (uint256[])',
+  'function balanceOf(address, uint256) view returns (uint256)',
   'function safeTransferFrom(address from, address to, uint256 id)',
   'function safeTransferFrom(address from, address to, uint256 id, uint256 amount, bytes data)',
 ]);
@@ -119,14 +124,21 @@ type Holding = { owner: string; balance: bigint };
 type Meta = { name: string | null; image: string | null };
 const NONE: Meta = { name: null, image: null };
 
-/** What a log names: `contract:id`, for the logs of the discovery's filters. */
-export const nftKeys = (l: Log): string[] => {
-  const c = l.address.toLowerCase();
+type Move = { contract: string; tokenId: string; from: string; to: string };
+
+/** The NFTs that a log moves, with the addresses (all lower case); none for another log. */
+export const nftMoves = (l: Pick<Log, 'address' | 'topics' | 'data'>): Move[] => {
+  const contract = l.address.toLowerCase();
+  const { topics } = l;
+  // An ERC-20's Transfer has 3 topics: not an NFT.
+  if (topics.length !== 4) return [];
+  const at = (i: number): string => `0x${topics[i]!.slice(-40).toLowerCase()}`;
+  const move = (tokenId: bigint, from: string, to: string): Move => ({ contract, tokenId: tokenId.toString(), from, to });
   try {
-    // An ERC-20's Transfer has 3 topics: not an NFT.
-    if (l.topics[0] === TRANSFER) return l.topics.length === 4 ? [`${c}:${BigInt(l.topics[3]!)}`] : [];
-    if (l.topics[0] === SINGLE) return [`${c}:${CODER.decode(['uint256', 'uint256'], l.data)[0]}`];
-    if (l.topics[0] === BATCH) return [...new Set((CODER.decode(['uint256[]', 'uint256[]'], l.data)[0] as bigint[]).map((x) => `${c}:${x}`))];
+    if (topics[0] === TRANSFER) return [move(BigInt(topics[3]!), at(1), at(2))];
+    // The first address of an ERC-1155 event is its operator.
+    if (topics[0] === SINGLE) return [move(CODER.decode(['uint256', 'uint256'], l.data)[0] as bigint, at(2), at(3))];
+    if (topics[0] === BATCH) return [...new Set(CODER.decode(['uint256[]', 'uint256[]'], l.data)[0] as bigint[])].map((t) => move(t, at(2), at(3)));
   } catch {
     // Data that does not decode: a contract that only looks like one.
   }
@@ -174,7 +186,7 @@ const dataText = (url: string): string | null => {
 };
 
 /** A view call's result; null when the contract reverts or gives nothing that decodes (no such function, no code). */
-const read = async (p: AbstractProvider, to: string, fn: string, args: unknown[]): Promise<Result | null> => {
+const read = async (p: Reader, to: string, fn: string, args: unknown[]): Promise<Result | null> => {
   try {
     return NFT.decodeFunctionResult(fn, await p.call({ to, data: NFT.encodeFunctionData(fn, args) }));
   } catch (e) {
@@ -183,31 +195,56 @@ const read = async (p: AbstractProvider, to: string, fn: string, args: unknown[]
   }
 };
 
-const standardOf = async (p: AbstractProvider, contract: string): Promise<Standard | null> => {
+const standardOf = async (p: Reader, contract: string): Promise<Standard | null> => {
   const [a, b] = await Promise.all([read(p, contract, 'supportsInterface', [ERC721]), read(p, contract, 'supportsInterface', [ERC1155])]);
   return a?.[0] === true ? 'erc721' : b?.[0] === true ? 'erc1155' : null;
 };
 
-/** The addresses that hold it, of `addresses`. Null: the contract does not answer as its standard says. */
-const holdingsOf = async (p: AbstractProvider, contract: string, standard: Standard, tokenId: bigint, addresses: string[]): Promise<Holding[] | null> => {
+/**
+ * The wallet's addresses that hold it, of `own`. For an ERC-1155 the chain has no list of holders: the
+ * contract is asked for each of `asked`, each in a request of its own. Null: the contract does not
+ * answer as its standard says.
+ */
+const holdingsOf = async (n: NetworkInfo, p: Reader, contract: string, standard: Standard, tokenId: bigint, own: string[], asked: string[]): Promise<Holding[] | null> => {
   if (standard === 'erc721') {
     // No owner (it reverts): burned, or not minted.
     const r = await read(p, contract, 'ownerOf', [tokenId]);
     const owner = r ? String(r[0]).toLowerCase() : null;
-    return owner && addresses.includes(owner) ? [{ owner, balance: 1n }] : [];
+    return owner && own.includes(owner) ? [{ owner, balance: 1n }] : [];
   }
-  const r = await read(p, contract, 'balanceOfBatch', [addresses, addresses.map(() => tokenId)]);
-  if (!r) return null;
-  const list = r[0] as bigint[];
-  return addresses.map((owner, i) => ({ owner, balance: list[i] ?? 0n })).filter((h) => h.balance > 0n);
+  const out: Holding[] = [];
+  for (let i = 0; i < asked.length; i += 5) {
+    const some = await Promise.all(
+      asked.slice(i, i + 5).map(async (owner) => {
+        const one = readerFor(n, STALL_MS);
+        try {
+          const r = await read(one, contract, 'balanceOf', [owner, tokenId]);
+          return r && { owner, balance: r[0] as bigint };
+        } finally {
+          one.destroy();
+        }
+      }),
+    );
+    for (const h of some) {
+      if (!h) return null;
+      if (h.balance > 0n) out.push(h);
+    }
+  }
+  return out;
 };
 
 /** The metadata URI; an ERC-1155's `{id}` is the ID in 64 hex digits. Null: none. */
-const uriOf = async (p: AbstractProvider, contract: string, standard: Standard, tokenId: bigint): Promise<string | null> => {
+const uriOf = async (p: Reader, contract: string, standard: Standard, tokenId: bigint): Promise<string | null> => {
   const r = await read(p, contract, standard === 'erc721' ? 'tokenURI' : 'uri', [tokenId]);
   const u = r ? String(r[0]).trim() : '';
   if (!u) return null;
   return standard === 'erc1155' ? u.replace(/\{id\}/gi, tokenId.toString(16).padStart(64, '0')) : u;
+};
+
+/** `v` for a person, rounded up to 3 digits that say something. */
+const about = (v: bigint, decimals: number): string => {
+  const step = 10n ** BigInt(Math.max(v.toString().length - 3, 0));
+  return formatUnits(((v + step - 1n) / step) * step, decimals).replace(/\.0$/, '');
 };
 
 const key = (x: { chainId: number; contract: string; tokenId: string }): string => `${x.chainId}:${x.contract}:${x.tokenId}`;
@@ -215,15 +252,18 @@ const key = (x: { chainId: number; contract: string; tokenId: string }): string 
 export const createNfts = ({
   networks,
   accounts,
+  sites,
   send,
   transport,
   ipfsGateway = IPFS_GATEWAY,
   metadataPerRefresh = 5,
 }: {
   networks: Store<NetworksState>;
-  accounts: Pick<AccountsService, 'getState' | 'signer'>;
-  /** The sends: a confirmed NFT send refreshes the list. */
-  send: Store<SendState>;
+  accounts: Pick<AccountsService, 'getState' | 'subscribe' | 'signer'>;
+  /** The sites' addresses hold NFTs too, and send them. */
+  sites: Pick<SitesService, 'getState' | 'subscribe' | 'signerAt'>;
+  /** The sends: a confirmed NFT send refreshes the list, and a site's transaction can bring NFTs. */
+  send: Pick<SendService, 'getState' | 'subscribe' | 'takeLogs'>;
   transport: Pick<TransportService, 'fetchBytes'>;
   /** Where `ipfs://` URIs are read: a gateway URL that ends in `/ipfs/`. */
   ipfsGateway?: string;
@@ -240,7 +280,9 @@ export const createNfts = ({
   /**
    * `refreshed`: the refresh of this unlock ran; `confirmed`: the NFT sends seen confirmed; `sendSeen`:
    * the send list was read once; `testnets`: the testnet setting at the last look (a change to on
-   * reads the testnets' NFTs). By NFT (`chainId:contract:id`): `rev`, its writes and hides so far (a
+   * reads the testnets' NFTs). `all`: the next run reads every NFT of the list. `read`: the sites'
+   * transactions whose receipts were read; `failed`: the ones that did not come in this unlock (a
+   * refresh asks again). By NFT (`chainId:contract:id`): `rev`, its writes and hides so far (a
    * read that a newer write or a hide passed is not written); `tried`, when its metadata last failed
    * (0: never; in the database as a negative `fetched_at`).
    */
@@ -251,14 +293,38 @@ export const createNfts = ({
     confirmed: Set<string>;
     sendSeen: boolean;
     testnets: boolean | null;
+    all: boolean;
+    read: Set<string>;
+    failed: Set<string>;
     offs: Array<() => void>;
     rev: Map<string, number>;
     tried: Map<string, number>;
   };
   let session: Session | null = null;
   let queue: Promise<unknown> = Promise.resolve();
-  let refreshing: Promise<void> | null = null;
+  let working: Promise<void> | null = null;
   let again = false;
+
+  /** The addresses that hold NFTs are known: before, a read would find no holder, and take the NFTs off the list. */
+  const ready = (): boolean => state.phase === 'ready' && accounts.getState().phase === 'ready' && sites.getState().phase === 'ready';
+
+  /** Every public address of the wallet, lower case: the live accounts, index 0 when the book does not list it (as the public balances), and the sites'. */
+  const ownAddresses = (): string[] => {
+    const book = accounts.getState().accounts;
+    const out = new Set(book.filter((a) => !a.archived).map((a) => a.address.toLowerCase()));
+    if (!book.some((a) => a.index === 0)) out.add(accounts.signer(0).address.toLowerCase());
+    for (const x of sites.getState().sites) out.add(x.address);
+    return [...out];
+  };
+
+  /** The addresses to ask for an NFT of the list: its holders, and the wallet's addresses that a send of the user gave it to. */
+  const askedFor = (x: { chainId: number; contract: string; tokenId: string }, own: string[]): string[] => {
+    const out = new Set(state.nfts.filter((y) => key(y) === key(x)).map((y) => y.owner));
+    for (const t of send.getState().transactions) {
+      if (t.kind === 'nft' && t.status === 'confirmed' && t.chainId === x.chainId && t.token?.toLowerCase() === x.contract && t.tokenId === x.tokenId && t.to) out.add(t.to.toLowerCase());
+    }
+    return [...out].filter((a) => own.includes(a));
+  };
 
   /** Runs a change on the database that is open now, after the changes before it. */
   const change = <T>(s: Session, job: () => Promise<T>): Promise<T> => {
@@ -304,13 +370,13 @@ export const createNfts = ({
   };
 
   /** Reads an NFT on its chain: null when the contract is no ERC-721 or ERC-1155. The metadata only when an address holds it (null: it did not come). */
-  const readNft = async (n: NetworkInfo, contract: string, tokenId: bigint) => {
+  const readNft = async (n: NetworkInfo, contract: string, tokenId: bigint, own: string[], asked: string[]) => {
     const p = providerFor(n);
     try {
       const standard = await standardOf(p, contract);
       if (!standard) return null;
       const [holdings, collection, uri] = await Promise.all([
-        holdingsOf(p, contract, standard, tokenId, walletAddresses(accounts)),
+        holdingsOf(n, p, contract, standard, tokenId, own, asked),
         read(p, contract, 'name', []).then((r) => (r ? clean(r[0], 64) : null)),
         uriOf(p, contract, standard, tokenId),
       ]);
@@ -420,7 +486,7 @@ export const createNfts = ({
           const p = providerFor(n);
           const rev = s.rev.get(key(x)) ?? 0;
           try {
-            const holdings = await holdingsOf(p, x.contract, x.standard, BigInt(x.tokenId), walletAddresses(accounts));
+            const holdings = await holdingsOf(n, p, x.contract, x.standard, BigInt(x.tokenId), ownAddresses(), askedFor(x, ownAddresses()));
             // A contract that stopped answering as an NFT: its entries stay as they were.
             if (!holdings) {
               if (retry.has(key(x))) await triedNow(s, x);
@@ -447,30 +513,137 @@ export const createNfts = ({
     }
   };
 
-  const refresh = (): Promise<void> => {
-    const s = session;
-    if (!s) return Promise.reject(new Error('Unlock the wallet first.'));
-    if (refreshing) {
-      again = true;
-      return refreshing;
+  /** The sites' confirmed transactions to read: not read yet, on a network that shows. The oldest first. */
+  const unread = (s: Session): TxRecord[] => {
+    if (send.getState().phase !== 'ready' || networks.getState().phase !== 'ready') return [];
+    const shown = shownNetworks(networks.getState());
+    return send
+      .getState()
+      .transactions.filter((t) => t.kind === 'site' && t.status === 'confirmed' && t.hash && !s.read.has(t.id) && !s.failed.has(t.id) && shown.some((n) => n.chainId === t.chainId))
+      .sort((a, b) => a.submittedAt - b.submittedAt);
+  };
+
+  /** The NFTs that one of the sites' transactions moved to or from the wallet's addresses. False: the network did not answer. */
+  const readReceipt = async (s: Session, t: TxRecord): Promise<boolean> => {
+    const n = networks.getState().networks.find((m) => m.chainId === t.chainId);
+    if (!n) return false;
+    let logs = send.takeLogs(t.id);
+    if (!logs) {
+      // From before this unlock. A provider of its own: ethers puts one provider's requests in one HTTP request.
+      const p = providerFor(n);
+      try {
+        logs = (await p.getTransactionReceipt(t.hash!))?.logs ?? null;
+      } catch {
+        return false;
+      } finally {
+        p.destroy();
+      }
+      if (!logs) return false;
     }
-    refreshing = (async () => {
+    const own = ownAddresses();
+    /** By NFT: the wallet's addresses that it left or came to. */
+    const moved = new Map<string, { contract: string; tokenId: string; at: Set<string>; came: boolean }>();
+    for (const m of logs.flatMap(nftMoves)) {
+      const at = [m.from, m.to].filter((a) => own.includes(a));
+      if (!at.length) continue;
+      const k = `${m.contract}:${m.tokenId}`;
+      const x = moved.get(k) ?? { contract: m.contract, tokenId: m.tokenId, at: new Set<string>(), came: false };
+      for (const a of at) x.at.add(a);
+      x.came ||= own.includes(m.to);
+      moved.set(k, x);
+    }
+    const onList = (x: { contract: string; tokenId: string }): Nft | undefined => state.nfts.find((y) => key(y) === key({ chainId: t.chainId, ...x }));
+    const known = [...moved.values()].filter(onList);
+    const fresh = [...moved.values()].filter((x) => x.came && !onList(x) && !s.hidden.has(key({ chainId: t.chainId, ...x }))).slice(0, PER_RECEIPT);
+    const list = [...known, ...fresh];
+    let ok = true;
+    for (let i = 0; i < list.length; i += 5) {
+      if (session !== s) return false;
+      const saves = await Promise.all(
+        list.slice(i, i + 5).map(async ({ contract, tokenId, at }): Promise<(() => Promise<void>) | undefined> => {
+          const id = { chainId: t.chainId, contract, tokenId };
+          const rev = s.rev.get(key(id)) ?? 0;
+          const asked = [...new Set([...askedFor(id, own), ...at])];
+          try {
+            const old = onList(id);
+            if (old) {
+              const p = providerFor(n);
+              try {
+                const holdings = await holdingsOf(n, p, contract, old.standard, BigInt(tokenId), own, asked);
+                return holdings ? () => save(s, { ...id, standard: old.standard, collection: old.collection }, holdings, null, { rev }) : undefined;
+              } finally {
+                p.destroy();
+              }
+            }
+            const r = await readNft(n, contract, BigInt(tokenId), own, asked);
+            // No NFT contract, not held now (sent on, or a log that lied), or an ad: nothing to keep.
+            if (!r || !r.holdings.length || looksLikeAd(`${r.collection ?? ''} ${r.meta?.name ?? ''}`)) return undefined;
+            // With no metadata yet it shows as it is, and a refresh asks for it again.
+            return () => save(s, { ...id, standard: r.standard, collection: r.collection }, r.holdings, r.meta, r.meta ? { rev } : { rev, tried: Date.now() });
+          } catch {
+            ok = false;
+            return undefined;
+          }
+        }),
+      );
+      // In the order of the logs, not of the answers.
+      for (const write of saves) if (write) await change(s, write).catch(() => void (ok = false));
+    }
+    return ok && session === s;
+  };
+
+  const readReceipts = async (s: Session): Promise<void> => {
+    for (let t = unread(s)[0]; t && session === s; t = unread(s)[0]) {
+      const done = await readReceipt(s, t);
+      if (session !== s) return;
+      if (!done) {
+        s.failed.add(t.id);
+        continue;
+      }
+      s.read.add(t.id);
+      const read = [...s.read];
+      await change(s, () => setMeta(s.db, READ_KEY, JSON.stringify(read))).catch(() => {});
+    }
+  };
+
+  /** One run at a time, so that an old read of an NFT does not write over a newer one. */
+  const work = (s: Session): Promise<void> => {
+    if (working) {
+      again = true;
+      return working;
+    }
+    working = (async () => {
       try {
         do {
           again = false;
-          await refreshAll(s);
+          if (!ready()) break;
+          if (s.all) {
+            s.all = false;
+            await refreshAll(s);
+          }
+          if (session === s) await readReceipts(s);
         } while (again && session === s);
       } finally {
-        refreshing = null;
-        if (session === s) set({ refreshing: false });
+        working = null;
+        if (session === s && state.refreshing) set({ refreshing: false });
+        // An unlock came while the old session's run ended: its own run was held back.
+        if (session && session !== s) void work(session).catch(() => {});
       }
     })();
-    return refreshing;
+    return working;
   };
 
-  /** Once the networks are read: a refresh. Later, at each NFT send that confirms. */
+  const refresh = (): Promise<void> => {
+    const s = session;
+    if (!s) return Promise.reject(new Error('Unlock the wallet first.'));
+    s.all = true;
+    s.failed.clear();
+    return work(s);
+  };
+
+  /** Once the networks and the addresses are read: a refresh. Later, at each NFT send and each site's transaction that confirms. */
   const follow = (s: Session) => () => {
-    if (session !== s || state.phase !== 'ready') return;
+    if (session !== s || !ready()) return;
     let go = false;
     const nets = networks.getState();
     if (!s.refreshed && nets.phase === 'ready') {
@@ -490,6 +663,17 @@ export const createNfts = ({
       s.sendSeen = true;
     }
     if (go) void refresh().catch(() => {});
+    else if (unread(s).length) void work(s).catch(() => {});
+  };
+
+  /** A `meta` value that is a list of texts; an empty one when it is not. */
+  const listAt = async (db: SharedSql, name: string): Promise<Set<string>> => {
+    try {
+      const list: unknown = JSON.parse((await getMeta(db, name)) ?? '[]');
+      return new Set(Array.isArray(list) ? list.filter((h): h is string => typeof h === 'string') : []);
+    } catch {
+      return new Set();
+    }
   };
 
   const saveHidden = (tx: Parameters<typeof setMeta>[0], hidden: Set<string>) => setMeta(tx, HIDDEN_KEY, JSON.stringify([...hidden]));
@@ -501,7 +685,7 @@ export const createNfts = ({
       return () => listeners.delete(l);
     },
     open: (db) => {
-      const s: Session = { db, hidden: new Set(), refreshed: false, confirmed: new Set(), sendSeen: false, testnets: null, offs: [], rev: new Map(), tried: new Map() };
+      const s: Session = { db, hidden: new Set(), refreshed: false, confirmed: new Set(), sendSeen: false, testnets: null, all: false, read: new Set(), failed: new Set(), offs: [], rev: new Map(), tried: new Map() };
       session = s;
       set({ phase: 'opening', nfts: [], refreshing: false, error: null });
       const done = queue.then(async () => {
@@ -519,14 +703,10 @@ export const createNfts = ({
             balance: string;
             fetched_at: number;
           }>('SELECT chain_id, contract, token_id, wallet_address, standard, name, image_url, collection, balance, fetched_at FROM nfts ORDER BY rowid');
-          let hidden: unknown = [];
-          try {
-            hidden = JSON.parse((await getMeta(db, HIDDEN_KEY)) ?? '[]');
-          } catch {
-            // Not a list: none hidden.
-          }
+          const [hidden, seen] = [await listAt(db, HIDDEN_KEY), await listAt(db, READ_KEY)];
           if (session !== s) return;
-          s.hidden = new Set(Array.isArray(hidden) ? hidden.filter((h): h is string => typeof h === 'string') : []);
+          s.hidden = hidden;
+          s.read = seen;
           for (const r of rows) if (r.fetched_at <= 0) s.tried.set(`${r.chain_id}:${r.contract}:${r.token_id}`, -r.fetched_at);
           set({
             phase: 'ready',
@@ -543,7 +723,7 @@ export const createNfts = ({
               metadata: r.fetched_at > 0,
             })),
           });
-          s.offs = [networks.subscribe(follow(s)), send.subscribe(follow(s))];
+          s.offs = [networks, accounts, sites, send].map((x) => x.subscribe(follow(s)));
           follow(s)();
         } catch (e) {
           if (session === s) set({ phase: 'error', error: `The NFT list did not open: ${e instanceof Error ? e.message : String(e)}` });
@@ -557,47 +737,13 @@ export const createNfts = ({
       session = null;
       again = false;
       set({ phase: 'locked', nfts: [], refreshing: false, error: null });
-      return Promise.all([queue, refreshing?.catch(() => {})]).then(() => {});
-    },
-
-    known: (chainId) => {
-      const out = new Set<string>();
-      for (const x of state.nfts) if (x.chainId === chainId) out.add(`${x.contract}:${x.tokenId}`);
-      for (const h of session?.hidden ?? []) if (h.startsWith(`${chainId}:`)) out.add(h.slice(String(chainId).length + 1));
-      return out;
-    },
-
-    learn: async (n, k) => {
-      const s = session;
-      if (!s || state.phase !== 'ready') return 'retry';
-      const [contract, idText] = k.split(':');
-      if (s.hidden.has(`${n.chainId}:${k}`)) return 'done';
-      const rev = s.rev.get(`${n.chainId}:${k}`) ?? 0;
-      let r: Awaited<ReturnType<typeof readNft>>;
-      try {
-        r = await readNft(n, contract!, BigInt(idText!));
-      } catch {
-        return 'retry';
-      }
-      if (!r) return 'refused';
-      const { standard, holdings, collection, meta } = r;
-      // Not held now (sent on, or a log that lied): nothing to keep.
-      if (!holdings.length) return 'done';
-      // Its name is checked with the metadata: it waits for it.
-      if (!meta) return 'retry';
-      // A found NFT (no one chose it) whose name is an ad: the scam airdrop's way to a user's eyes.
-      if (looksLikeAd(`${collection ?? ''} ${meta.name ?? ''}`)) return 'refused';
-      try {
-        await change(s, () => save(s, { chainId: n.chainId, contract: contract!, tokenId: idText!, standard, collection }, holdings, meta, { rev }));
-        return 'done';
-      } catch {
-        return 'retry';
-      }
+      return Promise.all([queue, working?.catch(() => {})]).then(() => {});
     },
 
     add: async (chainId, input, idInput) => {
       const s = session;
       if (!s || state.phase !== 'ready') throw new Error('Unlock the wallet first.');
+      if (!ready()) throw new Error("The wallet's addresses are not open yet. Try again.");
       const n = networks.getState().networks.find((m) => m.chainId === chainId);
       if (!n) throw new Error('That network is not in the list.');
       let contract: string;
@@ -611,7 +757,7 @@ export const createNfts = ({
       const tokenId = BigInt(t).toString();
       let r: Awaited<ReturnType<typeof readNft>>;
       try {
-        r = await readNft(n, contract, BigInt(tokenId));
+        r = await readNft(n, contract, BigInt(tokenId), ownAddresses(), ownAddresses());
       } catch {
         throw new Error('The network did not answer. Try again.');
       }
@@ -660,7 +806,13 @@ export const createNfts = ({
       } catch {
         throw new SendError('That is not a valid address.', 'invalid');
       }
-      const fromAddress = accounts.signer(d.from).address;
+      // A site's address: only the user sends from it here, also after a disconnect. The site is not told.
+      let fromAddress: string;
+      try {
+        fromAddress = (typeof d.from === 'string' ? sites.signerAt(d.from) : accounts.signer(d.from)).address;
+      } catch (e) {
+        throw new SendError(e instanceof Error ? e.message : String(e), 'invalid');
+      }
       if (to === fromAddress) throw new SendError('That is the address that holds it. Give another address.', 'invalid');
       const contract = d.contract.trim().toLowerCase();
       const nft = state.nfts.find((x) => x.chainId === n.chainId && x.contract === contract && x.tokenId === d.tokenId.trim() && x.owner === fromAddress.toLowerCase());
@@ -687,12 +839,13 @@ export const createNfts = ({
         // 20% more, as a payment's: too low a limit fails and still costs the fee.
         const gasLimit = (estimate * 120n) / 100n;
         const maxFee = gasLimit * (maxFeePerGas ?? gasPrice!);
-        if (balance < maxFee) throw new SendError(`There is not enough ${n.nativeCurrency.symbol} to pay the network fee.`, 'insufficient-funds');
+        const { symbol, decimals } = n.nativeCurrency;
+        if (balance < maxFee) throw new SendError(`There is not enough ${symbol} to pay the network fee: this address needs about ${about(maxFee - balance, decimals)} ${symbol} more.`, 'insufficient-funds');
         return {
           kind: 'nft',
           network: n.key,
           chainId: n.chainId,
-          from: d.from,
+          from: typeof d.from === 'string' ? 'site' : d.from,
           fromAddress: fromAddress.toLowerCase(),
           to,
           token: contract,
@@ -718,34 +871,3 @@ export const createNfts = ({
     },
   };
 };
-
-/** The NFTs that came to the addresses: ERC-721 Transfer (4 topics) and ERC-1155 TransferSingle and TransferBatch logs. */
-export const createNftDiscovery = ({
-  networks,
-  accounts,
-  nfts,
-  ...options
-}: DiscoveryOptions & {
-  networks: Store<NetworksState>;
-  accounts: Pick<AccountsService, 'getState' | 'signer'>;
-  nfts: Pick<NftsService, 'getState' | 'subscribe' | 'known' | 'learn'>;
-}): TokenDiscoveryService =>
-  createLogDiscovery({
-    networks,
-    accounts,
-    ...options,
-    spec: {
-      name: 'nftDiscovery',
-      // The receiver is the third topic of a Transfer, the fourth of an ERC-1155 event (after its operator).
-      // ponytail: the tokens' discovery asks for the same Transfer logs; one query for both if the RPC calls count.
-      filters: (to) => [
-        [TRANSFER, null, to],
-        [[SINGLE, BATCH], null, null, to],
-      ],
-      keys: nftKeys,
-      known: (chainId) => nfts.known(chainId),
-      learn: (n, k) => nfts.learn(n, k),
-      ready: () => nfts.getState().phase === 'ready',
-      subscribe: (l) => nfts.subscribe(l),
-    },
-  });

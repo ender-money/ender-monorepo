@@ -1,12 +1,14 @@
-import { Interface, JsonRpcProvider, Transaction, formatUnits, getAddress, hexlify, isError, parseUnits, randomBytes, type AbstractProvider } from 'ethers';
+import { Interface, JsonRpcProvider, Transaction, formatUnits, getAddress, hexlify, isError, parseUnits, randomBytes, type AbstractProvider, type Log } from 'ethers';
 
 import type { AccountsService } from './accounts';
 import type { SharedSql } from './db';
 import { nativeAsset, type NetworkInfo, type NetworksState } from './networks';
 import type { Store } from './ports';
 import { delegationOf } from './eip7702';
+import { createNonces, type Nonces } from './nonces';
 import { providerFor } from './rpc';
 import type { WalletService } from './session';
+import type { SitesService } from './sites';
 import type { Arrival } from './swap-router';
 import type { TokensState } from './tokens';
 
@@ -40,8 +42,11 @@ export type SendPreview = {
   kind: 'send' | 'approve' | 'shield' | 'unshield' | 'transfer' | 'swap' | 'recover' | 'public-swap' | 'batch' | 'nft';
   network: string;
   chainId: number;
-  /** The HD index of the public address that pays the gas; `sponsor` or `broadcaster`: another sends a private spend and pays its gas. */
-  from: number | 'sponsor' | 'broadcaster';
+  /**
+   * The HD index of the public address that pays the gas; `site`: the address of a site (`fromAddress`);
+   * `sponsor` or `broadcaster`: another sends a private spend and pays its gas.
+   */
+  from: number | 'site' | 'sponsor' | 'broadcaster';
   /** Lower case. Null when the sponsor or a broadcaster sends it. */
   fromAddress: string | null;
   /** Checksummed. The receiver of a payment; the RAILGUN contract of an approve or a shield. */
@@ -221,6 +226,13 @@ export type SendService = Store<SendState> &
      * does nothing: the row stays, and the next unlock finds its end.
      */
     settle(id: string, end: { hash: string } | 'refused' | 'lost'): Promise<void>;
+    /** The nonces of the sites' addresses: `site-requests.ts` sends from them too. */
+    nonces: Nonces;
+    /**
+     * The logs of a site's transaction that confirmed in this unlock, one time: the watch has its
+     * receipt, so that nobody asks for it again. Null: ask the network for the receipt.
+     */
+    takeLogs(id: string): readonly Log[] | null;
     /** Records the end of a bridge's way. After a lock it does nothing: the next unlock asks again. */
     arrived(id: string, arrival: Arrival): Promise<void>;
   };
@@ -388,12 +400,15 @@ const WATCH_MS = 10 * 60 * 1000;
 export const createSend = ({
   networks,
   accounts,
+  sites,
   tokens,
   pollMs = 4_000,
   watchMs = WATCH_MS,
 }: {
   networks: Store<NetworksState>;
   accounts: AccountsService;
+  /** The keys of the sites' addresses, for a send from one; none: only the accounts send. */
+  sites?: Pick<SitesService, 'signerAt'>;
   tokens: Store<TokensState>;
   /** How often a pending transaction's receipt is asked for. */
   pollMs?: number;
@@ -406,6 +421,10 @@ export const createSend = ({
     state = { ...state, ...patch };
     for (const l of listeners) l();
   };
+
+  const nonces = createNonces();
+  /** By row ID: the logs of the sites' transactions that confirmed, until `takeLogs`. */
+  const logs = new Map<string, readonly Log[]>();
 
   /** `watching`: the transactions watched in this session, once each. */
   type Session = { db: SharedSql; watching: Set<string>; off: () => void };
@@ -474,6 +493,7 @@ export const createSend = ({
           const receipt = await provider.getTransactionReceipt(hash).catch(() => null);
           if (!same()) return;
           if (!receipt) continue;
+          if (r.kind === 'site' && receipt.status === 1) logs.set(r.id, receipt.logs);
           await end({ ...r, status: receipt.status === 1 ? 'confirmed' : 'failed', blockNumber: receipt.blockNumber, confirmedAt: Date.now() });
           return;
         } while (Date.now() < until);
@@ -629,6 +649,12 @@ export const createSend = ({
         : { to: p.to, value: BigInt(p.amount) };
 
   return {
+    nonces,
+    takeLogs: (id) => {
+      const found = logs.get(id) ?? null;
+      logs.delete(id);
+      return found;
+    },
     getState: () => state,
     subscribe: (l) => {
       listeners.add(l);
@@ -638,6 +664,7 @@ export const createSend = ({
       session?.off();
       const s: Session = { db, watching: new Set(), off: () => {} };
       session = s;
+      nonces.reset();
       set({ phase: 'opening', transactions: [], error: null });
       try {
         const rows = await db.all<{
@@ -697,6 +724,8 @@ export const createSend = ({
     close: () => {
       session?.off();
       session = null;
+      nonces.reset();
+      logs.clear();
       set({ phase: 'locked', transactions: [], error: null });
       return writes.then(() => {});
     },
@@ -818,50 +847,61 @@ export const createSend = ({
       const s = session;
       if (!s) return Promise.reject(new Error('Unlock the wallet first.'));
       if (p.from === 'sponsor' || p.from === 'broadcaster' || p.fromAddress === null) return Promise.reject(new SendError('Another sends this spend (the sponsor or a broadcaster), not the wallet.', 'invalid'));
-      const from = p.from;
+      const { from, fromAddress } = p;
+      const site = from === 'site';
       // The network of the preview, as the list has it now: its RPCs, and its chain ID for the signature.
       const n = networks.getState().networks.find((m) => m.key === p.network && m.chainId === p.chainId);
       if (!n) return Promise.reject(new SendError('The network of this preview is not in the list any more.', 'invalid'));
-      const provider = providerFor(n);
-      return track(
-        (async () => {
+      const job = async (): Promise<string> => {
+        const provider = providerFor(n);
+        try {
+          if (site && !sites) throw new SendError('This wallet does not send from the address of a site.', 'invalid');
+          const signer = (site ? sites!.signerAt(fromAddress) : accounts.signer(from as number)).connect(provider);
+          if (signer.address.toLowerCase() !== fromAddress) throw new SendError('The preview is not for this wallet.', 'invalid');
+          let signed: string;
           try {
-            const signer = accounts.signer(from).connect(provider);
-            if (signer.address.toLowerCase() !== p.fromAddress) throw new SendError('The preview is not for this wallet.', 'invalid');
-            let signed: string;
-            try {
-              // The gas and fees of the preview: what the user confirmed, not a new price. Only the
-              // nonce comes from the RPC.
-              // An EIP-7702 call is type 4, with the EIP-1559 fees.
-              const delegates = !!p.call?.authorizationList?.length || !!p.call?.delegateTo;
-              if (delegates && p.gasPrice != null) throw new SendError('This network has no EIP-1559 fees for this transaction.', 'invalid');
-              const fee =
-                p.gasPrice != null
-                  ? { type: 0, gasPrice: BigInt(p.gasPrice) }
-                  : { type: delegates ? 4 : 2, maxFeePerGas: BigInt(p.maxFeePerGas!), maxPriorityFeePerGas: BigInt(p.maxPriorityFeePerGas!) };
-              const tx = await signer.populateTransaction({ ...call(p), chainId: p.chainId, gasLimit: BigInt(p.gasLimit), ...fee });
-              // The address is the authority and the sender: the chain takes the transaction's nonce
-              // first, so the authorization carries the next one.
-              if (p.call?.delegateTo) {
-                // The address's code now: an authorization would replace another delegation, which
-                // someone else's software set after the preview.
-                const now = delegationOf(await provider.getCode(signer.address));
-                if (now !== 'none' && now !== 'ours') throw new SendError("This address's code changed since the preview (another delegation, or a contract). Nothing was sent.", 'invalid');
-                tx.authorizationList = [await signer.authorize({ address: p.call.delegateTo, nonce: BigInt(tx.nonce!) + 1n, chainId: BigInt(p.chainId) })];
-              }
-              signed = await signer.signTransaction(tx);
-            } catch (e) {
-              throw mapError(e);
+            // The gas and fees of the preview: what the user confirmed, not a new price. Only the
+            // nonce comes from the RPC.
+            // An EIP-7702 call is type 4, with the EIP-1559 fees.
+            const delegates = !!p.call?.authorizationList?.length || !!p.call?.delegateTo;
+            if (delegates && p.gasPrice != null) throw new SendError('This network has no EIP-1559 fees for this transaction.', 'invalid');
+            const fee =
+              p.gasPrice != null
+                ? { type: 0, gasPrice: BigInt(p.gasPrice) }
+                : { type: delegates ? 4 : 2, maxFeePerGas: BigInt(p.maxFeePerGas!), maxPriorityFeePerGas: BigInt(p.maxPriorityFeePerGas!) };
+            const tx = await signer.populateTransaction({ ...call(p), chainId: p.chainId, gasLimit: BigInt(p.gasLimit), ...fee });
+            // The site can have sent one that this RPC does not know yet.
+            if (site) tx.nonce = nonces.next(p.chainId, fromAddress, Number(tx.nonce));
+            // The address is the authority and the sender: the chain takes the transaction's nonce
+            // first, so the authorization carries the next one.
+            if (p.call?.delegateTo) {
+              // The address's code now: an authorization would replace another delegation, which
+              // someone else's software set after the preview.
+              const now = delegationOf(await provider.getCode(signer.address));
+              if (now !== 'none' && now !== 'ours') throw new SendError("This address's code changed since the preview (another delegation, or a contract). Nothing was sent.", 'invalid');
+              tx.authorizationList = [await signer.authorize({ address: p.call.delegateTo, nonce: BigInt(tx.nonce!) + 1n, chainId: BigInt(p.chainId) })];
             }
-            const hash = Transaction.from(signed).hash!;
-            const answered = await launch(s, n, signed, rowOf(p, hash, p.fromAddress), 'local').catch((e: unknown) => Promise.reject(mapError(e)));
-            if (!answered) throw new SendError('The network did not answer. The transaction can still arrive: it shows as pending.', 'network', hash);
-            return hash;
-          } finally {
-            provider.destroy();
+            signed = await signer.signTransaction(tx);
+          } catch (e) {
+            throw mapError(e);
           }
-        })(),
-      );
+          const { hash: known, nonce } = Transaction.from(signed);
+          const hash = known!;
+          const free = site ? nonces.take(p.chainId, fromAddress, [nonce]) : () => {};
+          const answered = await launch(s, n, signed, rowOf(p, hash, fromAddress), 'local').catch((e: unknown) => {
+            free();
+            throw mapError(e);
+          });
+          if (!answered) free();
+          if (!answered) throw new SendError('The network did not answer. The transaction can still arrive: it shows as pending.', 'network', hash);
+          return hash;
+        } finally {
+          provider.destroy();
+        }
+      };
+      if (!site) return track(job());
+      // In turn with the site's own transactions. A lock does not wait for the ones before this one, and ends it.
+      return nonces.turn(p.chainId, fromAddress, () => (session === s ? track(job()) : Promise.reject(new SendError('The wallet was locked. Nothing was sent.', 'invalid'))));
     },
   };
 };

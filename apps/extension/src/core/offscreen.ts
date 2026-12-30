@@ -327,8 +327,9 @@ const keep = (p: SendPreview & Partial<PayPreview>) => {
 };
 
 /**
- * The send of an NFT from the account that holds it: the SDK's preview, kept as a payment's is. The
- * page gives the HD index of the account, as for a payment; the core signs only what it kept.
+ * The send of an NFT from the address that holds it: the SDK's preview, kept as a payment's is. The
+ * page gives the HD index of an account, as for a payment, or the address of a site; the core signs
+ * only what it kept. No site gets here: only the wallet's own pages have a port to the core.
  */
 const previewNft = async (draft: NftSendDraft) => keep(await nfts.preview(draft));
 
@@ -559,9 +560,9 @@ const registry = (page: Port) => ({
     view(balances, (s) => ({ ...s, error: hideKeys(s.error), scans: s.scans.map((x) => ({ ...x, error: hideKeys(x.error) })) })),
     { refresh: () => balances.refresh() },
   ),
-  // The NFTs of the accounts, with no image URL. The page asks for an image by the NFT; the add, the
-  // hide and the refresh are the user's. Not `known` and `learn` (the discovery's), and not `open`
-  // or `close` (the session's). An error can quote an RPC's URL.
+  // The NFTs of the public addresses, with no image URL. The page asks for an image by the NFT; the add,
+  // the hide and the refresh are the user's. Not `open` or `close` (the session's). An error can quote
+  // an RPC's URL.
   nfts: expose(view(nfts, nftsForPage), {
     add: (chainId: number, contract: string, tokenId: string) => hidden(nfts.add(chainId, contract, tokenId)).then((list) => list.map(nftForPage)),
     hide: (chainId: number, contract: string, tokenId: string) => hidden(nfts.hide(chainId, contract, tokenId)),
@@ -586,7 +587,7 @@ const registry = (page: Port) => ({
     // An estimate has no confirmation ID and never enters the previews map.
     estimateSwap: (request: PayRequest) => hidden(pay.preview(request).then((p) => swapReviewOf(p) ?? null)),
     preview: (request: PayRequest) => hidden(pay.preview(request).then(keep)),
-    /** The send of an NFT from the account that holds it, which pays the network fee. */
+    /** The send of an NFT from the address that holds it, which pays the network fee. */
     previewNft: (draft: NftSendDraft) => hidden(previewNft(draft)),
     confirm: (id: string) => confirm(id),
   }),

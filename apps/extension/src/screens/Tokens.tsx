@@ -15,7 +15,7 @@ import { Pick, chosenMark } from './form';
 import { Screen, TokenNote } from './parts';
 import { TokenUnits } from './TokenUnits';
 
-/** Each token that is not built in: the ones that the user added, and the ones that the wallet found. One opens in its sheet. */
+/** Each token that is not built in: the ones that the user added, and the ones that came to the Railgun account. One opens in its sheet. */
 export const Tokens = () => {
   const wallet = useWallet();
   const nav = useNav();
@@ -38,7 +38,7 @@ export const Tokens = () => {
         title={
           <>
             Not built in
-            <Help name="These tokens">The tokens that you added by their contract, and the tokens that the wallet found. One with an icon is in Ender's registry, which says what it is. The wallet does not know the others: their names are their contracts' own words.</Help>
+            <Help name="These tokens">The tokens that you added by their contract, and the tokens that came to your Railgun account. One with an icon is in Ender's registry, which says what it is. The wallet does not know the others: their names are their contracts' own words.</Help>
           </>
         }
       />

@@ -39,7 +39,7 @@ const until = async (check: () => boolean) => {
 
 test("wallet: createWallet wires every service; its session opens the wallet's services at the unlock and closes them at the lock", async () => {
   const w = createWallet({ engine: quietEngine(), secrets: memorySecrets(), openSql: memorySql(), deleteSql: async () => {} });
-  const wallet = [w.accounts, w.sites, w.tokens, w.balances, w.publicBalances, w.tokenDiscovery, w.send, w.siteRequests, w.spend, w.browser];
+  const wallet = [w.accounts, w.sites, w.tokens, w.balances, w.publicBalances, w.send, w.siteRequests, w.spend, w.browser];
   const phases = () => wallet.map((s) => s.getState().phase);
   expect(phases().every((p) => p === 'locked')).toBe(true);
   // No WalletConnect without its options; the app database's services, for a host that opens it itself.

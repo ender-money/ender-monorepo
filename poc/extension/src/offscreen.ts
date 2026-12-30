@@ -27,7 +27,6 @@ import {
   type SpendDraft,
   type SpendState,
   type SwapDraft,
-  type TokenDiscoveryState,
   type TokensState,
   type TransportState,
   type VaultState,
@@ -210,7 +209,7 @@ const wallet = createWallet({
     : undefined,
   engineLog: (level, message) => (level === 'error' ? console.error : console.log)('[engine]', message.slice(0, 400)),
 });
-const { vault, session, transport, accounts, sites, networks, tokens, balances, privateHistory, publicBalances, tokenDiscovery, send, siteRequests, icons, walletConnect, shield, spend, walletName } = wallet;
+const { vault, session, transport, accounts, sites, networks, tokens, balances, privateHistory, publicBalances, send, siteRequests, icons, walletConnect, shield, spend, walletName } = wallet;
 vault.load().catch(() => {});
 // WalletConnect's store of earlier builds (IndexedDB, its default in a page) kept the sessions in the
 // clear: it goes, once.
@@ -312,7 +311,6 @@ export type CoreState = {
   balances: BalancesState;
   privateHistory: PrivateHistoryState;
   publicBalances: PublicBalancesState;
-  tokenDiscovery: TokenDiscoveryState;
   send: SendState;
   spend: SpendState;
   draft: DraftState;
@@ -381,7 +379,6 @@ chrome.runtime.onConnect.addListener((port) => {
       balances: balances.getState(),
       privateHistory: privateHistory.getState(),
       publicBalances: publicBalances.getState(),
-      tokenDiscovery: tokenDiscovery.getState(),
       send: send.getState(),
       spend: spend.getState(),
       draft,
@@ -395,7 +392,7 @@ chrome.runtime.onConnect.addListener((port) => {
     draft = next;
     push();
   };
-  const offs = [balances, privateHistory, vault, session, accounts, sites, siteRequests, icons, ...(walletConnect ? [walletConnect] : []), networks, transport, walletName, tokens, tokenDiscovery, publicBalances, send, spend].map((s) => s.subscribe(push));
+  const offs = [balances, privateHistory, vault, session, accounts, sites, siteRequests, icons, ...(walletConnect ? [walletConnect] : []), networks, transport, walletName, tokens, publicBalances, send, spend].map((s) => s.subscribe(push));
   offs.push(
     vault.subscribe(() => {
       if (vault.getState().status === 'unlocked') return;
@@ -443,7 +440,6 @@ chrome.runtime.onConnect.addListener((port) => {
     else if (msg?.type === 'public-refresh') {
       publicBalances.refresh().catch(() => {});
       // And the new blocks' Transfer logs: tokens that came since the last scan.
-      tokenDiscovery.scan().catch(() => {});
     }
     else if (msg?.type === 'private-refresh') balances.refresh().catch(() => {});
     else if (msg?.type === 'testnets') logged(msg.on ? 'testnets on' : 'testnets off', networks.setShowTestnets(msg.on));

@@ -150,8 +150,8 @@ CREATE TABLE IF NOT EXISTS dapps (
 
 CREATE INDEX IF NOT EXISTS dapps_by_wallet ON dapps (wallet_address);
 
--- The NFTs that the wallet's addresses hold: nfts.ts finds them in the chains' own logs, not with an
--- indexer, which learns the addresses. fetched_at 0: the metadata did not come yet.
+-- The NFTs that the wallet's addresses hold: the ones that the user added, and the ones that nfts.ts
+-- read in the receipts of the sites' transactions. No indexer: it learns the addresses. fetched_at 0: the metadata did not come yet.
 CREATE TABLE IF NOT EXISTS nfts (
   chain_id       INTEGER NOT NULL,
   contract       TEXT NOT NULL,

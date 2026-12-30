@@ -5,7 +5,7 @@ import { createBatch } from './batch';
 import { createBrowser } from './browser';
 import { createIcons } from './icons';
 import { createNetworks } from './networks';
-import { createNftDiscovery, createNfts } from './nfts';
+import { createNfts } from './nfts';
 import { createPrices, type PriceSource } from './prices';
 import { createPay } from './pay';
 import type { DeleteSql, Engine, OpenSql, PasswordGate, SecretStore, WalletPasskey } from './ports';
@@ -20,7 +20,6 @@ import { createSiteRequests } from './site-requests';
 import { createSites } from './sites';
 import { createSpend, type SponsorOptions } from './spend';
 import type { SwapRouter } from './swap-router';
-import { createTokenDiscovery } from './token-discovery';
 import { createTokens } from './tokens';
 import { createTransport, type HttpFetch } from './transport';
 import { createVault } from './vault';
@@ -81,8 +80,7 @@ export const createWallet = (o: WalletOptions) => {
   const balances = createBalances({ engine, networks, tokens, log: o.engineLog, unlockPhrase: () => vault.phrase(), beforeRestart: o.beforeScanRestart });
   const privateHistory = createPrivateHistory({ engine, balances, tokens, networks });
   const publicBalances = createPublicBalances({ networks, accounts, tokens, rpc: transport });
-  const tokenDiscovery = createTokenDiscovery({ networks, accounts, tokens });
-  const send = createSend({ networks, accounts, tokens });
+  const send = createSend({ networks, accounts, sites, tokens });
   const batch = createBatch({ networks, accounts });
   // Through the transport: a swap service learns the trade, not the device's IP.
   const swaps = o.swaps?.(transport.fetch);
@@ -90,8 +88,7 @@ export const createWallet = (o: WalletOptions) => {
   // Sites' icons through the transport (Nox): what a request shows of the site.
   const icons = createIcons({ transport });
   // NFTs: their metadata and images through the transport too (always Nox), and larger images than icons.
-  const nfts = createNfts({ networks, accounts, send, transport, ipfsGateway: o.ipfsGateway });
-  const nftDiscovery = createNftDiscovery({ networks, accounts, nfts });
+  const nfts = createNfts({ networks, accounts, sites, send, transport, ipfsGateway: o.ipfsGateway });
   const nftImages = createIcons({ transport, maxBytes: 2_000_000 });
   const walletConnect = o.walletConnect ? createWalletConnect({ ...o.walletConnect, sites, siteRequests, networks }) : null;
   const shield = createShield({ engine, networks, tokens, accounts, balances });
@@ -107,7 +104,7 @@ export const createWallet = (o: WalletOptions) => {
   const browser = createBrowser();
   const walletName = createWalletName();
   const app: AppService[] = [networks, transport, walletName];
-  const services: WalletService[] = [accounts, sites, balances, privateHistory, tokens, tokenDiscovery, publicBalances, send, spend, refunds, siteRequests, icons, nfts, nftDiscovery, nftImages, prices, browser, ...(walletConnect ? [walletConnect] : [])];
+  const services: WalletService[] = [accounts, sites, balances, privateHistory, tokens, publicBalances, send, spend, refunds, siteRequests, icons, nfts, nftImages, prices, browser, ...(walletConnect ? [walletConnect] : [])];
   const session = createSession({ vault, openSql: o.openSql, deleteSql: o.deleteSql, services, app: o.appKey ? { key: o.appKey, services: app } : undefined });
   return {
     vault,
@@ -120,14 +117,12 @@ export const createWallet = (o: WalletOptions) => {
     balances,
     privateHistory,
     publicBalances,
-    tokenDiscovery,
     send,
     batch,
     publicSwap,
     siteRequests,
     icons,
     nfts,
-    nftDiscovery,
     nftImages,
     walletConnect,
     shield,

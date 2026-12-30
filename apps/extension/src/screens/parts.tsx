@@ -108,7 +108,7 @@ export const HoldingKind = ({ holdings, tokens, where }: Of) => {
 export const TokenNote = ({ token }: { token: TokenInfo }) =>
   token.builtIn || token.listed ? null : (
     <span className="unlisted">
-      <span role="img" aria-label="Not a built-in token" title="Not a built-in token: you added it, or the wallet found it">
+      <span role="img" aria-label="Not a built-in token" title="Not a built-in token: you added it, or your Railgun account got it">
         <Icon name="scan" size={13} />
       </span>
       {token.address && <span className="mono">{short(token.address)}</span>}

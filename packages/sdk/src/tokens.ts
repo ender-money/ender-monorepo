@@ -1,8 +1,8 @@
 import { Interface, decodeBytes32String, getAddress, isError } from 'ethers';
 
-import { getMeta, setMeta, type SharedSql } from './db';
+import type { SharedSql } from './db';
 import { BUILT_IN_TOKENS, type NetworksState, type TokenInfo } from './networks';
-import type { Sql, Store } from './ports';
+import type { Store } from './ports';
 import { providerFor } from './rpc';
 import type { WalletService } from './session';
 
@@ -22,15 +22,13 @@ export type TokensService = Store<TokensState> &
     add(chainId: number, address: string): Promise<ListedToken>;
     setDecimals(chainId: number, address: string, decimals: number): Promise<void>;
     /**
-     * Adds a token that the wallet found, as `add` does, marked in the database as found. A token that
-     * is in the list already: that token, with no read. `from: 'logs'`: found in a transfer log only;
-     * a token that the user removed is refused. From a private balance (the default), it comes back.
+     * Adds a token that a private balance holds, as `add` does, marked in the database as found. A
+     * token that is in the list already: that token, with no read.
      */
-    learn(chainId: number, address: string, from?: 'private' | 'logs'): Promise<ListedToken>;
+    learn(chainId: number, address: string): Promise<ListedToken>;
     /**
-     * Only a token that is not built in. Its cached balances go with it. A transfer log does not bring
-     * it back (also an old one, which a scan reads again); a private balance that holds it does, at a
-     * later unlock; `add` does.
+     * Only a token that is not built in. Its cached balances go with it. A private balance that holds
+     * it brings it back at a later unlock; `add` does.
      */
     remove(chainId: number, address: string): Promise<void>;
   };
@@ -46,20 +44,6 @@ const ADDED = '{"added":"user"}';
 /** `tokens.metadata` of a token that the wallet found in a private balance. */
 const LEARNED = '{"added":"private"}';
 const CUSTOM_UNIT = '{"customUnit":true}';
-
-/**
- * `meta`: the contracts of a chain that the user removed. The discovery reads old blocks again, and a
- * scam airdrop sends again: without this, a removed token comes back.
- */
-const removedKey = (chainId: number): string => `tokens.removed.${chainId}`;
-const removedOf = async (db: Sql, chainId: number): Promise<string[]> => {
-  try {
-    const v = JSON.parse((await getMeta(db, removedKey(chainId))) ?? '[]') as unknown;
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
-  } catch {
-    return [];
-  }
-};
 
 /** Control, zero-width, filler and direction characters (U+061C too): a name with them can show as another token's, or as nothing. */
 export const HIDDEN = /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f-\u1160\u17b4-\u17b5\u180e\u200b-\u200f\u2028-\u202e\u2060-\u2069\u3164\ufeff\uffa0]/g;
@@ -137,7 +121,7 @@ export const createTokens = ({ networks }: { networks: Store<NetworksState> }): 
   };
 
   /** Reads the token's metadata on its chain and keeps the token, with `metadata` in its row. */
-  const put = (chainId: number, input: string, metadata: string, logs = false): Promise<ListedToken> =>
+  const put = (chainId: number, input: string, metadata: string): Promise<ListedToken> =>
     change(async (s) => {
       const n = networks.getState().networks.find((m) => m.chainId === chainId);
       if (!n) throw new Error('That network is not in the list.');
@@ -145,8 +129,6 @@ export const createTokens = ({ networks }: { networks: Store<NetworksState> }): 
       const known = find(chainId, address);
       if (known && metadata === LEARNED) return known;
       if (known) throw new Error('That token is already in the list.');
-      // Before the read: the network does not learn of a contract that the user removed.
-      if (logs && (await removedOf(s.db, chainId)).includes(address)) throw new Error('That token was removed from the list: it is not added.');
       const provider = providerFor(n);
       let token: ListedToken;
       try {
@@ -181,9 +163,6 @@ export const createTokens = ({ networks }: { networks: Store<NetworksState> }): 
              metadata = excluded.metadata, updated_at = excluded.updated_at`,
           [chainId, address, token.symbol, token.name, token.decimals, metadata, Date.now()],
         );
-        // The user adds it again: the logs can bring it back too.
-        const removed = await removedOf(tx, chainId);
-        if (removed.includes(address)) await setMeta(tx, removedKey(chainId), JSON.stringify(removed.filter((a) => a !== address)));
       });
       if (session === s) set({ tokens: [...state.tokens, token] });
       return token;
@@ -217,6 +196,8 @@ export const createTokens = ({ networks }: { networks: Store<NetworksState> }): 
             tokens.push({ chainId: r.chain_id, address: r.address, symbol: r.symbol, name: r.name, decimals: r.decimals, builtIn: false });
           }
           set({ phase: 'ready', tokens });
+          // What the search of the networks' logs kept (the builds before 2026-12-30): which contracts sent to the wallet, and which the user removed.
+          await db.run("DELETE FROM meta WHERE key LIKE 'tokenDiscovery.%' OR key LIKE 'nftDiscovery.%' OR key LIKE 'tokens.removed.%'").catch(() => {});
         } catch (e) {
           if (session === s) set({ phase: 'error', error: `The token list did not open: ${e instanceof Error ? e.message : String(e)}` });
         }
@@ -249,7 +230,7 @@ export const createTokens = ({ networks }: { networks: Store<NetworksState> }): 
       }
       if (session === s) set({ tokens: state.tokens.map((t) => t === token ? { ...t, decimals } : t) });
     }),
-    learn: (chainId, input, from = 'private') => put(chainId, input, LEARNED, from === 'logs'),
+    learn: (chainId, input) => put(chainId, input, LEARNED),
 
     remove: (chainId, input) =>
       change(async (s) => {
@@ -260,8 +241,6 @@ export const createTokens = ({ networks }: { networks: Store<NetworksState> }): 
         await s.db.transaction(async (tx) => {
           await tx.run('DELETE FROM balances WHERE chain_id = ? AND token_address = ?', [chainId, address]);
           await tx.run('DELETE FROM tokens WHERE chain_id = ? AND address = ?', [chainId, address]);
-          const removed = await removedOf(tx, chainId);
-          if (!removed.includes(address)) await setMeta(tx, removedKey(chainId), JSON.stringify([...removed, address]));
         });
         if (session === s) set({ tokens: state.tokens.filter((x) => x !== t) });
       }),

@@ -33,7 +33,6 @@ import type {
 import type { SiteQuestions } from '../core/site';
 import { withListing } from '../registry';
 import { NotYet, PRIVATE, RAILGUN } from './index';
-import { SITE_NFT } from './nfts';
 import type { AccountsState, Activity, Blocked, Holding, Network, NetworkForm, Nft, NftSendDraft, NftsState, NetworksState, Pending, PortfolioState, Scan, SiteRequest, SitesState, TokenInfo, Transfer } from './index';
 
 /** RAILGUN's buckets of notes that wait on proof of innocence: they clear by themselves. */
@@ -313,13 +312,13 @@ export const nftsOf = (s: PageNfts | null, networks: SdkNetworks | null): NftsSt
 };
 
 /**
- * A form's send of an NFT as the SDK's draft: the address that holds it becomes its HD index in the
- * address book, as for a payment, and `to` is the 0x address that the receiver gave.
+ * A form's send of an NFT as the SDK's draft: an account that holds it becomes its HD index in the
+ * address book, as for a payment, and a site's address stays the address. `to` is the 0x address that
+ * the receiver gave.
  */
 export const nftDraftOf = (draft: NftSendDraft & { network: string }, to: string, book: SdkAccounts | null): SdkNftSendDraft => {
-  const from = book?.accounts.find((a) => a.address === draft.address?.toLowerCase());
-  if (!from) throw new NotYet(SITE_NFT);
-  return { network: draft.network, from: from.index, to, contract: draft.contract, tokenId: draft.tokenId, amount: draft.amount };
+  const from = draft.address?.toLowerCase() ?? '';
+  return { network: draft.network, from: book?.accounts.find((a) => a.address === from)?.index ?? from, to, contract: draft.contract, tokenId: draft.tokenId, amount: draft.amount };
 };
 
 /** The SDK pays, shields and swaps from an account only: a site's address has no HD index that the book gives. */

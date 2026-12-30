@@ -273,7 +273,7 @@ test('networks: one that the user added before it was built in becomes the user\
   await networks.open(db);
   // Its own RPC stays, for the scan too: no request goes to another one.
   const mine = networks.getState().networks.filter((n) => n.chainId === 56);
-  expect(mine).toMatchObject([{ key: 'bsc', name: 'My BNB', rpcUrls: ['https://bnb.example/k'], builtIn: true, userConfigured: true, logBlocks: 1000 }]);
+  expect(mine).toMatchObject([{ key: 'bsc', name: 'My BNB', rpcUrls: ['https://bnb.example/k'], builtIn: true, userConfigured: true }]);
   expect(mine[0]!.scanRpcUrls).toBeUndefined();
   expect(networks.getState().active?.key).toBe('bsc');
   await networks.restore('bsc');
