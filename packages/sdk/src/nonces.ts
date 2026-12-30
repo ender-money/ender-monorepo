@@ -17,8 +17,11 @@ export type Nonces = {
    * replace it; with the next one, the new one could wait for a lost one for good.
    */
   next(chainId: number, address: string, nonce: number, count?: number): Promise<number>;
-  /** Whether a transaction that the user started has the nonce: a site must not replace it. Throws while the history is not open. */
-  isUsers(chainId: number, address: string, nonce: number): boolean;
+  /**
+   * Whether a transaction that the user started has the nonce: a site must not replace it. One that was
+   * dropped has it when the network knows it again, or does not answer. Rejects while the history is not open.
+   */
+  isUsers(chainId: number, address: string, nonce: number): Promise<boolean>;
   /** A lock or an unlock: what is stuck on an RPC does not hold the next unlock's. */
   reset(): void;
 };
