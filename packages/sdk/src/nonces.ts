@@ -14,8 +14,8 @@ export type Nonces = {
   next(chainId: number, address: string, nonce: number, count?: number): Promise<number>;
   /** Marks the nonces of a broadcast that starts. Gives what says how it ended. */
   take(chainId: number, address: string, tx: Broadcast): (end: End) => void;
-  /** At an unlock: a transaction of the history that still waits, sent at `since`. Nothing when it is known here. Nobody knows any more whether an RPC accepted it: `unsure`. */
-  restore(chainId: number, address: string, tx: Broadcast, since: number): void;
+  /** At an unlock: a transaction of the history that still waits, sent at `since`. `answered`: an RPC accepted it. Nothing when it is known here. */
+  restore(chainId: number, address: string, tx: Broadcast, since: number, answered: boolean): void;
   /** No RPC knows the transaction any more, and its watch ended: its nonces are free. */
   dropped(chainId: number, address: string, hash: string): void;
   /** Whether a transaction that the user started has the nonce: a site must not replace it. */
@@ -86,9 +86,9 @@ export const createNonces = (ask: (chainId: number, hash: string) => Promise<Kno
         else Object.assign(entry, { state: end, since: Date.now() });
       };
     },
-    restore: (chainId, address, tx, since) => {
+    restore: (chainId, address, tx, since, answered) => {
       const entries = at(chainId, address);
-      if (![...entries].some((e) => e.hash === tx.hash)) entries.add({ ...tx, state: 'unsure', since });
+      if (![...entries].some((e) => e.hash === tx.hash)) entries.add({ ...tx, state: answered ? 'sent' : 'unsure', since });
     },
     dropped: (chainId, address, hash) => {
       const entries = at(chainId, address);

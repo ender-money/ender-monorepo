@@ -184,6 +184,8 @@ export type TxRecord = {
   commitments?: string[];
   /** From a site's address: the nonces that it takes (`nonces.ts`). Kept, so that they are not taken again after a restart. */
   nonces?: number[];
+  /** With `nonces`: an RPC accepted it. Not given: none answered, or the wallet stopped before the answer. */
+  answered?: boolean;
 };
 
 export type SendState = {
@@ -254,11 +256,11 @@ export class SendError extends Error {
 const ERC20 = new Interface(['function transfer(address to, uint256 amount) returns (bool)']);
 
 /** What `transactions.metadata` keeps of a row: an NFT send's ID, what a swap buys and where it goes, a private spend's nullifiers and commitments, and the nonces of a site's address. */
-type Metadata = Pick<TxRecord, 'tokenId' | 'buy' | 'receiver' | 'toChainId' | 'arrival' | 'nullifiers' | 'commitments' | 'nonces'>;
-const metadataText = ({ tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments, nonces }: Metadata): string => JSON.stringify({ tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments, nonces });
+type Metadata = Pick<TxRecord, 'tokenId' | 'buy' | 'receiver' | 'toChainId' | 'arrival' | 'nullifiers' | 'commitments' | 'nonces' | 'answered'>;
+const metadataText = ({ tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments, nonces, answered }: Metadata): string => JSON.stringify({ tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments, nonces, answered });
 const metadataOf = (metadata: string): Metadata => {
   try {
-    const { tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments, nonces } = JSON.parse(metadata) as { [K in keyof Metadata]?: unknown };
+    const { tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments, nonces, answered } = JSON.parse(metadata) as { [K in keyof Metadata]?: unknown };
     return {
       ...(typeof tokenId === 'string' ? { tokenId } : {}),
       ...(typeof buy === 'string' || buy === null ? { buy } : {}),
@@ -268,6 +270,7 @@ const metadataOf = (metadata: string): Metadata => {
       ...(Array.isArray(nullifiers) ? { nullifiers: nullifiers.filter((x) => typeof x === 'string') } : {}),
       ...(Array.isArray(commitments) ? { commitments: commitments.filter((x) => typeof x === 'string') } : {}),
       ...(Array.isArray(nonces) ? { nonces: nonces.filter((x) => typeof x === 'number') } : {}),
+      ...(answered === true ? { answered } : {}),
     };
   } catch {
     return {};
@@ -655,6 +658,14 @@ export const createSend = ({
       follow();
       return false;
     }
+    // Kept: after a restart, one that the network has must not give its nonce away because one RPC does not find it.
+    if (fresh.nonces) {
+      await turn(async () => {
+        const done: TxRecord = { ...(rowNow(s, fresh.id) ?? fresh), answered: true };
+        await s.db.run('UPDATE transactions SET metadata = ? WHERE id = ?', [metadataText(done), done.id]);
+        show(s, done);
+      }).catch(() => {});
+    }
     follow();
     return true;
   };
@@ -733,7 +744,7 @@ export const createSend = ({
             ...metadataOf(r.metadata),
           }),
         );
-        for (const r of transactions) if (r.status === 'pending' && r.hash && r.nonces) nonces.restore(r.chainId, r.account, { hash: r.hash, nonces: r.nonces, user: r.kind !== 'site' }, r.submittedAt);
+        for (const r of transactions) if (r.status === 'pending' && r.hash && r.nonces) nonces.restore(r.chainId, r.account, { hash: r.hash, nonces: r.nonces, user: r.kind !== 'site' }, r.submittedAt, !!r.answered);
         set({ phase: 'ready', transactions });
         // The dropped ones too: one that was mined after its watch ended must not stay failed.
         const watchOpen = () => {

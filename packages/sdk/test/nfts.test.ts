@@ -432,6 +432,11 @@ const pending = async (nets = networks, watchMs?: number, lostMs?: number) => {
 };
 
 it("nfts: a site's transaction with a nonce of its own does not replace the user's send, also after a restart", async () => {
+  const late = rpcWith({
+    answer: (c, a) => {
+      if (c.method === 'eth_getTransactionByHash') a.result = null;
+    },
+  });
   const w = await pending();
   try {
     const hash = await w.send.send(await w.nfts.preview(w.draft));
@@ -440,14 +445,15 @@ it("nfts: a site's transaction with a nonce of its own does not replace the user
     // Its own one, it can replace.
     const first = await w.pay();
     expect(await w.nonceOf(first.hash!)).toBe(1);
-    // A restart: a new send service knows the nonce from the history.
-    const again = await w.sender();
+    // A restart: a new send service knows the nonces from the history, also when the RPC knows neither the count nor the hashes.
+    const again = await w.sender(late.nets, undefined, 0);
     expect([again.nonces.isUsers(31337, w.site, 0), again.nonces.isUsers(31337, w.site, 1), await again.nonces.next(31337, w.site, 0)]).toEqual([true, false, 2]);
     await again.close();
     await chain.send('evm_mine', []);
     expect(await w.mined(hash)).toBe(true);
   } finally {
     await w.end();
+    await late.stop();
   }
 }, 30_000);
 
