@@ -575,7 +575,14 @@ try {
   await page.bringToFront();
   /** The screen is the top one. */
   const onScreen = (name) => page.$(`[data-screen="${name}"]`).then((el) => el?.isVisible() ?? false);
-  const networkKeys = async () => ((await fromCore([], 1500)).states.networks?.networks ?? []).map((n) => n.key);
+  /** The engine, which starts after the import, can hold the core's state back for a while: no state is not an empty list. */
+  const networkKeys = async () => {
+    for (let i = 0; i < 20; i++) {
+      const state = (await fromCore([], 1500)).states.networks;
+      if (state) return state.networks.map((n) => n.key);
+    }
+    throw new Error('the core gave no list of the networks in 30 s');
+  };
   const builtInKeys = await networkKeys();
   /** The network's form: fills it, adds, and gives the refusal on the screen, or null when the form closed with the network in the list. */
   const networkForm = async ({ name = 'Anvil', chainId, rpcUrl }) => {
@@ -611,7 +618,8 @@ try {
   ]) {
     const refusal = await networkForm({ chainId, rpcUrl });
     check(!!refusal?.startsWith(said), `the network's form with chain ID ${chainId} and its RPC says "${refusal}", not "${said}"`);
-    check(JSON.stringify(await networkKeys()) === JSON.stringify(builtInKeys), `a refused network changed the list: ${await networkKeys()}`);
+    const now = await networkKeys();
+    check(JSON.stringify(now) === JSON.stringify(builtInKeys), `a refused network changed the list: ${now}`);
     if (chainId === 5 && rpcUrl === ANVIL_RPC) await shoot('network-form-refused');
   }
   // 1. The local chain, and the keyed RPC as a second network. The list shows where each one reads from: its host.
