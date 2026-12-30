@@ -186,6 +186,8 @@ export type TxRecord = {
   nonces?: number[];
   /** With `nonces`: an RPC accepted it. Not given: none answered, or the wallet stopped before the answer. */
   answered?: boolean;
+  /** With `nonces`: when it last went out, for one that was dropped and sent again. Not given: `submittedAt`. */
+  sentAt?: number;
 };
 
 export type SendState = {
@@ -256,11 +258,11 @@ export class SendError extends Error {
 const ERC20 = new Interface(['function transfer(address to, uint256 amount) returns (bool)']);
 
 /** What `transactions.metadata` keeps of a row: an NFT send's ID, what a swap buys and where it goes, a private spend's nullifiers and commitments, and the nonces of a site's address. */
-type Metadata = Pick<TxRecord, 'tokenId' | 'buy' | 'receiver' | 'toChainId' | 'arrival' | 'nullifiers' | 'commitments' | 'nonces' | 'answered'>;
-const metadataText = ({ tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments, nonces, answered }: Metadata): string => JSON.stringify({ tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments, nonces, answered });
+type Metadata = Pick<TxRecord, 'tokenId' | 'buy' | 'receiver' | 'toChainId' | 'arrival' | 'nullifiers' | 'commitments' | 'nonces' | 'answered' | 'sentAt'>;
+const metadataText = ({ tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments, nonces, answered, sentAt }: Metadata): string => JSON.stringify({ tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments, nonces, answered, sentAt });
 const metadataOf = (metadata: string): Metadata => {
   try {
-    const { tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments, nonces, answered } = JSON.parse(metadata) as { [K in keyof Metadata]?: unknown };
+    const { tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments, nonces, answered, sentAt } = JSON.parse(metadata) as { [K in keyof Metadata]?: unknown };
     return {
       ...(typeof tokenId === 'string' ? { tokenId } : {}),
       ...(typeof buy === 'string' || buy === null ? { buy } : {}),
@@ -271,6 +273,7 @@ const metadataOf = (metadata: string): Metadata => {
       ...(Array.isArray(commitments) ? { commitments: commitments.filter((x) => typeof x === 'string') } : {}),
       ...(Array.isArray(nonces) ? { nonces: nonces.filter((x) => typeof x === 'number') } : {}),
       ...(answered === true ? { answered } : {}),
+      ...(typeof sentAt === 'number' ? { sentAt } : {}),
     };
   } catch {
     return {};
@@ -463,9 +466,9 @@ export const createSend = ({
   /** The row as it is now: another object after each change. None after a lock. */
   const rowNow = (s: Session, id: string): TxRecord | undefined => (session === s ? state.transactions.find((t) => t.id === id) : undefined);
 
-  /** Writes a row's hash and end, and shows it. Only in a `turn`. */
+  /** Writes a row's hash, end and details, and shows it. Only in a `turn`. */
   const update = async (s: Session, r: TxRecord): Promise<void> => {
-    await s.db.run('UPDATE transactions SET hash = ?, status = ?, block_number = ?, confirmed_at = ? WHERE id = ?', [r.hash ?? '', r.status, r.blockNumber, r.confirmedAt, r.id]);
+    await s.db.run('UPDATE transactions SET hash = ?, status = ?, block_number = ?, confirmed_at = ?, metadata = ? WHERE id = ?', [r.hash ?? '', r.status, r.blockNumber, r.confirmedAt, metadataText(r), r.id]);
     show(s, r);
   };
 
@@ -627,7 +630,8 @@ export const createSend = ({
       const old = rowNow(s, fresh.id);
       // A lock came: the row would keep its old end while the transaction goes out again.
       if (!old) throw new SendError('The wallet was locked. Nothing was sent.', 'invalid');
-      if (isOpen(old)) await update(s, { ...old, status: 'pending', confirmedAt: null });
+      // A dropped one: that an RPC accepted it then says nothing of this broadcast.
+      if (isOpen(old)) await update(s, { ...old, status: 'pending', confirmedAt: null, ...(old.nonces && isDropped(old) ? { answered: undefined, sentAt: Date.now() } : {}) });
       return old;
     });
     const mine = rowNow(s, fresh.id);
@@ -744,7 +748,7 @@ export const createSend = ({
             ...metadataOf(r.metadata),
           }),
         );
-        for (const r of transactions) if (r.status === 'pending' && r.hash && r.nonces) nonces.restore(r.chainId, r.account, { hash: r.hash, nonces: r.nonces, user: r.kind !== 'site' }, r.submittedAt, !!r.answered);
+        for (const r of transactions) if (r.status === 'pending' && r.hash && r.nonces) nonces.restore(r.chainId, r.account, { hash: r.hash, nonces: r.nonces, user: r.kind !== 'site' }, r.sentAt ?? r.submittedAt, !!r.answered);
         set({ phase: 'ready', transactions });
         // The dropped ones too: one that was mined after its watch ended must not stay failed.
         const watchOpen = () => {

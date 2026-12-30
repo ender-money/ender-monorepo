@@ -557,6 +557,42 @@ it('nfts: a send that the network dropped gives its nonce back, also when a lock
   }
 }, 30_000);
 
+it('nfts: a dropped send that goes out again and is lost gives its nonce back after a restart', async () => {
+  let lose = false;
+  const rpc = rpcWith({
+    call: (c) => {
+      if (lose && c.method === 'eth_sendRawTransaction') c.params[0] = '0x00';
+    },
+    answer: (c, a) => {
+      if (!lose || c.method !== 'eth_sendRawTransaction') return;
+      delete a.error;
+      a.result = null;
+    },
+  });
+  const w = await pending(rpc.nets, 100);
+  try {
+    const preview = await w.nfts.preview(w.draft);
+    const hash = await w.send.send(preview);
+    await chain.send('anvil_dropTransaction', [hash]);
+    await until(() => w.send.getState().transactions[0]?.status === 'failed');
+    // The same preview is the same transaction: its row waits again, and no RPC has it.
+    lose = true;
+    await expect(w.send.send(preview)).rejects.toThrow('The network did not answer.');
+    expect(w.send.getState().transactions.map((t) => [t.hash, t.status])).toEqual([[hash, 'pending']]);
+    await w.send.close();
+    // A moment later nobody can say yet; then the nonce is free.
+    const soon = await w.sender(rpc.nets);
+    await expect(soon.nonces.next(31337, w.site, 0)).rejects.toThrow('has no answer yet');
+    await soon.close();
+    const later = await w.sender(rpc.nets, undefined, 0);
+    expect(await later.nonces.next(31337, w.site, 0)).toBe(0);
+    await later.close();
+  } finally {
+    await w.end();
+    await rpc.stop();
+  }
+}, 30_000);
+
 it("nfts: nothing goes out from a site's address while the history is not open", async () => {
   const w = await pending();
   try {
