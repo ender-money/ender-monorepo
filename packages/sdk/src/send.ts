@@ -5,7 +5,7 @@ import type { SharedSql } from './db';
 import { nativeAsset, type NetworkInfo, type NetworksState } from './networks';
 import type { Store } from './ports';
 import { delegationOf } from './eip7702';
-import { createNonces, type Nonces } from './nonces';
+import { createNonces, type Known, type Nonces } from './nonces';
 import { providerFor } from './rpc';
 import type { WalletService } from './session';
 import type { SitesService } from './sites';
@@ -376,16 +376,12 @@ export const fees = async (provider: AbstractProvider) => {
   throw new SendError('The network did not give a gas price.', 'network');
 };
 
-/**
- * Whether no RPC of the network knows the transaction: each one asked on its own, as the broadcast
- * sends to each. True only when every RPC answers that it has none; an RPC that has it, or does not
- * answer, gives false.
- */
-const unknownEverywhere = async (n: Pick<NetworkInfo, 'chainId' | 'rpcUrls'>, hash: string): Promise<boolean> => {
+/** Whether the network's RPCs know the transaction: each one asked on its own, as the broadcast sends to each. */
+const knownBy = async (n: Pick<NetworkInfo, 'chainId' | 'rpcUrls'>, hash: string): Promise<Known> => {
   const list = n.rpcUrls.map((u) => new JsonRpcProvider(u, n.chainId, { staticNetwork: true }));
   try {
-    const answers = await Promise.all(list.map((p) => p.getTransaction(hash).then((t) => t === null, () => false)));
-    return answers.length > 0 && answers.every(Boolean);
+    const answers = await Promise.all(list.map((p) => p.getTransaction(hash).then((t): Known => (t ? 'known' : 'unknown'), (): Known => 'silent')));
+    return answers.includes('known') ? 'known' : answers.includes('silent') || !answers.length ? 'silent' : 'unknown';
   } finally {
     list.forEach((p) => p.destroy());
   }
@@ -407,6 +403,7 @@ export const createSend = ({
   tokens,
   pollMs = 4_000,
   watchMs = WATCH_MS,
+  lostMs = 60_000,
 }: {
   networks: Store<NetworksState>;
   accounts: AccountsService;
@@ -417,6 +414,8 @@ export const createSend = ({
   pollMs?: number;
   /** How long a pending transaction is watched in one unlock. */
   watchMs?: number;
+  /** For this long after a broadcast from a site's address that no RPC answered, nothing else goes out from there, unless an RPC knows it. */
+  lostMs?: number;
 }): SendService => {
   let state: SendState = { phase: 'locked', transactions: [], error: null };
   const listeners = new Set<() => void>();
@@ -427,8 +426,8 @@ export const createSend = ({
 
   const nonces = createNonces(async (chainId, hash) => {
     const n = networks.getState().networks.find((m) => m.chainId === chainId);
-    return !!n && unknownEverywhere(n, hash);
-  });
+    return n ? knownBy(n, hash) : 'silent';
+  }, lostMs);
   /** By row ID: the logs of the sites' transactions that confirmed, until `takeLogs`. */
   const logs = new Map<string, readonly Log[]>();
 
@@ -490,7 +489,13 @@ export const createSend = ({
     const dropped = isDropped(r);
     const until = Date.now() + (dropped ? 0 : watchMs);
     const same = (): boolean => rowNow(s, r.id) === r;
-    const end = (done: TxRecord): Promise<void> => turn(async () => (same() ? update(s, done) : undefined));
+    const end = (done: TxRecord): Promise<void> =>
+      turn(async () => {
+        if (!same()) return;
+        await update(s, done);
+        // After the write, also when a lock came during it: the next unlock does not watch a dropped one to its end again.
+        if (isDropped(done)) nonces.dropped(done.chainId, done.account, hash);
+      });
     void (async () => {
       try {
         do {
@@ -506,11 +511,7 @@ export const createSend = ({
         // No receipt in the window. If no RPC of the network knows the transaction either, it is on
         // no chain: dropped. If one knows it, or does not answer, it stays pending, and the next
         // unlock watches it again.
-        if (!dropped && (await unknownEverywhere(n, hash))) {
-          await end({ ...r, status: 'failed', blockNumber: null, confirmedAt: Date.now() });
-          const now = rowNow(s, r.id);
-          if (now && isDropped(now)) nonces.dropped(r.chainId, r.account, hash);
-        }
+        if (!dropped && (await knownBy(n, hash)) === 'unknown') await end({ ...r, status: 'failed', blockNumber: null, confirmedAt: Date.now() });
       } catch {
         // The write failed: the row stays as it was, and the next unlock asks again.
       } finally {
@@ -878,6 +879,8 @@ export const createSend = ({
       const job = async (): Promise<string> => {
         const provider = providerFor(n);
         try {
+          // The nonces of what waits come from the history: without it, this could replace one.
+          if (site && state.phase !== 'ready') throw new SendError('The history of the transactions is not open. Nothing was sent.', 'invalid');
           if (site && !sites) throw new SendError('This wallet does not send from the address of a site.', 'invalid');
           const signer = (site ? sites!.signerAt(fromAddress) : accounts.signer(from as number)).connect(provider);
           if (signer.address.toLowerCase() !== fromAddress) throw new SendError('The preview is not for this wallet.', 'invalid');

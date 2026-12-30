@@ -664,6 +664,8 @@ export const createSiteRequests = ({
           // In turn with what else goes out from this address: the site's other approvals, and the user's own sends.
           const run = send.nonces.turn(request.chainId, request.address, async () => {
             live();
+            // The nonces of what waits come from the history: without it, this could replace a send of the user.
+            if (send.getState().phase !== 'ready') throw new ProviderError(-32603, 'The history of the transactions is not open. Nothing was sent.');
             // The nonce only: the gas and the fees are the ones that the user saw.
             const tx = await wallet.populateTransaction(given);
             // A batch takes two nonces: its own, and its authorization's (the next one).

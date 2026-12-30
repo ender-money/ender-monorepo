@@ -100,6 +100,9 @@ const READ_KEY = 'nfts.read';
 const UNNAMED_KEY = 'nfts.unnamed';
 /** New NFTs that one transaction can bring, at most: a contract can put any number of logs in it. */
 const PER_RECEIPT = 100;
+const RETRIES = 5;
+/** For this long after a transaction confirmed, an RPC can be behind its block. */
+const BEHIND_MS = 10 * 60_000;
 /** One silent RPC does not hold back a read of a holder. */
 const STALL_MS = 3_000;
 
@@ -187,11 +190,11 @@ const dataText = (url: string): string | null => {
   }
 };
 
-/** A view call's result; null when the contract reverts or gives nothing that decodes (no such function, no code). */
-const read = async (p: Reader, to: string, fn: string, args: unknown[]): Promise<Result | null> => {
+/** A view call's result; null when the contract reverts or gives nothing that decodes (no such function, no code). `block`: at this one; an RPC that does not have it fails. */
+const read = async (p: Reader, to: string, fn: string, args: unknown[], block?: number): Promise<Result | null> => {
   let data: string;
   try {
-    data = await p.call({ to, data: NFT.encodeFunctionData(fn, args) });
+    data = await p.call({ to, data: NFT.encodeFunctionData(fn, args), blockTag: block ?? 'latest' });
   } catch (e) {
     if (isRevert(e) || isError(e, 'BAD_DATA')) return null;
     throw e;
@@ -206,8 +209,8 @@ const read = async (p: Reader, to: string, fn: string, args: unknown[]): Promise
   }
 };
 
-const standardOf = async (p: Reader, contract: string): Promise<Standard | null> => {
-  const [a, b] = await Promise.all([read(p, contract, 'supportsInterface', [ERC721]), read(p, contract, 'supportsInterface', [ERC1155])]);
+const standardOf = async (p: Reader, contract: string, block?: number): Promise<Standard | null> => {
+  const [a, b] = await Promise.all([read(p, contract, 'supportsInterface', [ERC721], block), read(p, contract, 'supportsInterface', [ERC1155], block)]);
   return a?.[0] === true ? 'erc721' : b?.[0] === true ? 'erc1155' : null;
 };
 
@@ -216,10 +219,10 @@ const standardOf = async (p: Reader, contract: string): Promise<Standard | null>
  * contract is asked for each of `asked`, each in a request of its own. Null: the contract does not
  * answer as its standard says.
  */
-const holdingsOf = async (n: NetworkInfo, p: Reader, contract: string, standard: Standard, tokenId: bigint, own: string[], asked: string[]): Promise<Holding[] | null> => {
+const holdingsOf = async (n: NetworkInfo, p: Reader, contract: string, standard: Standard, tokenId: bigint, own: string[], asked: string[], block?: number): Promise<Holding[] | null> => {
   if (standard === 'erc721') {
     // No owner (it reverts): burned, or not minted.
-    const r = await read(p, contract, 'ownerOf', [tokenId]);
+    const r = await read(p, contract, 'ownerOf', [tokenId], block);
     const owner = r ? String(r[0]).toLowerCase() : null;
     return owner && own.includes(owner) ? [{ owner, balance: 1n }] : [];
   }
@@ -229,7 +232,7 @@ const holdingsOf = async (n: NetworkInfo, p: Reader, contract: string, standard:
       asked.slice(i, i + 5).map(async (owner) => {
         const one = readerFor(n, STALL_MS);
         try {
-          const r = await read(one, contract, 'balanceOf', [owner, tokenId]);
+          const r = await read(one, contract, 'balanceOf', [owner, tokenId], block);
           return r && { owner, balance: r[0] as bigint };
         } finally {
           one.destroy();
@@ -245,8 +248,8 @@ const holdingsOf = async (n: NetworkInfo, p: Reader, contract: string, standard:
 };
 
 /** The metadata URI; an ERC-1155's `{id}` is the ID in 64 hex digits. Null: none. */
-const uriOf = async (p: Reader, contract: string, standard: Standard, tokenId: bigint): Promise<string | null> => {
-  const r = await read(p, contract, standard === 'erc721' ? 'tokenURI' : 'uri', [tokenId]);
+const uriOf = async (p: Reader, contract: string, standard: Standard, tokenId: bigint, block?: number): Promise<string | null> => {
+  const r = await read(p, contract, standard === 'erc721' ? 'tokenURI' : 'uri', [tokenId], block);
   const u = r ? String(r[0]).trim() : '';
   if (!u) return null;
   return standard === 'erc1155' ? u.replace(/\{id\}/gi, tokenId.toString(16).padStart(64, '0')) : u;
@@ -268,7 +271,7 @@ export const createNfts = ({
   transport,
   ipfsGateway = IPFS_GATEWAY,
   metadataPerRefresh = 5,
-  settleMs = 30_000,
+  retryMs = 15_000,
 }: {
   networks: Store<NetworksState>;
   accounts: Pick<AccountsService, 'getState' | 'subscribe' | 'signer'>;
@@ -281,8 +284,8 @@ export const createNfts = ({
   ipfsGateway?: string;
   /** Metadata documents that one refresh reads again, at most. */
   metadataPerRefresh?: number;
-  /** For this long after a transaction confirmed, an RPC that does not show its NFT can be behind: the receipt is read again. */
-  settleMs?: number;
+  /** What an RPC could not answer, or did not have yet, is read again after this long, then after twice as long, `RETRIES` times. */
+  retryMs?: number;
 }): NftsService => {
   let state: NftsState = { phase: 'locked', nfts: [], refreshing: false, error: null };
   const listeners = new Set<() => void>();
@@ -295,8 +298,9 @@ export const createNfts = ({
    * `refreshed`: the refresh of this unlock ran; `confirmed`: the NFT sends seen confirmed; `sendSeen`:
    * the send list was read once; `testnets`: the testnet setting at the last look (a change to on
    * reads the testnets' NFTs). `all`: the next run reads every NFT of the list. `read`: the sites'
-   * transactions whose receipts were read; `failed`: the ones that did not come in this unlock (a
-   * refresh asks again); `unnamed`: the NFTs of `UNNAMED_KEY`. By NFT (`chainId:contract:id`): `rev`, its writes and hides so far (a
+   * transactions whose receipts were read; `failed`: the ones that did not come (asked again
+   * after a while, `tries` times so far, and at a refresh); `behind`: a refresh left out a network
+   * whose RPC was behind; `unnamed`: the NFTs of `UNNAMED_KEY`. By NFT (`chainId:contract:id`): `rev`, its writes and hides so far (a
    * read that a newer write or a hide passed is not written); `tried`, when its metadata last failed
    * (0: never; in the database as a negative `fetched_at`).
    */
@@ -311,6 +315,9 @@ export const createNfts = ({
     read: Set<string>;
     failed: Set<string>;
     unnamed: Set<string>;
+    behind: boolean;
+    tries: number;
+    retry: ReturnType<typeof setTimeout> | undefined;
     offs: Array<() => void>;
     rev: Map<string, number>;
     tried: Map<string, number>;
@@ -385,15 +392,15 @@ export const createNfts = ({
   };
 
   /** Reads an NFT on its chain: null when the contract is no ERC-721 or ERC-1155. The metadata only when an address holds it (null: it did not come). */
-  const readNft = async (n: NetworkInfo, contract: string, tokenId: bigint, own: string[], asked: string[]) => {
+  const readNft = async (n: NetworkInfo, contract: string, tokenId: bigint, own: string[], asked: string[], block?: number) => {
     const p = providerFor(n);
     try {
-      const standard = await standardOf(p, contract);
+      const standard = await standardOf(p, contract, block);
       if (!standard) return null;
       const [holdings, collection, uri] = await Promise.all([
-        holdingsOf(n, p, contract, standard, tokenId, own, asked),
-        read(p, contract, 'name', []).then((r) => (r ? clean(r[0], 64) : null)),
-        uriOf(p, contract, standard, tokenId),
+        holdingsOf(n, p, contract, standard, tokenId, own, asked, block),
+        read(p, contract, 'name', [], block).then((r) => (r ? clean(r[0], 64) : null)),
+        uriOf(p, contract, standard, tokenId, block),
       ]);
       if (!holdings) return null;
       const meta = holdings.length && uri ? await metadataAt(uri) : NONE;
@@ -482,8 +489,28 @@ export const createNfts = ({
       if (!state.nfts.some((y) => key(y) === key(x) && y.metadata)) s.tried.set(key(x), now);
     }).catch(() => {});
 
+  /**
+   * The network's last block, to read at: with "latest", an RPC that is behind answers with an old
+   * state, and says nothing of it. Null: the RPC does not have block `least` yet.
+   */
+  const headOf = async (n: NetworkInfo, least: number): Promise<number | null> => {
+    const p = providerFor(n);
+    try {
+      const head = await p.getBlockNumber();
+      return head < least ? null : head;
+    } finally {
+      p.destroy();
+    }
+  };
+
+  /** The last block that a transaction of the wallet is in, of the ones that confirmed a moment ago. */
+  const lastBlock = (chainId: number): number =>
+    Math.max(0, ...send.getState().transactions.filter((t) => t.chainId === chainId && (t.confirmedAt ?? 0) > Date.now() - BEHIND_MS).map((t) => t.blockNumber ?? 0));
+
   const refreshAll = async (s: Session): Promise<void> => {
     set({ refreshing: true });
+    s.behind = false;
+    const heads = new Map<number, Promise<number | null>>();
     const groups = new Map<string, Nft>();
     for (const x of state.nfts) if (!groups.has(key(x))) groups.set(key(x), x);
     const list = [...groups.values()];
@@ -511,7 +538,15 @@ export const createNfts = ({
           const p = providerFor(n);
           const rev = s.rev.get(key(x)) ?? 0;
           try {
-            const holdings = await holdingsOf(n, p, x.contract, x.standard, BigInt(x.tokenId), ownAddresses(), askedFor(x, ownAddresses()));
+            const asking = heads.get(n.chainId) ?? headOf(n, lastBlock(n.chainId));
+            heads.set(n.chainId, asking);
+            const block = await asking;
+            // Before the wallet's own last transaction there: an NFT that it brought would leave the list.
+            if (block === null) {
+              s.behind = true;
+              return;
+            }
+            const holdings = await holdingsOf(n, p, x.contract, x.standard, BigInt(x.tokenId), ownAddresses(), askedFor(x, ownAddresses()), block);
             // A contract that stopped answering as an NFT: its entries stay as they were.
             if (!holdings) {
               if (retry.has(key(x))) await triedNow(s, x);
@@ -522,7 +557,7 @@ export const createNfts = ({
             // Turned off during the read: no metadata read.
             const stillShown = shownNetworks(networks.getState()).some((m) => m.chainId === x.chainId);
             if (holdings.length && retry.has(key(x)) && stillShown) {
-              const uri = await uriOf(p, x.contract, x.standard, BigInt(x.tokenId));
+              const uri = await uriOf(p, x.contract, x.standard, BigInt(x.tokenId), block);
               meta = uri ? await metadataAt(uri) : NONE;
               if (!meta) tried = Date.now();
             }
@@ -556,7 +591,7 @@ export const createNfts = ({
 
   /**
    * The NFTs that one of the sites' transactions moved to or from the wallet's addresses. False: the
-   * network did not answer, or an RPC does not have the transaction's block yet (`settleMs`).
+   * network did not answer, or its RPC does not have the transaction's block yet.
    */
   const readReceipt = async (s: Session, t: TxRecord): Promise<boolean> => {
     const n = networks.getState().networks.find((m) => m.chainId === t.chainId);
@@ -576,28 +611,28 @@ export const createNfts = ({
     }
     const own = ownAddresses();
     /** By NFT: the wallet's addresses that it left or came to. */
-    const moved = new Map<string, { contract: string; tokenId: string; at: Set<string>; came: boolean; stays: boolean }>();
+    const moved = new Map<string, { contract: string; tokenId: string; at: Set<string>; came: boolean }>();
     for (const m of logs.flatMap(nftMoves)) {
       const at = [m.from, m.to].filter((a) => own.includes(a));
       if (!at.length) continue;
       const k = `${m.contract}:${m.tokenId}`;
-      const x = moved.get(k) ?? { contract: m.contract, tokenId: m.tokenId, at: new Set<string>(), came: false, stays: false };
+      const x = moved.get(k) ?? { contract: m.contract, tokenId: m.tokenId, at: new Set<string>(), came: false };
       for (const a of at) x.at.add(a);
       x.came ||= own.includes(m.to);
-      x.stays = own.includes(m.to);
       moved.set(k, x);
     }
     const onList = (x: { contract: string; tokenId: string }): Nft | undefined => state.nfts.find((y) => key(y) === key({ chainId: t.chainId, ...x }));
     const known = [...moved.values()].filter(onList);
     const fresh = [...moved.values()].filter((x) => x.came && !onList(x) && !s.hidden.has(key({ chainId: t.chainId, ...x }))).slice(0, PER_RECEIPT);
     const list = [...known, ...fresh];
+    if (!list.length) return session === s;
+    const block = await headOf(n, t.blockNumber ?? 0).catch(() => null);
+    if (block === null) return false;
     let ok = true;
-    /** NFTs that stay with the wallet by the logs, and that the network does not show there. */
-    let missing = false;
     for (let i = 0; i < list.length; i += 5) {
       if (session !== s) return false;
       const saves = await Promise.all(
-        list.slice(i, i + 5).map(async ({ contract, tokenId, at, stays }): Promise<(() => Promise<void>) | undefined> => {
+        list.slice(i, i + 5).map(async ({ contract, tokenId, at }): Promise<(() => Promise<void>) | undefined> => {
           const id = { chainId: t.chainId, contract, tokenId };
           const rev = s.rev.get(key(id)) ?? 0;
           const asked = [...new Set([...askedFor(id, own), ...at])];
@@ -606,21 +641,19 @@ export const createNfts = ({
             if (old) {
               const p = providerFor(n);
               try {
-                const holdings = await holdingsOf(n, p, contract, old.standard, BigInt(tokenId), own, asked);
+                const holdings = await holdingsOf(n, p, contract, old.standard, BigInt(tokenId), own, asked, block);
                 return holdings ? () => save(s, { ...id, standard: old.standard, collection: old.collection }, holdings, null, { rev }) : undefined;
               } finally {
                 p.destroy();
               }
             }
-            const r = await readNft(n, contract, BigInt(tokenId), own, asked);
+            const r = await readNft(n, contract, BigInt(tokenId), own, asked, block);
             // No NFT contract, not held now (sent on, or a log that lied), or an ad: nothing to keep.
-            if (!r?.holdings.length) {
-              missing ||= stays;
-              return undefined;
-            }
-            if (looksLikeAd(`${r.collection ?? ''} ${r.meta?.name ?? ''}`)) return undefined;
+            if (!r?.holdings.length || looksLikeAd(`${r.collection ?? ''} ${r.meta?.name ?? ''}`)) return undefined;
             // With no metadata yet it shows as it is, and a refresh asks for it again, and checks its name then.
             return async () => {
+              // The user added or hid it since: `save` writes nothing.
+              if ((s.rev.get(key(id)) ?? 0) !== rev || s.hidden.has(key(id))) return;
               if (!r.meta) await setUnnamed(s, key(id), true);
               await save(s, { ...id, standard: r.standard, collection: r.collection }, r.holdings, r.meta, r.meta ? { rev } : { rev, tried: Date.now() });
             };
@@ -632,26 +665,6 @@ export const createNfts = ({
       );
       // In the order of the logs, not of the answers.
       for (const write of saves) if (write) await change(s, write).catch(() => void (ok = false));
-    }
-    if (missing && ok && session === s) {
-      const left = (t.confirmedAt ?? 0) + settleMs - Date.now();
-      if (left > 0) {
-        // One more look, when each RPC has had the time to get the block.
-        const timer = setTimeout(() => {
-          s.failed.delete(t.id);
-          if (session === s) void work(s).catch(() => {});
-        }, left);
-        s.offs.push(() => clearTimeout(timer));
-        return false;
-      }
-      const p = providerFor(n);
-      try {
-        if ((await p.getBlockNumber()) < (t.blockNumber ?? 0)) return false;
-      } catch {
-        return false;
-      } finally {
-        p.destroy();
-      }
     }
     return ok && session === s;
   };
@@ -668,6 +681,18 @@ export const createNfts = ({
       const read = [...s.read];
       await change(s, () => setMeta(s.db, READ_KEY, JSON.stringify(read))).catch(() => {});
     }
+  };
+
+  /** Another run after a while for what an RPC did not have or did not answer: longer each time, and not for ever. */
+  const retryLater = (s: Session): void => {
+    clearTimeout(s.retry);
+    if ((!s.failed.size && !s.behind) || s.tries >= RETRIES) return;
+    s.retry = setTimeout(() => {
+      if (session !== s) return;
+      s.failed.clear();
+      s.all ||= s.behind;
+      void work(s).catch(() => {});
+    }, retryMs * 2 ** s.tries++);
   };
 
   /** One run at a time, so that an old read of an NFT does not write over a newer one. */
@@ -689,6 +714,7 @@ export const createNfts = ({
           }
           if (session === s) await readReceipts(s);
         } while (again && session === s);
+        if (session === s) retryLater(s);
       } finally {
         working = null;
         if (session === s && state.refreshing) set({ refreshing: false });
@@ -704,6 +730,7 @@ export const createNfts = ({
     if (!s) return Promise.reject(new Error('Unlock the wallet first.'));
     s.all = true;
     s.failed.clear();
+    s.tries = 0;
     return work(s);
   };
 
@@ -729,7 +756,11 @@ export const createNfts = ({
       s.sendSeen = true;
     }
     if (go) void refresh().catch(() => {});
-    else if (unread(s).length) void work(s).catch(() => {});
+    else if (unread(s).length) {
+      // A new transaction: what waits gets its tries again.
+      s.tries = 0;
+      void work(s).catch(() => {});
+    }
   };
 
   /** A `meta` value that is a list of texts; an empty one when it is not. */
@@ -751,7 +782,7 @@ export const createNfts = ({
       return () => listeners.delete(l);
     },
     open: (db) => {
-      const s: Session = { db, hidden: new Set(), refreshed: false, confirmed: new Set(), sendSeen: false, testnets: null, all: false, read: new Set(), failed: new Set(), unnamed: new Set(), offs: [], rev: new Map(), tried: new Map() };
+      const s: Session = { db, hidden: new Set(), refreshed: false, confirmed: new Set(), sendSeen: false, testnets: null, all: false, read: new Set(), failed: new Set(), unnamed: new Set(), behind: false, tries: 0, retry: undefined, offs: [], rev: new Map(), tried: new Map() };
       session = s;
       set({ phase: 'opening', nfts: [], refreshing: false, error: null });
       const done = queue.then(async () => {
@@ -801,6 +832,7 @@ export const createNfts = ({
     },
     close: () => {
       for (const off of session?.offs ?? []) off();
+      clearTimeout(session?.retry);
       session = null;
       again = false;
       set({ phase: 'locked', nfts: [], refreshing: false, error: null });

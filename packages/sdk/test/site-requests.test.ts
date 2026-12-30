@@ -83,7 +83,7 @@ const network = (key: string, chainId: number): NetworkInfo => ({
 const ANVIL_NET = network('custom-31337', 31337);
 const OTHER = network('custom-9', 9);
 
-const setup = async (list = [ANVIL_NET, OTHER], watchMs?: number) => {
+const setup = async (list = [ANVIL_NET, OTHER], watchMs?: number, lostMs?: number) => {
   const words = Wallet.createRandom().mnemonic!.phrase;
   const db = await openWalletDb(memorySql(), words);
   let active = list[0]!;
@@ -96,7 +96,7 @@ const setup = async (list = [ANVIL_NET, OTHER], watchMs?: number) => {
   await accounts.open(db, words);
   const sites = createSites();
   await sites.open(db, words);
-  const send = createSend({ networks, accounts, tokens, pollMs: 50, watchMs });
+  const send = createSend({ networks, accounts, tokens, pollMs: 50, watchMs, lostMs });
   await send.open(db, words);
   const requests = createSiteRequests({ sites, networks, send });
   await requests.open(db, words);
@@ -865,7 +865,7 @@ it('site requests: a broadcast that an RPC lost takes no nonce, and the status o
     },
   });
   try {
-    const w = await setup([{ ...ANVIL_NET, rpcUrls: [`http://127.0.0.1:${proxy.port}`] }], 500);
+    const w = await setup([{ ...ANVIL_NET, rpcUrls: [`http://127.0.0.1:${proxy.port}`] }], 500, 0);
     const site = await w.sites.connect(SITE, { verification: 'BROWSER' });
     await chain.send('anvil_setBalance', [site.address, `0x${parseEther('1').toString(16)}`]);
     const to = Wallet.createRandom().address;
