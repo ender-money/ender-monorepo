@@ -1152,12 +1152,15 @@ html .app > .layer.over, .layer.over .receive-in { background: none; }
 .request { flex: 1 1 auto; min-height: 0; }
 .request-details { overflow-y: auto; scrollbar-width: none; padding: 4px 20px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .request-actions { flex: none; margin-top: auto; display: grid; gap: 12px; border-top: 1px solid var(--line); padding: 14px 20px 18px; }
-/* The host always shows whole. It breaks after a dot; a part longer than the line breaks anywhere. */
+/* The host always shows whole. It breaks after a dot; a part longer than the line breaks anywhere. A very
+   long one is one small block of text, with no empty line ends, so that the question below keeps its place. */
 .request-host { position: relative; display: block; flex: none; padding: 14px 20px 16px; }
 .request-host > .icon-btn { position: absolute; right: 10px; top: 6px; }
 .request-host h2 { padding-right: 40px; font: 600 var(--size-page)/30px var(--font-ui); letter-spacing: -.02em; }
 .request-host h2 > span { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 .request-host[data-long] h2 { font: 600 var(--size-title)/22px var(--font-ui); letter-spacing: 0; }
+.request-host[data-long=very] h2 { font: 600 var(--size-label)/17px var(--font-ui); overflow-wrap: anywhere; word-break: break-all; }
+.request-host[data-long=very] h2 > span { display: inline; }
 .request-host p { margin-top: 2px; font: 400 var(--size-row)/21px var(--font-ui); color: var(--fg-2); }
 .request-host .request-dapp { display: flex; align-items: center; gap: 6px; margin-top: 10px; font: 500 var(--size-label)/18px var(--font-ui); color: var(--fg); }
 .request-dapp .icon { color: var(--success); }
@@ -1221,6 +1224,10 @@ html .app > .layer.over, .layer.over .receive-in { background: none; }
 .nft-pic { display: inline-grid; place-items: center; flex: none; overflow: hidden; border-radius: var(--radius-small); background: var(--surface-2); border: 1px solid var(--line); color: var(--fg-3); }
 .nft-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .nft-top { position: relative; display: grid; justify-items: center; gap: 0; padding: 16px 20px 10px; text-align: center; }
+/* The address of a holder, below a name that another address has too. */
+.nft-holder { display: block; }
+/* Its picture fills much of the sheet: a finger on it scrolls too. */
+.sheet:not(.fixed) .sheet-top.nft-top { touch-action: pan-y; }
 .nft-top > .icon-btn { position: absolute; right: 10px; top: 6px; }
 /* Smaller on a low screen, so that the details and the actions fit. */
 .nft-top > .nft-pic { width: min(224px, calc(var(--screen) * .27)) !important; height: auto !important; aspect-ratio: 1; border-radius: var(--radius-card); }

@@ -1,5 +1,5 @@
 /** What a site asks for, and the user's answer: in a sheet over the side panel, or in the request's own window. */
-import { useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { short } from '@ender/design';
 import { useStore } from '@ender/react';
 
@@ -79,7 +79,7 @@ export const SiteRequestHead = ({ request, onClose }: { request: SiteRequest; on
   const site = siteName(request.origin);
   const known = dappName(request.origin);
   return (
-    <header className="sheet-top request-host" data-long={site.length > 48 || undefined}>
+    <header className="sheet-top request-host" data-long={site.length > 100 ? 'very' : site.length > 48 || undefined}>
       {onClose && <IconButton icon="close" label="Close" onClick={onClose} />}
       <h2 data-origin>
         {site.split(/(?<=\.)/).map((part, i) => (
@@ -146,55 +146,62 @@ const Address = ({ label, address }: { label: string; address: string }) => (
   </KeyValue>
 );
 
-const RequestDetails = ({ request, error }: { request: SiteRequest; error: string | null }) => (
-  <div className="request-details">
-    {error !== null && (
-      <>
-        <Notice tone="negative">
-          <span data-part="refused">Ender could not send it. The network said: {error}</span>
-        </Notice>
-        {/insufficient funds|not enough/i.test(error) && <p className="caption">{fundsHint(request)}</p>}
-      </>
-    )}
-    {request.risk && <Notice tone="negative">{request.risk}</Notice>}
-    {request.kind === 'connect' ? (
-      <Card>
-        {request.name && !dappName(request.origin) && <KeyValue label="It calls itself">{request.name}</KeyValue>}
-        {/* The address is only for this site: new, or the one that it got before. */}
-        <Address label={request.known ? 'Its address, as before' : 'A new address for it'} address={request.address} />
-        <KeyValue label="It sees">This address and its funds</KeyValue>
-        <KeyValue label="Hidden">Everything else in your wallet</KeyValue>
-      </Card>
-    ) : request.kind === 'sign' ? (
-      <>
-        {request.typed && (
-          <>
-            {/* Above the two parts: they can fill the screen, and this line says what they can do. */}
-            <Caution help="With a permit, the site can move tokens from this address, with no other question. Sign only if you know what this message does.">It can be a permit: the site could then move your tokens.</Caution>
-            <p className="caption">
-              Domain
-              <Help name="Domain">The contract and the network that the signature is for.</Help>
-            </p>
-            <pre className="message" tabIndex={0} aria-label="The domain of the typed data" data-part="domain">
-              {request.typed.domain}
-            </pre>
-            <p className="caption">Message</p>
-          </>
-        )}
-        <pre className="message" tabIndex={0} aria-label="The message to sign" data-part="message">
-          {request.message}
-        </pre>
-        {!request.typed && <Caution help="A signature can give a site rights over this address.">Sign only a message that you understand.</Caution>}
+const RequestDetails = ({ request, error }: { request: SiteRequest; error: string | null }) => {
+  const box = useRef<HTMLDivElement>(null);
+  // The network's refusal is on top. A user who scrolled down before the send must see it.
+  useLayoutEffect(() => {
+    if (error !== null) box.current?.scrollTo(0, 0);
+  }, [error]);
+  return (
+    <div ref={box} className="request-details">
+      {error !== null && (
+        <>
+          <Notice tone="negative">
+            <span data-part="refused">Ender could not send it. The network said: {error}</span>
+          </Notice>
+          {/insufficient funds|not enough/i.test(error) && <p className="caption">{fundsHint(request)}</p>}
+        </>
+      )}
+      {request.risk && <Notice tone="negative">{request.risk}</Notice>}
+      {request.kind === 'connect' ? (
         <Card>
-          <Address label="Signs as" address={request.address} />
-          {request.typed && <KeyValue label="Type">{request.typed.primaryType}</KeyValue>}
+          {request.name && !dappName(request.origin) && <KeyValue label="It calls itself">{request.name}</KeyValue>}
+          {/* The address is only for this site: new, or the one that it got before. */}
+          <Address label={request.known ? 'Its address, as before' : 'A new address for it'} address={request.address} />
+          <KeyValue label="It sees">This address and its funds</KeyValue>
+          <KeyValue label="Hidden">Everything else in your wallet</KeyValue>
         </Card>
-      </>
-    ) : (
-      <TransactionPart request={request} />
-    )}
-  </div>
-);
+      ) : request.kind === 'sign' ? (
+        <>
+          {request.typed && (
+            <>
+              {/* Above the two parts: they can fill the screen, and this line says what they can do. */}
+              <Caution help="With a permit, the site can move tokens from this address, with no other question. Sign only if you know what this message does.">It can be a permit: the site could then move your tokens.</Caution>
+              <p className="caption">
+                Domain
+                <Help name="Domain">The contract and the network that the signature is for.</Help>
+              </p>
+              <pre className="message" tabIndex={0} aria-label="The domain of the typed data" data-part="domain">
+                {request.typed.domain}
+              </pre>
+              <p className="caption">Message</p>
+            </>
+          )}
+          <pre className="message" tabIndex={0} aria-label="The message to sign" data-part="message">
+            {request.message}
+          </pre>
+          {!request.typed && <Caution help="A signature can give a site rights over this address.">Sign only a message that you understand.</Caution>}
+          <Card>
+            <Address label="Signs as" address={request.address} />
+            {request.typed && <KeyValue label="Type">{request.typed.primaryType}</KeyValue>}
+          </Card>
+        </>
+      ) : (
+        <TransactionPart request={request} />
+      )}
+    </div>
+  );
+};
 
 /** What a user must do today to pay from a site's address: no form pays from it yet. */
 const fundsHint = (request: SiteRequest): string =>

@@ -1613,8 +1613,12 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
   await questionIn('transaction');
   // A simulation can say that it would fail: then the yes takes the box too.
   if (await page.$(`${sheet} .request .check`)) await page.locator(`${sheet} .request .check input`).click();
+  // The user reads the end of the details, and sends from there: the refusal, on top, must be in view.
+  await page.$$eval(`${sheet} .request details`, (all) => all.forEach((d) => (d.open = true)));
+  await page.$eval(`${sheet} .request-details`, (el) => (el.scrollTop = el.scrollHeight));
   await click('Send', 'button', sheet);
   await page.waitForSelector(`${sheet} [data-part="refused"]`, { visible: true, timeout: 30_000 });
+  check(await page.$eval(`${sheet} [data-part="refused"]`, (el) => el.getBoundingClientRect().top >= el.closest('.request-details').getBoundingClientRect().top), "the network's refusal is above what the question shows");
   const refusedText = await page.$eval(`${sheet} .request`, (el) => el.textContent);
   check(/insufficient funds/i.test(refusedText) && refusedText.includes('open Send, pay from one of your accounts') && refusedText.includes(B), `the refusal of a transaction with no funds says: ${refusedText}`);
   await shoot('site-transaction-no-funds');

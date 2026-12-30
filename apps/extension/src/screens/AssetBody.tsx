@@ -64,29 +64,59 @@ export const AssetBody = ({ about, note, of, onClose, children }: { about?: stri
   const { tokens, scans } = useStore(wallet.portfolio);
   const [tab, setTab] = useState<(typeof TABS)[number]['value']>('balances');
   const box = useRef<HTMLDivElement>(null);
-  /** The height of the sheet before the change of the tab. */
+  const balances = useRef<HTMLDivElement>(null);
+  const history = useRef<HTMLDivElement>(null);
+  /** The height of the sheet before the change of the tab, also in the middle of a motion. */
   const before = useRef(0);
+  const moves = useRef<Animation | null>(null);
   const sheet = (): HTMLElement | null | undefined => box.current?.closest('dialog');
   const show = (next: typeof tab): void => {
-    const el = sheet();
-    if (el) {
-      before.current = el.offsetHeight;
-      if (next === 'activity') el.style.setProperty('--tall', `${el.offsetHeight}px`);
-      else el.style.removeProperty('--tall');
-    }
+    before.current = sheet()?.offsetHeight ?? 0;
     setTab(next);
+  };
+  /** `--tall`: the height of the sheet with its balances, which the activity keeps. Measured with them in its place, before the next paint. */
+  const fit = (): void => {
+    const el = sheet();
+    const [list, other] = [balances.current, history.current];
+    if (!el || moves.current) return;
+    if (!list || !other) return void el.style.removeProperty('--tall');
+    const body = box.current!.closest('.sheet-body')!;
+    const place = body.scrollTop;
+    el.style.removeProperty('--tall');
+    [list.hidden, other.hidden] = [false, true];
+    const height = el.offsetHeight;
+    [list.hidden, other.hidden] = [true, false];
+    el.style.setProperty('--tall', `${height}px`);
+    body.scrollTop = place;
   };
   useLayoutEffect(() => {
     const el = sheet();
     const from = before.current;
     before.current = 0;
+    // A quick change back starts from where the sheet is, and ends the motion that runs.
+    moves.current?.cancel();
+    moves.current = null;
+    fit();
     if (!el || !from || from === el.offsetHeight || lessMotion()) return;
-    el.animate([{ height: `${from}px` }, { height: `${el.offsetHeight}px` }], { duration: motion.time.move, easing: `cubic-bezier(${motion.ease.join(',')})` });
+    const move = el.animate([{ height: `${from}px` }, { height: `${el.offsetHeight}px` }], { duration: motion.time.move, easing: `cubic-bezier(${motion.ease.join(',')})` });
+    moves.current = move;
+    move.onfinish = () => {
+      moves.current = null;
+      fit();
+    };
   }, [tab]);
-  // The dialog stays in the page after its content.
+  // The balances can change while the activity shows, and the window its size.
+  useLayoutEffect(fit);
   useEffect(() => {
     const el = sheet();
-    return () => void el?.style.removeProperty('--tall');
+    const again = (): void => fit();
+    window.addEventListener('resize', again);
+    return () => {
+      window.removeEventListener('resize', again);
+      // The dialog stays in the page after its content.
+      moves.current?.cancel();
+      el?.style.removeProperty('--tall');
+    };
   }, []);
   const entries = activity.filter((entry) => {
     if (entry.kind === 'nft') return false;
@@ -103,11 +133,11 @@ export const AssetBody = ({ about, note, of, onClose, children }: { about?: stri
         <Segmented label="Show" options={TABS} value={tab} onChange={show} />
       </div>
       {/* The balances stay on the page: a wallet that the user opened is still open after a look at the activity. */}
-      <div data-list="asset-balances" hidden={tab !== 'balances'}>
+      <div ref={balances} data-list="asset-balances" hidden={tab !== 'balances'}>
         {children}
       </div>
       {tab === 'activity' && (
-        <div data-list="asset-activity">
+        <div ref={history} data-list="asset-activity">
           {unread.length > 0 && <UnreadHistory scans={unread} />}
           {entries.length === 0 && unread.length === 0 && <p className="list-note">No activity yet.</p>}
           {entries.map((entry) => (

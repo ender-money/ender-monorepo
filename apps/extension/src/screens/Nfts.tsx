@@ -19,7 +19,8 @@ import { NetworkIcon } from '../ui/NetworkIcon';
 import { PRIVATE, hasPrivate, useWallet } from '../wallet';
 import type { Source } from '../send';
 import type { Nft, NftSendDraft, Review, TokenInfo } from '../wallet';
-import { publicAddresses } from '../wallet/addresses';
+import { publicAddresses, sameName } from '../wallet/addresses';
+import type { PublicAddress } from '../wallet/addresses';
 import { assetKey } from '../wallet/holdings';
 import { PRIVATE_NFT, entryKey, isFeeShort, nftImageSrc, nftKey, nftTitle } from '../wallet/nfts';
 import { KindMark, Pick, ReceiverField, UNFINISHED, chosenMark, feeText, useSources } from './form';
@@ -113,12 +114,15 @@ const NftFacts = ({ nft, holders }: { nft: Nft; holders: Array<{ address: string
   );
 };
 
-/** The name of a public address of the wallet, as the other screens name it, or the address cut short. */
-const useHolder = () => {
+const useAddresses = (): PublicAddress[] => {
   const wallet = useWallet();
   const { accounts } = useStore(wallet.accounts);
   const { sites } = useStore(wallet.sites);
-  const all = publicAddresses(accounts, sites);
+  return publicAddresses(accounts, sites);
+};
+/** A public address of the wallet, with its name as the other screens have it. */
+const useHolder = () => {
+  const all = useAddresses();
   return (address: string) => all.find((a) => a.address.toLowerCase() === address.toLowerCase());
 };
 
@@ -148,6 +152,7 @@ export const NftSheet = ({ entry, onClose }: { entry: string | null; onClose: ()
   const { nfts } = useStore(wallet.nfts);
   const { networks } = useStore(wallet.networks);
   const holderOf = useHolder();
+  const addresses = useAddresses();
   // The hide asks first: the question replaces the actions.
   const [hiding, setHiding] = useState<'ask' | 'busy' | null>(null);
   useEffect(() => setHiding(null), [entry]);
@@ -200,7 +205,10 @@ export const NftSheet = ({ entry, onClose }: { entry: string | null; onClose: ()
           <KeyValue label="Held by">
             <span className="with-mark">
               {holder ? <AddressMark entry={holder} size={22} /> : <Sigil seed={nft.owner} size={22} />}
-              {holder?.label ?? <span className="mono">{short(nft.owner)}</span>}
+              <span title={nft.owner}>
+                {holder?.label}
+                {(!holder || sameName(addresses, holder)) && <span className="mono nft-holder">{short(nft.owner)}</span>}
+              </span>
             </span>
           </KeyValue>
           <KeyValue label="Network">

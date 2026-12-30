@@ -12,6 +12,7 @@ import { onPrivateNetworks, sourcesOf } from '../src/send';
 import { PRIVATE, hasPrivate } from '../src/wallet';
 import type { Holding, TokenInfo } from '../src/wallet';
 import { nativeTokenOf, networkDraftOf, networksOf, tokenInfoOf } from '../src/wallet/adapt';
+import { sameName } from '../src/wallet/addresses';
 import { firstPublic, mostOf, notCounted, unpriced, worthOf, worthText } from '../src/wallet/holdings';
 
 /** A made-up key, in the path and in the query: never a real one. */
@@ -182,6 +183,14 @@ test('the actions of a group start with the token that the wallet has the most o
   // With no price it comes last, but it is better than nothing.
   expect(mostOf([odd, has({ amount: '0.001' })], tokens)).toBe('ETH');
   expect(mostOf([odd], tokens)).toBe('ethereum:0xodd');
+  // Less than a cent each: still the larger one.
+  expect(mostOf([has({ amount: '0.000000000000000001' }), has({ token: '0xweth', amount: '0.000002' })], tokens)).toBe('WETH');
   expect(mostOf([has({ amount: '0' })], tokens)).toBeUndefined();
   expect(mostOf([], tokens)).toBeUndefined();
+});
+
+test('a name that two addresses have does not say which one it is', () => {
+  const at = (address: string, label: string) => ({ address, label });
+  const all = [at('0x1', 'Savings'), at('0x2', 'Savings'), at('0x3', 'Payroll')];
+  expect(all.map((a) => sameName(all, a))).toEqual([true, true, false]);
 });

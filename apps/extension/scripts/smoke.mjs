@@ -712,6 +712,30 @@ try {
   if ((await settledHigh()) < fitted) errors.push('the activity makes the sheet of a group lower');
   await click('Balances', 'label', sheet);
   if ((await settledHigh()) !== fitted) errors.push('the sheet of a group does not go back to the height of its balances');
+  // The window can change while the activity shows. A quick change of the tab and back ends where it started, with no way up first.
+  const size = page.viewport();
+  const least = () => page.$eval(sheet, (el) => parseFloat(el.style.getPropertyValue('--tall')) || 0);
+  await page.setViewport({ ...size, height: 460 });
+  const low = await settledHigh();
+  await click('Activity', 'label', sheet);
+  await settledHigh();
+  if ((await least()) !== low) errors.push(`the activity in a low window keeps ${await least()} px, not the ${low} px of the balances`);
+  await page.setViewport(size);
+  await page.waitForFunction((s, fitted) => parseFloat(document.querySelector(s).style.getPropertyValue('--tall')) === fitted, { timeout: 3_000 }, sheet, fitted).catch(async () => errors.push(`after the window grew, the activity keeps ${await least()} px, not the ${fitted} px of the balances`));
+  await click('Balances', 'label', sheet);
+  await settledHigh();
+  const quick = await page.$eval(sheet, async (el) => {
+    const [balances, activity] = el.querySelectorAll('.tabrow input');
+    activity.click();
+    await new Promise((done) => setTimeout(done, 65));
+    balances.click();
+    await new Promise(requestAnimationFrame);
+    const from = el.offsetHeight;
+    let most = from;
+    for (const end = performance.now() + 400; performance.now() < end; await new Promise(requestAnimationFrame)) most = Math.max(most, el.offsetHeight);
+    return { grew: most - from, end: el.offsetHeight };
+  });
+  if (quick.grew > 1 || quick.end !== fitted) errors.push(`a quick change of the tab and back moves the sheet the wrong way: ${JSON.stringify(quick)}, ${fitted}`);
   await shoot('group-sheet');
   // A payment starts with the version that the wallet has the most of.
   await click('Send', 'button', sheet);
@@ -1223,6 +1247,28 @@ try {
     });
     if (problem) errors.push(problem);
   };
+  /** The longest host that a site can have, in a low window: it shows whole, with room for the question and its two answers. */
+  const checkLongHost = async (on, name) => {
+    const host = `${'wwwwwwwwwwww.'.repeat(18)}example.org:8080`;
+    const setHost = (host) => on.evaluate((host) => {
+      const saved = JSON.parse(localStorage.getItem('ender.mock.v13'));
+      localStorage.setItem('ender.mock.v13', JSON.stringify({ ...saved, requests: saved.requests.map((r) => ({ ...r, origin: `https://${host}` })) }));
+      dispatchEvent(new StorageEvent('storage', { key: 'ender.mock.v13' }));
+    }, host).then(() => on.waitForFunction((host) => document.querySelector('[data-origin]')?.textContent === host, { timeout: 5_000 }, host));
+    const size = on.viewport();
+    await on.setViewport({ width: 360, height: 600 });
+    await setHost(host);
+    await settle(on);
+    const seen = await on.evaluate(() => {
+      const whole = (el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0 && r.right <= innerWidth; };
+      const box = document.querySelector('.request').parentElement;
+      return { host: whole(document.querySelector('[data-origin]')), actions: whole(document.querySelector('.request-actions')), details: document.querySelector('.request-details').clientHeight, scrolls: box.scrollHeight - box.clientHeight };
+    });
+    if (!seen.host || !seen.actions || seen.details < 120 || seen.scrolls > 1) errors.push(`${name}: the longest host leaves no room for the question: ${JSON.stringify(seen)}`);
+    await shoot(`long-host-${name}`, on);
+    await setHost('app.example.org');
+    await on.setViewport(size);
+  };
   await page.bringToFront();
   await click('A site asks to send calls');
   const callsWindow = await (await browser.waitForTarget((t) => t.url().includes('/request.html?kind=calls'), { timeout: 20_000 })).asPage();
@@ -1234,6 +1280,7 @@ try {
   if (!(await callsWindow.$('[data-warning="danger"]')) || !(await callsWindow.$('[data-part="delegates"]'))) errors.push("the batch in the request window has no danger warning, or does not say that the address gets the account's code");
   await shoot('site-calls-window', callsWindow);
   await checkApprovalLayout(callsWindow);
+  await checkLongHost(callsWindow, 'window');
   const callsClosed = new Promise((done) => callsWindow.once('close', done));
   await callsWindow.locator('.request .check input').click();
   await callsWindow.locator('.request .btn-primary').click();
@@ -1315,6 +1362,7 @@ try {
   if (!(await page.$eval(`${sheet} [data-warning="danger"]`, (el) => el.closest('.notice-negative') !== null).catch(() => false))) errors.push('the danger warning of the batch is not in red');
   if (!(await page.$(`${sheet} .request .btn-primary[disabled]`))) errors.push('the batch with a danger warning takes a yes in one click');
   await shoot('site-calls');
+  await checkLongHost(page, 'sheet');
   await click('I read the warnings', 'label', sheet);
   await hold();
   await click('Send', 'button', sheet);
@@ -1818,6 +1866,7 @@ try {
   if (/\bsafe\b/i.test(nftSheet) || dollarValue.test(nftSheet)) errors.push(`the sheet of an NFT says "safe" or has a dollar value: ${nftSheet}`);
   await page.waitForFunction((sheet) => [...document.querySelectorAll(`${sheet} img`)].filter((i) => i.getAttribute('src').startsWith('data:image/')).length === 1, { timeout: 5_000 }, sheet).catch(() => errors.push('the sheet of an NFT does not show its picture'));
   if (await page.$(`${sheet} [data-sheet="nft"] a`)) errors.push('the sheet of an NFT has a link');
+  if ((await page.$eval(`${sheet} .nft-top`, (el) => getComputedStyle(el).touchAction)) !== 'pan-y') errors.push('a finger on the picture of an NFT does not scroll its sheet');
   await shoot('nft-sheet');
   // The send: a private address is refused in the form, before any request; more than the address holds too.
   await click('Send', 'button', sheet);
