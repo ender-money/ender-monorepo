@@ -6,7 +6,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useMemo, useR
 import { createPortal } from 'react-dom';
 import qrcode from 'qrcode-generator';
 import type { ButtonHTMLAttributes, CSSProperties, HTMLAttributes, InputHTMLAttributes, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
-import { avatarSvg, exactParts, icons, landscapeSvg, motion, rounded, usd, walletPalettes, addressPalette } from '@ender/design';
+import { avatarSvg, exactParts, icons, landscapeLayers, landscapeSvg, motion, rounded, usd, walletPalettes, addressPalette } from '@ender/design';
 import type { ChainFacts, IconName, IconShape, Round, WalletPalette } from '@ender/design';
 import { useSheetStep } from '../back';
 import { paletteStyle } from '../theme';
@@ -217,6 +217,15 @@ export const useLandscape = (address: string, layout: Parameters<typeof landscap
     return { '--landscape-day': image('light'), '--landscape-night': image('dark'), '--ground-day': day[5], '--ground-night': night[5] } as CSSProperties;
   }, [address, layout, palette, still]);
 };
+
+/** The parts of an account's place, as styles: `landscapeLayers` says what each one is. `colours`: `--top` and `--ground` go on above and below the pictures. */
+export const useLayers = (address: string, night: boolean, layout: 'home' | 'panorama', palette: WalletPalette) =>
+  useMemo(() => {
+    const { sky, hills, front, object, orb } = landscapeLayers(address, night ? 'dark' : 'light', layout, palette);
+    const image = (art: string) => ({ backgroundImage: 'url("data:image/svg+xml,' + encodeURIComponent(art) + '")' });
+    const colours = walletPalettes[palette][night ? 1 : 0];
+    return { sky: image(sky), hills: image(hills), front: image(front), object: image(object), orb, colours: { '--top': colours[0], '--ground': colours[5] } as CSSProperties };
+  }, [address, night, layout, palette]);
 
 /** A part of a whole, as a ring: `part` in percent. The words beside it say the same. */
 export const Ring = ({ part, size }: { part: number; size: number }) => (
@@ -997,22 +1006,41 @@ export const SheetTop = ({ leading, title, meta, value, onClose }: { leading: Re
   </div>
 );
 
-/** A QR code. Always dark on white, in both themes: a camera reads it best that way. */
-export const Qr = ({ text, size = 200, label }: { text: string; size?: number; label: string }) => {
-  const path = useMemo(() => {
-    const code = qrcode(0, 'M');
+/** The three big squares of a code: `[row, column]` of each one's corner. */
+const eyesOf = (count: number) => [[0, 0], [0, count - 7], [count - 7, 0]] as const;
+
+/**
+ * A QR code of dots, in the colour of the text around it, as large as its box. Give it a dark colour
+ * on a light ground, in both themes, with that ground on each side of it: some cameras cannot read a
+ * light code on a dark ground. Without `label` it is a picture only.
+ */
+export const Qr = ({ text, label }: { text: string; label?: string }) => {
+  const { d, count } = useMemo(() => {
+    // Level L for a long text, a 0zk address: its code has fewer and larger dots, and a camera reads those from
+    // farther away. What a higher level adds is for a code on paper, which can have damage.
+    const code = qrcode(0, text.length > 100 ? 'L' : 'M');
     code.addData(text);
     code.make();
     const count = code.getModuleCount();
+    const eyes = eyesOf(count);
     let d = '';
-    for (let row = 0; row < count; row++) for (let col = 0; col < count; col++) if (code.isDark(row, col)) d += `M${col} ${row}h1v1h-1z`;
+    for (let row = 0; row < count; row++) {
+      for (let col = 0; col < count; col++) {
+        if (!code.isDark(row, col) || eyes.some(([r, c]) => row >= r && row < r + 7 && col >= c && col < c + 7)) continue;
+        d += `M${col + 0.02} ${row + 0.5}a.48 .48 0 1 0 .96 0a.48 .48 0 1 0-.96 0`;
+      }
+    }
     return { d, count };
   }, [text]);
-  // Four modules of white on each side: the code's quiet zone.
   return (
-    <svg className="qr" width={size} height={size} viewBox={`-4 -4 ${path.count + 8} ${path.count + 8}`} shapeRendering="crispEdges" role="img" aria-label={label}>
-      <rect x={-4} y={-4} width={path.count + 8} height={path.count + 8} fill="#fff" />
-      <path d={path.d} fill="#000" />
+    <svg className="qr" viewBox={`0 0 ${count} ${count}`} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
+      <path d={d} />
+      {eyesOf(count).map(([row, col]) => (
+        <g key={`${row} ${col}`}>
+          <rect className="qr-ring" x={col + 0.5} y={row + 0.5} width={6} height={6} rx={1.85} />
+          <rect x={col + 2} y={row + 2} width={3} height={3} rx={1} />
+        </g>
+      ))}
     </svg>
   );
 };

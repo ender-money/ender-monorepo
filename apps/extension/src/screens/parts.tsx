@@ -1,5 +1,5 @@
 /** The parts that the screens of the open wallet share: the frame, a copy button, and what a transaction says of itself. */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ComponentProps, CSSProperties, FormEvent, ReactNode } from 'react';
 import { short } from '@ender/design';
 import type { ChainFacts, IconName } from '@ender/design';
@@ -16,25 +16,37 @@ import { amountOf, privatePart, tokenAt } from '../wallet/holdings';
 import type { Where } from '../wallet/holdings';
 import { nftImageSrc, sentTitle } from '../wallet/nfts';
 
-/**
- * A button that copies `text`. It says "Copied" for a short time. The browser can refuse the
- * clipboard, for example to a page that does not have the focus: the button then says so.
- */
-export const CopyButton = ({ text, children, ...button }: { text: string; children: string } & Pick<ComponentProps<typeof Button>, 'variant' | 'size' | 'block' | 'disabled'>) => {
-  const [state, setState] = useState<'idle' | 'copied' | 'refused'>('idle');
+/** Copies `text`, and says "copied" for a short time. The browser can refuse the clipboard, for example to a page that does not have the focus. */
+export const useCopy = (text: string) => {
+  // The answer is about the text that was copied. It can come late, when `text` is another one.
+  const [done, setDone] = useState<{ of: string; state: 'copied' | 'refused' } | null>(null);
+  const state = done?.of === text ? done.state : 'idle';
+  /** Only the last request has an answer. */
+  const last = useRef(0);
   useEffect(() => {
-    if (state !== 'copied') return;
-    const timer = setTimeout(() => setState('idle'), 1600);
+    if (done?.state !== 'copied') return;
+    const timer = setTimeout(() => setDone(null), 1600);
     return () => clearTimeout(timer);
-  }, [state]);
-  const copy = (): void =>
-    void navigator.clipboard.writeText(text).then(
-      () => setState('copied'),
-      () => setState('refused'),
-    );
+  }, [done]);
+  const copy = (): void => {
+    const request = ++last.current;
+    const answer = (state: 'copied' | 'refused') => (): void => {
+      if (request === last.current) setDone({ of: text, state });
+    };
+    void navigator.clipboard.writeText(text).then(answer('copied'), answer('refused'));
+  };
+  return { state, copy };
+};
+
+/** The browser did not give the clipboard. */
+export const CopyRefused = () => <Notice tone="negative">The browser did not allow the copy.</Notice>;
+
+/** A button that copies `text`. It says "Copied" for a short time, or that the browser refused. */
+export const CopyButton = ({ text, children, ...button }: { text: string; children: string } & Pick<ComponentProps<typeof Button>, 'variant' | 'size' | 'block' | 'disabled'>) => {
+  const { state, copy } = useCopy(text);
   return (
     <>
-      {state === 'refused' && <Notice tone="negative">The browser did not allow the copy.</Notice>}
+      {state === 'refused' && <CopyRefused />}
       <Button {...button} icon={state === 'copied' ? 'check' : 'copy'} onClick={copy}>
         {state === 'copied' ? 'Copied' : children}
       </Button>

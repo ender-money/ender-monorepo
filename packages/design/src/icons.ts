@@ -12,6 +12,7 @@ export type IconShape =
 export const icons = {
   send: [['path', 'M7 17 17 7M8 7h9v9']],
   receive: [['path', 'M17 7 7 17M16 17H7V8']],
+  share: [['circle', 6, 12, 2.6], ['circle', 17.5, 5.6, 2.6], ['circle', 17.5, 18.4, 2.6], ['path', 'M8.3 10.7l6.9-3.8M8.3 13.3l6.9 3.8']],
   back: [['path', 'M15 5l-7 7 7 7']],
   chevronDown: [['path', 'M6 9l6 6 6-6']],
   chevronRight: [['path', 'M9 6l6 6-6 6']],

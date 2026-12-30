@@ -5,7 +5,7 @@ export type { IconName, IconShape } from './icons';
 export { BLINK, EYE_16, EYE_32, EYE_COLORS, blinkClosure, eyeRows, eyeRuns } from './eye';
 export type { PixelArt, Run } from './eye';
 export { avatarSvg } from './avatar';
-export { addressPalette, landscapeSvg, paletteNames, walletPalettes } from './landscape';
+export { addressPalette, landscapeLayers, landscapeSvg, paletteNames, walletPalettes } from './landscape';
 export type { WalletPalette } from './landscape';
 export { sigilSvg } from './sigil';
 export type { SigilOptions } from './sigil';

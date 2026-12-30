@@ -104,9 +104,25 @@ const skyLight = {
   sun: { colour: '#ffcd77', spread: 4.6, stops: [[0, .65], [.22, .49], [.52, .19]] },
 } as const;
 
+type Layout = 'home' | 'banner' | 'panorama' | 'lock';
+
 /** The scene is shared by the address cover and both widths of the Home header.
  * Keep the lock screen independent of the address, even when a palette is saved. */
-export function landscapeSvg(address: string, theme: ThemeName, layout: 'home' | 'banner' | 'panorama' | 'lock' = 'home', palette?: WalletPalette, motion: 'still' | 'cycle' = 'still'): string {
+export function landscapeSvg(address: string, theme: ThemeName, layout: Layout = 'home', palette?: WalletPalette, motion: 'still' | 'cycle' = 'still'): string {
+  return draw(address, theme, layout, palette, motion, true).whole;
+}
+
+/** The same scene in parts, for a page that moves them and has its own sun or moon. Each part is a picture of the same
+ * size, from the back to the front: the sky, the hills, the water or the dunes, and the object. Nothing else is in them:
+ * no sun, no moon, no shade for texts. `orb`: the centre of the scene's own sun or moon, in parts of the picture's width
+ * and height, and its radius, in parts of the diagonal. */
+export function landscapeLayers(address: string, theme: ThemeName, layout: 'home' | 'panorama' = 'home', palette?: WalletPalette) {
+  const { sky, hills, front, object, orb } = draw(address, theme, layout, palette, 'still', false);
+  return { sky, hills, front, object, orb };
+}
+
+/** `veil`: the shade at the left, below the texts of Home. */
+function draw(address: string, theme: ThemeName, layout: Layout, palette: WalletPalette | undefined, motion: 'still' | 'cycle', veil: boolean) {
   const lock = layout === 'lock';
   const key = lock ? 'Ender valley' : address.trim().toLowerCase();
   const { colours, roll } = scene(key, palette);
@@ -126,7 +142,7 @@ export function landscapeSvg(address: string, theme: ThemeName, layout: 'home' |
   const size = featureSize(feature), shrink = banner ? .72 : 1;
   const ledge = Math.ceil(size.ground * shrink / 2) + 3;
   const shore = focus + (right ? -1 : 1) * Math.max(18 + peak * 2, (ledge + 9) / scale);
-  let body = `<defs>
+  const defs = `<defs>
     <linearGradient id="sky" x2="0" y2="1">
       <stop stop-color="${sky}"/><stop offset=".52" stop-color="${haze}"/><stop offset=".83" stop-color="${glow}"/>
     </linearGradient>
@@ -136,7 +152,8 @@ export function landscapeSvg(address: string, theme: ThemeName, layout: 'home' |
     </linearGradient>
     <linearGradient id="lake" x2="0" y2="1"><stop stop-color="${lock && !day ? far : glow}"/><stop offset="1" stop-color="${lock ? near : trees}"/></linearGradient>
   </defs>
-  <path fill="url(#sky)" d="M0 0H${width}V106H0Z"/>`;
+  `;
+  let body = `${defs}<path fill="url(#sky)" d="M0 0H${width}V106H0Z"/>`;
   // The full-window sky has its own sun or moon, sized independently of the window.
   if (!lock) {
     if (weather === 'aurora') {
@@ -158,7 +175,7 @@ export function landscapeSvg(address: string, theme: ThemeName, layout: 'home' |
       body += `<path fill="${day ? '#ffffff' : haze}" opacity=".55" d="${clouds}"/>`;
     }
   }
-  if (!lock) body += `<path fill="url(#veil)" d="M0 0H${width}V106H0Z"/>`;
+  if (!lock && veil) body += `<path fill="url(#veil)" d="M0 0H${width}V106H0Z"/>`;
   // The seed gives more places than the sky needs. The first ones that are free stay: at most 15, far
   // from each other, and none behind the texts, the edges or the moon.
   const rolls = lock ? 200 : weather === 'stars' ? 100 : weather === 'aurora' ? 36 : 0;
@@ -186,6 +203,7 @@ export function landscapeSvg(address: string, theme: ThemeName, layout: 'home' |
     const length = 9 + roll(19);
     body += `<path fill="${glow}" opacity=".32" d="M${a} ${b}h${length}v1H${a}ZM${a + 4} ${b - 1}h${length - 8}v1H${a + 4}Z"/>`;
   }
+  const horizon = body.length;
   // Heights use the same 180-column coordinates for all three layouts.
   function ridge(ink: string, baseline: number, altitude: (column: number) => number, rough = true) {
     let d = 'M0 ' + baseline;
@@ -229,6 +247,7 @@ export function landscapeSvg(address: string, theme: ThemeName, layout: 'home' |
       return 97 + 5 * Math.cos((a - focus) / 13) - Math.abs(a - focus) * .086;
     }, !smooth);
   }
+  const waterline = body.length;
   const inlet = lock ? 90 : shore;
   const dry = !lock && (terrain === 'desert' || terrain === 'hills');
   if (dry) {
@@ -288,7 +307,7 @@ export function landscapeSvg(address: string, theme: ThemeName, layout: 'home' |
       body += path(near, pine);
     }
   }
-  if (lock) return svg(width, 132, body);
+  if (lock) return { whole: svg(width, 132, body), sky: '', hills: '', front: '', object: '', orb: { x: 0, y: 0, r: 0 } };
   // Step down from the flat shelf into the bank. The island stops at the waterline.
   const centre = focus * scale;
   const slope = terrain === 'islands'
@@ -323,9 +342,17 @@ export function landscapeSvg(address: string, theme: ThemeName, layout: 'home' |
   }
   const sprite = featureSvg(feature, near, glow, `color-mix(in oklab, ${near} 68%, ${day ? far : glow})`);
   const wide = size.width * shrink / scale, high = size.height * shrink / (banner ? 60 : 132);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" shape-rendering="crispEdges">
-    ${terrainSvg}
-    ${orb}
-    <svg x="${100 * (focus - wide / 2) / 180}%" y="${100 * (103 / 132 - high)}%" width="${100 * wide / 180}%" height="${100 * high}%" viewBox="0 0 ${size.columns} ${size.rows}" preserveAspectRatio="xMidYMax meet">${right ? sprite : `<g transform="translate(${size.columns} 0) scale(-1 1)">${sprite}</g>`}</svg>
+  const object = `<svg x="${100 * (focus - wide / 2) / 180}%" y="${100 * (103 / 132 - high)}%" width="${100 * wide / 180}%" height="${100 * high}%" viewBox="0 0 ${size.columns} ${size.rows}" preserveAspectRatio="xMidYMax meet">${right ? sprite : `<g transform="translate(${size.columns} 0) scale(-1 1)">${sprite}</g>`}</svg>`;
+  const frame = (inside: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" shape-rendering="crispEdges">
+    ${inside}
   </svg>`;
+  return {
+    whole: frame(`${terrainSvg}\n    ${orb}\n    ${object}`),
+    // Below the horizon the sky goes on, for the time when the land is away.
+    sky: svg(width, 132, body.slice(0, horizon) + rect(glow, 0, 105, width, 27)),
+    hills: svg(width, 132, defs + body.slice(horizon, waterline)),
+    front: svg(width, 132, defs + body.slice(waterline)),
+    object: frame(object),
+    orb: { x: x / 180, y: y / 132, r: r / Math.hypot(width, 132) },
+  };
 }

@@ -128,6 +128,8 @@ try {
   const back = async (to = 'home') => {
     await page.locator('button[aria-label="Back"]').click();
     await screen(to);
+    // Home shows while its picture is still on its way back.
+    await page.waitForFunction(() => !document.querySelector('.layer.over'), { timeout: 5_000 });
   };
   /** A sheet, by the name of what it shows. One sheet is open at a time. */
   const sheet = 'dialog[open]';
@@ -256,9 +258,16 @@ try {
   };
 
   // Receive: the private address first, then one public address from the list, each as a code and as text.
+  await page.evaluate(() => (navigator.share = async (what) => (window.shared = what.text)));
+  // Home's picture grows into the screen, and home is gone after it.
+  await page.evaluate(() => {
+    window.arts = new Set();
+    window.artWatch = new MutationObserver(() => window.arts.add(document.querySelector('.receive')?.dataset.art));
+    window.artWatch.observe(document.querySelector('.app'), { subtree: true, childList: true, attributeFilter: ['data-art'] });
+  });
   await click('Receive');
   await screen('receive');
-  await pageMotion('push-page');
+  await page.waitForFunction(() => !document.querySelector('.receive[data-art]') && document.querySelector('.layer.base').hidden, { timeout: 5_000 });
   if (!(await text('[data-address="private"]')).startsWith('0zk1')) errors.push('receive does not show the private address');
   await shoot('receive');
   await page.locator('[data-pick="address"]').click();
@@ -280,11 +289,37 @@ try {
   if (!/^0x[0-9a-f]{40}$/.test(await text('[data-address="public"]'))) errors.push('receive does not show the public address');
   if (!(await text('[data-pick="address"]')).includes('Account 1')) errors.push('receive does not name the public address that it shows');
   if (!(await page.$('.qr path'))) errors.push('receive shows no code');
+  // The networks where the address works: a few icons, and the list with their names.
+  await page.locator('.receive-nets').click();
+  await sheetIs('receive-networks');
+  if (!/^Ethereum.*Add a network$/.test((await page.$$eval('dialog[open] .row .row-title', (titles) => titles.map((el) => el.textContent))).join())) errors.push(`the networks of the address are ${await text(sheet)}`);
+  await shoot('receive-networks');
+  await page.keyboard.press('Escape');
+  await sheetGone();
+  // The address opens and closes. A press on the code copies it, as the button does, and Share gives it to the browser.
+  const middle = () => page.$eval('.receive-address code span', (el) => parseFloat(getComputedStyle(el).fontSize) > 0);
+  if (await middle()) errors.push('receive shows the whole address before a press on it');
+  await page.locator('.receive-address').click();
+  if (!(await middle())) errors.push('receive does not show the whole address after a press on it');
+  await page.evaluate(() => (navigator.clipboard.writeText = async (what) => void (window.copied = what)));
+  await page.waitForSelector('.code-moon:not([data-down])');
+  await page.locator('.moon-code').click();
+  await page.waitForSelector('.actions button[aria-label="Copied"]', { timeout: 1_500 });
+  await page.locator('button[aria-label="Share the address"]').click();
+  const given = await page.evaluate(() => [window.copied, window.shared]);
+  if (given.some((what) => !/^0x[0-9a-fA-F]{40}$/.test(what))) errors.push(`receive copies and shares ${given}`);
+  await page.waitForSelector('button[aria-label="Copy the address"]');
   // The browser refuses the clipboard: the page says so, and has no error.
   await page.evaluate(() => (navigator.clipboard.writeText = () => Promise.reject(new DOMException('refused', 'NotAllowedError'))));
-  await click('Copy the address');
+  await page.locator('button[aria-label="Copy the address"]').click();
   await page.waitForSelector('.actions [role="alert"]', { timeout: 5_000 });
   await page.evaluate(() => delete navigator.clipboard.writeText);
+  await back();
+  const arts = await page.evaluate(() => (window.artWatch.disconnect(), [...window.arts].filter(Boolean).join()));
+  if (arts !== 'in,out') errors.push(`home's picture does not grow into receive and go back: ${arts}`);
+  await click('Send');
+  await screen('send');
+  await pageMotion('push-page');
   await back();
   await pageMotion('return-page');
 
