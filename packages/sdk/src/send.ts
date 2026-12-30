@@ -184,6 +184,8 @@ export type TxRecord = {
   commitments?: string[];
   /** From a site's address: the nonces that it takes (`nonces.ts`). */
   nonces?: number[];
+  /** A `site` transaction that was dropped, and that the user sent again: it is the user's now. */
+  byUser?: boolean;
 };
 
 export type SendState = {
@@ -254,11 +256,11 @@ export class SendError extends Error {
 const ERC20 = new Interface(['function transfer(address to, uint256 amount) returns (bool)']);
 
 /** What `transactions.metadata` keeps of a row: an NFT send's ID, what a swap buys and where it goes, a private spend's nullifiers and commitments, and the nonces of a site's address. */
-type Metadata = Pick<TxRecord, 'tokenId' | 'buy' | 'receiver' | 'toChainId' | 'arrival' | 'nullifiers' | 'commitments' | 'nonces'>;
-const metadataText = ({ tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments, nonces }: Metadata): string => JSON.stringify({ tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments, nonces });
+type Metadata = Pick<TxRecord, 'tokenId' | 'buy' | 'receiver' | 'toChainId' | 'arrival' | 'nullifiers' | 'commitments' | 'nonces' | 'byUser'>;
+const metadataText = ({ tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments, nonces, byUser }: Metadata): string => JSON.stringify({ tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments, nonces, byUser });
 const metadataOf = (metadata: string): Metadata => {
   try {
-    const { tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments, nonces } = JSON.parse(metadata) as { [K in keyof Metadata]?: unknown };
+    const { tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments, nonces, byUser } = JSON.parse(metadata) as { [K in keyof Metadata]?: unknown };
     return {
       ...(typeof tokenId === 'string' ? { tokenId } : {}),
       ...(typeof buy === 'string' || buy === null ? { buy } : {}),
@@ -268,6 +270,7 @@ const metadataOf = (metadata: string): Metadata => {
       ...(Array.isArray(nullifiers) ? { nullifiers: nullifiers.filter((x) => typeof x === 'string') } : {}),
       ...(Array.isArray(commitments) ? { commitments: commitments.filter((x) => typeof x === 'string') } : {}),
       ...(Array.isArray(nonces) ? { nonces: nonces.filter((x) => typeof x === 'number') } : {}),
+      ...(byUser === true ? { byUser } : {}),
     };
   } catch {
     return {};
@@ -629,7 +632,14 @@ export const createSend = ({
       const old = rowNow(s, fresh.id);
       // A lock came: the row would keep its old end while the transaction goes out again.
       if (!old) throw new SendError('The wallet was locked. Nothing was sent.', 'invalid');
-      if (isOpen(old)) await update(s, { ...old, status: 'pending', confirmedAt: null });
+      if (!isOpen(old)) return old;
+      const next: TxRecord = { ...old, status: 'pending', confirmedAt: null };
+      // The same transfer, fees and nonce as the site asked for: the same transaction, and a site must not replace it any more.
+      if (source === 'local' && old.kind === 'site' && !old.byUser) {
+        next.byUser = true;
+        await s.db.run('UPDATE transactions SET metadata = ? WHERE id = ?', [metadataText(next), next.id]);
+      }
+      await update(s, next);
       return old;
     });
     const mine = rowNow(s, fresh.id);
@@ -700,7 +710,9 @@ export const createSend = ({
       const asked = open.filter((r) => r.nonces!.some((x) => x >= nonce && !held.has(x)));
       const known = await Promise.all(asked.map(lookFor));
       asked.forEach((r, i) => known[i] === 'known' && r.nonces!.forEach((x) => held.add(x)));
-      let first = nonce;
+      let free = nonce;
+      while (held.has(free)) free++;
+      let first = free;
       while (Array.from({ length: count }, (_, i) => first + i).some((x) => held.has(x))) first++;
       // One that nobody has now, and no other transaction took its nonce, which is needed next. The watch
       // of a pending one decides if it is lost, and a new watch starts when the last one ended with no
@@ -710,16 +722,14 @@ export const createSend = ({
         const now = s && rowNow(s, r.id);
         if (now?.status === 'pending') watch(s!, now);
       }
-      if (unclear.length) throw new SendError('An earlier transaction from this address still waits for the network. Try again in a few minutes.', 'network');
+      // Nor past a free nonce, to find `count` in a row: the transaction would wait for that one for good.
+      if (unclear.length || first !== free) throw new SendError('An earlier transaction from this address still waits for the network. Try again in a few minutes.', 'network');
       return first;
     },
-    isUsers: async (chainId, address, nonce) => {
-      const { mined, open, runs } = takenOf(chainId, address);
-      if (runs.some((x) => x.user && x.nonces.includes(nonce))) return true;
-      const mine = [...mined, ...open].filter((t) => t.kind !== 'site' && t.nonces!.includes(nonce));
-      if (mine.some((t) => !isDropped(t))) return true;
-      const known = await Promise.all(mine.map(lookFor));
-      return known.some((k) => k === 'known' || k === 'silent');
+    holdsBack: (chainId, address, nonce, count) => {
+      const { open, runs } = takenOf(chainId, address);
+      const from = Math.max(nonce, count);
+      return open.some((t) => (t.kind !== 'site' || t.byUser) && t.nonces!.some((x) => x >= from)) || runs.some((x) => x.user && x.nonces.some((y) => y >= from));
     },
   };
 

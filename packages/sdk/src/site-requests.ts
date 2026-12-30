@@ -666,8 +666,10 @@ export const createSiteRequests = ({
             live();
             // The nonce only: the gas and the fees are the ones that the user saw.
             const tx = await wallet.populateTransaction(given);
-            // The site's own nonce replaces a transaction of the site, never one that the user started: the question does not say that.
-            if (given.nonce != null && (await send.nonces.isUsers(request.chainId, request.address, Number(given.nonce)))) throw new ProviderError(-32603, `The nonce ${given.nonce} is in use by another transaction of this address. Nothing was sent.`);
+            // A nonce that the site chose is for its own transactions, never for one that the user sent: the question does not say that.
+            if (given.nonce != null && send.nonces.holdsBack(request.chainId, request.address, Number(given.nonce), await provider.getTransactionCount(request.address, 'latest'))) {
+              throw new ProviderError(-32603, `Another transaction of this address still uses the nonce ${given.nonce} or a later one. Nothing was sent.`);
+            }
             // A batch takes two nonces: its own, and its authorization's (the next one).
             if (given.nonce == null) tx.nonce = await send.nonces.next(request.chainId, request.address, Number(tx.nonce), batch ? 2 : 1);
             if (batch) {
