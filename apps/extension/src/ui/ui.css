@@ -140,6 +140,10 @@ button { cursor: pointer; }
 .kv > .q { min-width: 0; margin-left: auto; font: 600 var(--size-body)/20px var(--font-ui); text-align: right; overflow-wrap: anywhere; }
 .kv > .q .mono { font-size: var(--size-label); }
 .kv-after { flex: none; max-width: 96px; text-align: right; color: var(--fg-2); font: 400 var(--size-label)/18px var(--font-ui); }
+/* A value with its picture, or with a button. */
+.with-mark { display: inline-flex; align-items: center; gap: 7px; vertical-align: middle; }
+.kv-copy { width: 28px; height: 28px; margin: -4px -6px -4px 0; }
+.kv-copy .icon { width: 16px; height: 16px; }
 /* A sentence, or a whole address: below its label. */
 .kv[data-stack] { display: grid; gap: 3px; padding: 8px 0; }
 .kv[data-stack] > .k { max-width: none; font: 500 var(--size-label)/18px var(--font-ui); }
@@ -896,7 +900,7 @@ html .app > .layer.over, .layer.over .receive-in { background: none; }
 /* ---------- sheets and codes ---------- */
 /* On the bottom edge of the wallet's screen, not of a tall panel: an anchor, because long content
    makes the screen taller than `--screen`. Chrome has anchors from version 125 (the manifest's minimum). */
-.sheet { position: fixed; inset: auto 0 0 0; position-anchor: --screen; bottom: anchor(bottom); width: 100%; max-width: 480px; max-height: calc(var(--screen) * 0.86); margin: 0 auto; padding: 0; border: 0; border-radius: var(--radius-sheet) var(--radius-sheet) 0 0; background: none; color: var(--fg); overflow: hidden; }
+.sheet { position: fixed; inset: auto 0 0 0; position-anchor: --screen; bottom: anchor(bottom); width: 100%; max-width: 480px; min-height: min(var(--tall, 0px), calc(var(--screen) * 0.86)); max-height: calc(var(--screen) * 0.86); margin: 0 auto; padding: 0; border: 0; border-radius: var(--radius-sheet) var(--radius-sheet) 0 0; background: none; color: var(--fg); overflow: hidden; }
 /* A closed sheet goes down, and it is on the page and in the top layer for that time. A close is faster than an open. */
 .sheet { --out: 240ms; transform: translateY(104%); pointer-events: none; transition: transform var(--out) cubic-bezier(.32, .72, 0, 1), display var(--out) allow-discrete, overlay var(--out) allow-discrete; }
 .sheet:not([open])::backdrop { pointer-events: none; }
@@ -929,8 +933,7 @@ html .app > .layer.over, .layer.over .receive-in { background: none; }
 .part > .row { width: 100%; min-height: 52px; margin: 0; padding: 0; }
 .q { font: 600 var(--size-body)/20px var(--font-ui); }
 .zero { color: var(--fg-3); font-weight: 400; }
-/* The sheet of a token or a group: one height, so that a change of the tab moves nothing. */
-.sheet:has(.asset) { height: min(calc(var(--screen) * 0.86), 680px); }
+/* The sheet of a token or a group: as high as its balances. `--tall`: at least this high while the activity shows (`AssetBody.tsx`). */
 .sheet-body:has(.asset) { display: flex; flex-direction: column; overflow-anchor: none; }
 .sheet-body:has(.asset)::before, .sheet-body:has(.asset) > * { flex-shrink: 0; }
 /* The headline has all its digits. The amount and the price are each one piece: the price goes to a second line before a number breaks. */
@@ -946,6 +949,7 @@ html .app > .layer.over, .layer.over .receive-in { background: none; }
 .asset-about { margin: 0 20px; padding: 12px 0 2px; border-top: 1px solid var(--line); color: var(--fg-2); font: 400 var(--size-label)/19px var(--font-ui); }
 .asset .tabrow { position: static; margin: 0; padding: 6px 6px 4px; background: none; backdrop-filter: none; }
 .asset-note { margin: 0 20px; padding: 8px 0; }
+.asset { padding-bottom: 8px; }
 /* A wallet that has the token, and its networks as branches (`WalletBranch.tsx`). `--n`: how many
    networks. `--stack`: the width of the icons in the closed button. `--land` of a network: when its
    icon lands. All icons start at one time, and a lower one goes further and lands later: they fan
@@ -1053,9 +1057,12 @@ html .app > .layer.over, .layer.over .receive-in { background: none; }
 .swap-info { display: flex; gap: 10px; margin: 18px 16px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-control); color: var(--fg-2); font-size: var(--size-label); }
 .swap-info strong { display: block; color: var(--fg); margin-bottom: 2px; }
 .swap-info .icon { flex: none; color: var(--accent); }
-.sheet-body:has([data-sheet=token], [data-sheet=railgun]) { scroll-padding-bottom: 80px; }
-.versions .row { min-height: 70px; }
-.sheet-body:has([data-sheet=token], [data-sheet=railgun]) .sheet-acts { position: sticky; z-index: 2; bottom: -14px; padding-block: 12px; border-top: 1px solid var(--line); background: var(--sheet); }
+/* The actions stay in view below what scrolls. */
+.sheet-body:has([data-sheet=token], [data-sheet=group], [data-sheet=nft], [data-sheet=railgun]) { scroll-padding-bottom: 80px; padding-bottom: 0; }
+.versions .row { min-height: 74px; }
+.sheet-body:has([data-sheet=token], [data-sheet=group], [data-sheet=railgun]) .sheet-acts, .sheet-foot { position: sticky; z-index: 2; bottom: 0; padding-block: 14px 18px; border-top: 1px solid var(--line); background: var(--sheet); }
+.sheet-foot { display: grid; gap: 12px; padding-inline: 20px; }
+.sheet-foot > .link { justify-self: center; }
 .to-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 10px 0 14px; }
 .to-row:has(.to-input) { padding-left: 18px; }
 .to-input { flex: 1; min-width: 0; height: 44px; padding: 0; border: 0; outline: 0; background: none; font: 500 var(--size-label)/20px var(--font-mono); text-overflow: ellipsis; }
@@ -1145,11 +1152,28 @@ html .app > .layer.over, .layer.over .receive-in { background: none; }
 .request { flex: 1 1 auto; min-height: 0; }
 .request-details { overflow-y: auto; scrollbar-width: none; padding: 4px 20px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .request-actions { flex: none; margin-top: auto; display: grid; gap: 12px; border-top: 1px solid var(--line); padding: 14px 20px 18px; }
-.request-site { display: flex; align-items: center; gap: 10px; }
-.request-site .row-title, .request-site .row-meta { white-space: normal; overflow-wrap: anywhere; }
-.request-network { display: flex; align-items: center; gap: 6px; margin: 4px 0; font: 500 var(--size-label)/18px var(--font-ui); overflow-wrap: anywhere; }
+/* The host always shows whole. It breaks after a dot; a part longer than the line breaks anywhere. */
+.request-host { position: relative; display: block; flex: none; padding: 14px 20px 16px; }
+.request-host > .icon-btn { position: absolute; right: 10px; top: 6px; }
+.request-host h2 { padding-right: 40px; font: 600 var(--size-page)/30px var(--font-ui); letter-spacing: -.02em; }
+.request-host h2 > span { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
+.request-host[data-long] h2 { font: 600 var(--size-title)/22px var(--font-ui); letter-spacing: 0; }
+.request-host p { margin-top: 2px; font: 400 var(--size-row)/21px var(--font-ui); color: var(--fg-2); }
+.request-host .request-dapp { display: flex; align-items: center; gap: 6px; margin-top: 10px; font: 500 var(--size-label)/18px var(--font-ui); color: var(--fg); }
+.request-dapp .icon { color: var(--success); }
+[data-screen="request"] > .request-host { padding-top: 22px; }
+[data-screen="request"] h2 { padding-right: 0; }
+/* What the site's address would lose and get. */
+.changes { display: grid; gap: 6px; padding: 8px 0; color: var(--fg-2); font: 400 var(--size-body)/20px var(--font-ui); }
+.changes > p:first-child { font-size: var(--size-label); line-height: 18px; }
+.changes > p:first-child, .change { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; }
+.changes > p:first-child b { font-weight: 500; }
+.change > span { flex: none; }
+.change > b { min-width: 0; color: var(--fg); font: 600 var(--size-heading)/26px var(--font-ui); text-align: right; overflow-wrap: anywhere; }
+.change[data-change=in] > b { color: var(--success); }
 .request .trio .btn { height: 46px; }
 .preview-line { display: block; overflow-wrap: anywhere; }
+.preview-line + .preview-line { margin-top: 6px; }
 .request .notice, .request .caption { overflow-wrap: anywhere; }
 .message { margin: 0; max-height: 150px; overflow: auto; padding: 12px 14px; border-radius: var(--radius-control); background: var(--surface); border: 1px solid var(--line); font: 400 var(--size-label)/19px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
@@ -1196,8 +1220,13 @@ html .app > .layer.over, .layer.over .receive-in { background: none; }
 /* An NFT's picture: the image that the wallet made, or a plain placeholder. Never a URL of the NFT. */
 .nft-pic { display: inline-grid; place-items: center; flex: none; overflow: hidden; border-radius: var(--radius-small); background: var(--surface-2); border: 1px solid var(--line); color: var(--fg-3); }
 .nft-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.nft-big { display: grid; justify-items: center; border-top: 0; }
-.nft-big .nft-pic { border-radius: var(--radius-card); }
+.nft-top { position: relative; display: grid; justify-items: center; gap: 0; padding: 16px 20px 10px; text-align: center; }
+.nft-top > .icon-btn { position: absolute; right: 10px; top: 6px; }
+/* Smaller on a low screen, so that the details and the actions fit. */
+.nft-top > .nft-pic { width: min(224px, calc(var(--screen) * .27)) !important; height: auto !important; aspect-ratio: 1; border-radius: var(--radius-card); }
+.nft-top > h2 { max-width: 100%; margin-top: 14px; font: 600 var(--size-heading)/26px var(--font-ui); overflow-wrap: anywhere; }
+.nft-top > p { max-width: 100%; color: var(--fg-2); font: 400 var(--size-body)/20px var(--font-ui); overflow-wrap: anywhere; }
+.nft-count { margin-left: 8px; color: var(--fg-2); }
 .nft-review { display: flex; align-items: center; gap: 12px; border-top: 0; }
 .nft-review .row-main { display: grid; min-width: 0; }
 .wrap { overflow-wrap: anywhere; white-space: normal; }
@@ -1427,9 +1456,8 @@ html.web .unlock-card .btn-primary:disabled { opacity: .65; }
   .side-rpc .live.off { background: var(--fg-3); animation: none; }
 
   /* A sheet is a dialog in the middle of the window. */
-  html.web .sheet { inset: 0; height: fit-content; max-width: 520px; max-height: min(86vh, 820px); margin: auto; border-radius: var(--radius-sheet); transform: translateY(18px) scale(0.98); opacity: 0; transition: transform var(--time-move) var(--ease), opacity var(--time-move), display var(--time-move) allow-discrete, overlay var(--time-move) allow-discrete; }
+  html.web .sheet { inset: 0; height: fit-content; max-width: 520px; min-height: min(var(--tall, 0px), 86vh); max-height: min(86vh, 820px); margin: auto; border-radius: var(--radius-sheet); transform: translateY(18px) scale(0.98); opacity: 0; transition: transform var(--time-move) var(--ease), opacity var(--time-move), display var(--time-move) allow-discrete, overlay var(--time-move) allow-discrete; }
   html.web .sheet[open] { transform: none; opacity: 1; }
-  html.web .sheet:has(.asset) { height: min(86vh, 680px); }
   @starting-style { html.web .sheet[open] { transform: translateY(18px) scale(0.98); opacity: 0; } }
   html.web .sheet-body { border-bottom: 1px solid var(--line-2); border-radius: var(--radius-sheet); box-shadow: var(--shadow-pop); }
   html.web .sheet-body::before { height: 6px; background: none; }
@@ -1442,3 +1470,4 @@ html.web .unlock-card .btn-primary:disabled { opacity: .65; }
   html.web .search-panel > :first-child { margin-top: 0; }
   html.web .search-results { flex-direction: column; }
 }
+.nowrap { white-space: nowrap; }

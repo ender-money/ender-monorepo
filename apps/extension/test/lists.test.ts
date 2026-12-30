@@ -12,7 +12,7 @@ import { onPrivateNetworks, sourcesOf } from '../src/send';
 import { PRIVATE, hasPrivate } from '../src/wallet';
 import type { Holding, TokenInfo } from '../src/wallet';
 import { nativeTokenOf, networkDraftOf, networksOf, tokenInfoOf } from '../src/wallet/adapt';
-import { firstPublic, notCounted, unpriced, worthOf, worthText } from '../src/wallet/holdings';
+import { firstPublic, mostOf, notCounted, unpriced, worthOf, worthText } from '../src/wallet/holdings';
 
 /** A made-up key, in the path and in the query: never a real one. */
 const KEYED = 'http://127.0.0.1:1/v3/made-up-key-0123456789?apikey=also-made-up';
@@ -169,4 +169,19 @@ test('the deposit to make private: the most valuable built-in token of an own ad
   expect(first(has({ network: 'sepolia' }))).toBeUndefined();
   expect(first(has({ owner: PRIVATE }))).toBeUndefined();
   expect(first(has({ token: '0xusdc', amount: '0.9' }))).toBeUndefined();
+});
+
+test('the actions of a group start with the token that the wallet has the most of, by its value', () => {
+  const token = (x: Partial<TokenInfo>): TokenInfo => ({ network: 'ethereum', address: null, symbol: 'ETH', name: 'Ether', decimals: 18, builtIn: true, price: 3000, ...x });
+  const tokens = [token({}), token({ network: 'arbitrum' }), token({ address: '0xweth', symbol: 'WETH' }), token({ address: '0xodd', symbol: 'ODD', builtIn: false, price: undefined })];
+  const has = (x: Partial<Holding>): Holding => ({ network: 'ethereum', token: null, owner: '0xme', amount: '1', ...x });
+  const odd = has({ token: '0xodd', amount: '1000000' });
+  // One asset is the sum of its networks and its holders, the private balance too.
+  expect(mostOf([has({ token: '0xweth', amount: '1.5' }), has({}), has({ network: 'arbitrum', owner: PRIVATE })], tokens)).toBe('ETH');
+  expect(mostOf([has({}), has({ token: '0xweth', amount: '1.5' })], tokens)).toBe('WETH');
+  // With no price it comes last, but it is better than nothing.
+  expect(mostOf([odd, has({ amount: '0.001' })], tokens)).toBe('ETH');
+  expect(mostOf([odd], tokens)).toBe('ethereum:0xodd');
+  expect(mostOf([has({ amount: '0' })], tokens)).toBeUndefined();
+  expect(mostOf([], tokens)).toBeUndefined();
 });

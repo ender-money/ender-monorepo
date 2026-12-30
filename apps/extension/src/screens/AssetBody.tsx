@@ -1,10 +1,11 @@
 /** What the sheet of a token and the sheet of a group have the same: the headline, the words about it, then its balances or its activity. */
-import { useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useStore } from '@ender/react';
 
 import { useNav } from '../nav';
-import { IconButton, Segmented, Signed, Usd, Veiled } from '../ui';
+import { motion } from '@ender/design';
+import { IconButton, Segmented, Signed, Usd, Veiled, lessMotion } from '../ui';
 import { useWallet } from '../wallet';
 import type { TokenInfo } from '../wallet';
 import { UnreadHistory } from './parts';
@@ -53,8 +54,8 @@ export const AssetHead = ({ mark, name, value, amount, symbol, price, note, onCl
 
 /**
  * `of`: true for a token that the sheet is about. `note`: what the total in the header does not
- * count, on both tabs as the header is. `children`: the balances. The sheet has one height
- * for both tabs (`.asset` in the CSS), so the tabs stay in their place.
+ * count, on both tabs as the header is. `children`: the balances. The sheet is as high as its
+ * balances. The activity can make it higher and never lower, so the tabs move at most one way.
  */
 export const AssetBody = ({ about, note, of, onClose, children }: { about?: string; note?: string | null; of: (token: TokenInfo) => boolean; onClose: () => void; children: ReactNode }) => {
   const wallet = useWallet();
@@ -62,6 +63,31 @@ export const AssetBody = ({ about, note, of, onClose, children }: { about?: stri
   const activity = useStore(wallet.activity);
   const { tokens, scans } = useStore(wallet.portfolio);
   const [tab, setTab] = useState<(typeof TABS)[number]['value']>('balances');
+  const box = useRef<HTMLDivElement>(null);
+  /** The height of the sheet before the change of the tab. */
+  const before = useRef(0);
+  const sheet = (): HTMLElement | null | undefined => box.current?.closest('dialog');
+  const show = (next: typeof tab): void => {
+    const el = sheet();
+    if (el) {
+      before.current = el.offsetHeight;
+      if (next === 'activity') el.style.setProperty('--tall', `${el.offsetHeight}px`);
+      else el.style.removeProperty('--tall');
+    }
+    setTab(next);
+  };
+  useLayoutEffect(() => {
+    const el = sheet();
+    const from = before.current;
+    before.current = 0;
+    if (!el || !from || from === el.offsetHeight || lessMotion()) return;
+    el.animate([{ height: `${from}px` }, { height: `${el.offsetHeight}px` }], { duration: motion.time.move, easing: `cubic-bezier(${motion.ease.join(',')})` });
+  }, [tab]);
+  // The dialog stays in the page after its content.
+  useEffect(() => {
+    const el = sheet();
+    return () => void el?.style.removeProperty('--tall');
+  }, []);
   const entries = activity.filter((entry) => {
     if (entry.kind === 'nft') return false;
     const { token, to } = tokensIn(entry, tokens);
@@ -70,11 +96,11 @@ export const AssetBody = ({ about, note, of, onClose, children }: { about?: stri
   // A network of these tokens whose private activity did not load: a list with no row says nothing then.
   const unread = scans.filter((s) => s.history !== null && tokens.some((t) => t.network === s.network && of(t)));
   return (
-    <div className="asset">
+    <div ref={box} className="asset">
       {about && <p className="asset-about">{about}</p>}
       {note && <p className="caption asset-note">{note}</p>}
       <div className="tabrow">
-        <Segmented label="Show" options={TABS} value={tab} onChange={setTab} />
+        <Segmented label="Show" options={TABS} value={tab} onChange={show} />
       </div>
       {/* The balances stay on the page: a wallet that the user opened is still open after a look at the activity. */}
       <div data-list="asset-balances" hidden={tab !== 'balances'}>
