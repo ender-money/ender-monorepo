@@ -1,5 +1,5 @@
 /** The parts that the screens of the open wallet share: the frame, a copy button, and what a transaction says of itself. */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ComponentProps, CSSProperties, FormEvent, ReactNode } from 'react';
 import { short } from '@ender/design';
 import type { ChainFacts, IconName } from '@ender/design';
@@ -21,16 +21,20 @@ export const useCopy = (text: string) => {
   // The answer is about the text that was copied. It can come late, when `text` is another one.
   const [done, setDone] = useState<{ of: string; state: 'copied' | 'refused' } | null>(null);
   const state = done?.of === text ? done.state : 'idle';
+  /** Only the last request has an answer. */
+  const last = useRef(0);
   useEffect(() => {
     if (done?.state !== 'copied') return;
     const timer = setTimeout(() => setDone(null), 1600);
     return () => clearTimeout(timer);
   }, [done]);
-  const copy = (): void =>
-    void navigator.clipboard.writeText(text).then(
-      () => setDone({ of: text, state: 'copied' }),
-      () => setDone({ of: text, state: 'refused' }),
-    );
+  const copy = (): void => {
+    const request = ++last.current;
+    const answer = (state: 'copied' | 'refused') => (): void => {
+      if (request === last.current) setDone({ of: text, state });
+    };
+    void navigator.clipboard.writeText(text).then(answer('copied'), answer('refused'));
+  };
   return { state, copy };
 };
 

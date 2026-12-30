@@ -54,11 +54,13 @@ const SEEN = 8;
 /** Every network where a payment to the address arrives. A wallet can have hundreds. `onAdd`: the address also works on networks that the wallet does not have yet. */
 const NetworkList = ({ chains, onAdd }: { chains: Network[]; onAdd?: () => void }) => {
   const [text, setText] = useState('');
-  const typed = text.trim().toLowerCase();
+  // The list can get short while it is open, and its search goes then.
+  const searches = chains.length > SEEN;
+  const typed = searches ? text.trim().toLowerCase() : '';
   const found = chains.filter((n) => `${n.shortName} ${n.name} ${n.chainId}`.toLowerCase().includes(typed));
   return (
     <div data-sheet="receive-networks">
-      {chains.length > SEEN && (
+      {searches && (
         <div className="account-search">
           <Field label="Search the networks" hideLabel icon="search" placeholder="Name or chain ID" autoComplete="off" spellCheck={false} data-autofocus={matchMedia('(pointer: fine)').matches || undefined} value={text} onText={setText}
             trailing={text ? <IconButton icon="close" label="Clear the search" onClick={() => setText('')} /> : undefined} />
@@ -107,6 +109,8 @@ export const Receive = ({ address: first, art, onArt }: { address?: string; art?
   };
   /** From the button the wave comes from below, and from a press on the code it comes from there. */
   const take = (at: readonly [number, number] = [50, 115]): void => {
+    // The last code still takes a press while it goes down, and the next address can be still to come.
+    if (!address) return;
     copy();
     setWave(({ n }) => ({ n: n + 1, at }));
   };
