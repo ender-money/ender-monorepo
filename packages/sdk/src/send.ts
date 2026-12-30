@@ -691,8 +691,8 @@ export const createSend = ({
       runs: [...running].filter((x) => x.chainId === chainId && x.account === account),
     };
   };
-  /** Whether the network has the transaction of a row now, `silent` when that is not clear. Asked at each send, and nothing is kept of the answer: what an RPC knew before says little of now. */
-  const lookFor = async (r: TxRecord): Promise<Known> => {
+  /** Whether the network has the transaction of a row now, `silent` when that is not clear. `counted`: the RPC's pending count has it. Asked at each send, and nothing is kept of the answer: what an RPC knew before says little of now. */
+  const lookFor = async (r: TxRecord, counted: boolean): Promise<Known> => {
     const n = networks.getState().networks.find((m) => m.chainId === r.chainId);
     if (!n) return 'silent';
     let known = await knownBy(n, r.hash!);
@@ -700,40 +700,47 @@ export const createSend = ({
       await new Promise((ok) => setTimeout(ok, pollMs));
       known = await knownBy(n, r.hash!);
     }
-    if (known !== 'known') return known;
+    if (known !== 'known' || counted) return known;
     // The RPC's count does not have it, and one node can still name one that is gone: two looks must agree.
     await new Promise((ok) => setTimeout(ok, pollMs));
     return (await knownBy(n, r.hash!)) === 'known' ? 'known' : 'silent';
   };
   const nonces: Nonces = {
     ...createTurns(),
-    next: async (chainId, address, nonce, count = 1) => {
+    next: async (chainId, address, { latest, pending }, count = 1) => {
       const s = session;
       const { mined, open, runs } = takenOf(chainId, address);
       /** The nonces that a transaction has for sure: in a block, on its way out now, or on the network. */
       const held = new Set([...mined, ...runs].flatMap((x) => x.nonces!));
-      const asked = open.filter((r) => r.nonces!.some((x) => x >= nonce && !held.has(x)));
-      const known = await Promise.all(asked.map(lookFor));
+      const asked = open.filter((r) => r.nonces!.some((x) => x >= latest && !held.has(x)));
+      const known = await Promise.all(asked.map((r) => lookFor(r, r.nonces!.every((x) => x < pending))));
       asked.forEach((r, i) => known[i] === 'known' && r.nonces!.forEach((x) => held.add(x)));
-      let free = nonce;
+      // Two with the same first nonce, on two nodes: only one of them comes in a block. When one is a
+      // batch, with a nonce more, nobody can say now which nonce is the next one.
+      const competing = asked.some(
+        (r, i) =>
+          known[i] === 'known' &&
+          open.some((q) => q.nonces![0] === r.nonces![0] && q.nonces!.length !== r.nonces!.length && (q.status === 'pending' || known[asked.indexOf(q)] === 'known')),
+      );
+      let free = pending;
       while (held.has(free)) free++;
       let first = free;
       while (Array.from({ length: count }, (_, i) => first + i).some((x) => held.has(x))) first++;
       // One that nobody has now, and no other transaction took its nonce, which is needed next. The watch
       // of a pending one decides if it is lost, and a new watch starts when the last one ended with no
-      // answer. A dropped one is lost, unless no RPC answers now.
-      const unclear = asked.filter((r, i) => (r.status === 'pending' || known[i] === 'silent') && r.nonces!.some((x) => x >= nonce && x < first + count && !held.has(x)));
+      // answer. A dropped one is lost, unless no RPC answers now, or the count still has its nonce.
+      const unclear = asked.filter((r, i) => (r.status === 'pending' || known[i] === 'silent' || r.nonces![0]! < pending) && r.nonces!.some((x) => x >= latest && x < first + count && !held.has(x)));
       for (const r of unclear) {
         const now = s && rowNow(s, r.id);
         if (now?.status === 'pending') watch(s!, now);
       }
       // Nor past a free nonce, to find `count` in a row: the transaction would wait for that one for good.
-      if (unclear.length || first !== free) throw new SendError('An earlier transaction from this address still waits for the network. Try again in a few minutes.', 'network');
+      if (unclear.length || competing || first !== free) throw new SendError('An earlier transaction from this address still waits for the network. Try again in a few minutes.', 'network');
       return first;
     },
     holdsBack: (chainId, address, nonce) => {
-      const { open, runs } = takenOf(chainId, address);
-      return open.some((t) => (t.kind !== 'site' || t.byUser) && t.nonces!.some((x) => x >= nonce)) || runs.some((x) => x.user && x.nonces.some((y) => y >= nonce));
+      const { mined, open, runs } = takenOf(chainId, address);
+      return [...mined, ...open].some((t) => (t.kind !== 'site' || t.byUser) && t.nonces!.some((x) => x >= nonce)) || runs.some((x) => x.user && x.nonces.some((y) => y >= nonce));
     },
   };
 
@@ -972,7 +979,7 @@ export const createSend = ({
                 : { type: delegates ? 4 : 2, maxFeePerGas: BigInt(p.maxFeePerGas!), maxPriorityFeePerGas: BigInt(p.maxPriorityFeePerGas!) };
             const tx = await signer.populateTransaction({ ...call(p), chainId: p.chainId, gasLimit: BigInt(p.gasLimit), ...fee });
             // The site can have sent one that this RPC does not know yet.
-            if (site) tx.nonce = await nonces.next(p.chainId, fromAddress, Number(tx.nonce));
+            if (site) tx.nonce = await nonces.next(p.chainId, fromAddress, { latest: await provider.getTransactionCount(fromAddress, 'latest'), pending: Number(tx.nonce) });
             // The address is the authority and the sender: the chain takes the transaction's nonce
             // first, so the authorization carries the next one.
             if (p.call?.delegateTo) {

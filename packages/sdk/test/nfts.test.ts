@@ -449,12 +449,12 @@ it("nfts: a site's transaction with a nonce of its own does not replace the user
     expect(await w.nonceOf(first.hash!)).toBe(1);
     // A restart: a new send service knows the nonces from the history.
     let again = await w.sender();
-    expect([again.nonces.holdsBack(31337, w.site, 0), again.nonces.holdsBack(31337, w.site, 1), await again.nonces.next(31337, w.site, 0)]).toEqual([true, false, 2]);
+    expect([again.nonces.holdsBack(31337, w.site, 0), again.nonces.holdsBack(31337, w.site, 1), await again.nonces.next(31337, w.site, { latest: 0, pending: 0 })]).toEqual([true, false, 2]);
     await again.close();
     // Behind an RPC that finds neither of them: no nonce, not one of theirs.
     again = await w.sender(late.nets);
     expect([again.nonces.holdsBack(31337, w.site, 0), again.nonces.holdsBack(31337, w.site, 1)]).toEqual([true, false]);
-    await expect(again.nonces.next(31337, w.site, 0)).rejects.toThrow(WAITS);
+    await expect(again.nonces.next(31337, w.site, { latest: 0, pending: 0 })).rejects.toThrow(WAITS);
     await again.close();
     await chain.send('evm_mine', []);
     expect(await w.mined(hash)).toBe(true);
@@ -594,6 +594,88 @@ it('nfts: one wrong answer of the RPC neither opens a gap nor lets a site replac
   } finally {
     await w.end();
     await rpc.stop();
+  }
+}, 30_000);
+
+it('nfts: a pending count that still has a lost send does not put the next one behind a gap', async () => {
+  let stale = false;
+  const rpc = rpcWith({
+    answer: (c, a) => {
+      if (stale && c.method === 'eth_getTransactionCount' && c.params[1] === 'pending') a.result = '0x1';
+    },
+  });
+  const w = await pending(rpc.nets, 300);
+  try {
+    const preview = await w.nfts.preview(w.draft);
+    const lost = await w.pay();
+    await chain.send('anvil_dropTransaction', [lost.hash]);
+    stale = true;
+    await expect(w.send.send(preview)).rejects.toThrow(WAITS);
+    // Also once its watch says that it is lost.
+    await until(() => w.send.getState().transactions[0]?.status === 'failed');
+    await expect(w.send.send(preview)).rejects.toThrow(WAITS);
+    stale = false;
+    const hash = await w.send.send(preview);
+    expect(await w.nonceOf(hash)).toBe(0);
+    // With a right count, the next one follows at once.
+    const next = await w.pay();
+    expect(await w.nonceOf(next.hash!)).toBe(1);
+  } finally {
+    await w.end();
+    await rpc.stop();
+  }
+}, 30_000);
+
+it('nfts: a batch and its replacement on two nodes: the next send waits until one of them is in a block', async () => {
+  const kept = new Map<string, unknown>();
+  // The second node keeps the batch.
+  const rpc = rpcWith({
+    answer: (c, a) => {
+      if (c.method !== 'eth_getTransactionByHash') return;
+      a.result ??= kept.get(c.params[0] as string) ?? null;
+    },
+  });
+  const w = await pending(rpc.nets);
+  try {
+    const preview = await w.nfts.preview(w.draft);
+    const signer = w.sites.signerAt(w.site).connect(chain);
+    const signed = await signer.signTransaction(await signer.populateTransaction({ to: w.draft.to, value: 1n, nonce: 0 }));
+    await w.send.submit(LOCAL, signed, { chainId: 31337, kind: 'site', to: w.site, token: null, symbol: 'ETH', decimals: 18, amount: '1', nonces: [0, 1] }, w.site, 'site');
+    const batch = Transaction.from(signed).hash!;
+    kept.set(batch, await chain.send('eth_getTransactionByHash', [batch]));
+    expect(kept.get(batch)).toBeTruthy();
+    const instead = await w.pay('0x0', '0x2e90edd000');
+    expect(await w.nonceOf(instead.hash!)).toBe(0);
+    await expect(w.send.send(preview)).rejects.toThrow(WAITS);
+    await chain.send('evm_mine', []);
+    await until(() => w.send.getState().transactions.some((t) => t.hash === instead.hash && t.status === 'confirmed'));
+    const sent = await w.send.send(preview);
+    expect(await w.nonceOf(sent)).toBe(1);
+  } finally {
+    await w.end();
+    await rpc.stop();
+  }
+}, 30_000);
+
+it('nfts: a site does not replace a send of the user that a reorg took out of its block', async () => {
+  const w = await pending();
+  try {
+    const hash = await w.send.send(await w.nfts.preview(w.draft));
+    const raw = Transaction.from(await chain.getTransaction(hash)).serialized;
+    await chain.send('evm_mine', []);
+    await until(() => w.send.getState().transactions[0]?.status === 'confirmed');
+    await chain.send('anvil_rollback', [1]);
+    // It waits again.
+    await chain.send('eth_sendRawTransaction', [raw]).catch(() => null);
+    expect(await chain.getTransactionCount(w.site, 'latest')).toBe(0);
+    expect((await w.pay('0x0', '0x2e90edd000')).error).toBe(IN_USE);
+    await chain.send('evm_mine', []);
+    expect(await w.mined(hash)).toBe(true);
+    // In a block again: the site goes on after it.
+    const next = await w.pay('0x1');
+    expect(await w.nonceOf(next.hash!)).toBe(1);
+  } finally {
+    await w.end();
   }
 }, 30_000);
 
@@ -745,9 +827,9 @@ it('nfts: a dropped send that goes out again and is lost gives its nonce back af
     await w.send.close();
     // Nobody can say yet; when its new watch ends, the nonce is free.
     await w.send.open(w.db, w.words);
-    await expect(w.send.nonces.next(31337, w.site, 0)).rejects.toThrow(WAITS);
+    await expect(w.send.nonces.next(31337, w.site, { latest: 0, pending: 0 })).rejects.toThrow(WAITS);
     await until(() => w.send.getState().transactions[0]?.status === 'failed');
-    expect(await w.send.nonces.next(31337, w.site, 0)).toBe(0);
+    expect(await w.send.nonces.next(31337, w.site, { latest: 0, pending: 0 })).toBe(0);
   } finally {
     await w.end();
     await rpc.stop();

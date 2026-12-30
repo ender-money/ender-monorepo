@@ -667,14 +667,15 @@ export const createSiteRequests = ({
             // The nonce only: the gas and the fees are the ones that the user saw.
             const tx = await wallet.populateTransaction(given);
             // A nonce that the site chose is for its own transactions, never for one that the user sent: the question does not say that.
+            const latest = await provider.getTransactionCount(request.address, 'latest');
             if (given.nonce != null) {
               const nonce = Number(given.nonce);
               // In a block already: the network would refuse it, and a count that is wrong must not let it by.
-              if (nonce < (await provider.getTransactionCount(request.address, 'latest'))) throw new ProviderError(-32603, `The nonce ${nonce} is used already. Nothing was sent.`);
+              if (nonce < latest) throw new ProviderError(-32603, `The nonce ${nonce} is used already. Nothing was sent.`);
               if (send.nonces.holdsBack(request.chainId, request.address, nonce)) throw new ProviderError(-32603, `Another transaction of this address still uses the nonce ${nonce} or a later one. Nothing was sent.`);
             }
             // A batch takes two nonces: its own, and its authorization's (the next one).
-            if (given.nonce == null) tx.nonce = await send.nonces.next(request.chainId, request.address, Number(tx.nonce), batch ? 2 : 1);
+            if (given.nonce == null) tx.nonce = await send.nonces.next(request.chainId, request.address, { latest, pending: Number(tx.nonce) }, batch ? 2 : 1);
             if (batch) {
               // The address's code now: an authorization would replace a delegation that other software set after the question.
               const now = delegationOf(await provider.getCode(request.address));
