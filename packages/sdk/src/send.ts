@@ -682,9 +682,11 @@ export const createSend = ({
     if (state.phase !== 'ready') throw new SendError('The history of the transactions is not open. Nothing was sent.', 'invalid');
     const account = address.toLowerCase();
     const rows = state.transactions.filter((t) => t.chainId === chainId && t.account === account && t.nonces);
-    // In a block a moment ago: the RPC's count can be from before it. Not older ones: a local chain can start again from nothing.
-    const mined = rows.filter((t) => t.blockNumber !== null && (t.confirmedAt ?? 0) > Date.now() - WATCH_MS);
+    const confirmed = rows.filter((t) => t.blockNumber !== null);
+    // In a block a moment ago: the RPC's count can be from before it.
+    const mined = confirmed.filter((t) => (t.confirmedAt ?? 0) > Date.now() - WATCH_MS);
     return {
+      confirmed,
       mined,
       /** Pending or dropped: a dropped one can come back from another node. Not one whose own nonce another transaction took in a block. */
       open: rows.filter((t) => isOpen(t) && !mined.some((m) => m.nonces!.includes(t.nonces![0]!))),
@@ -709,10 +711,13 @@ export const createSend = ({
     ...createTurns(),
     next: async (chainId, address, { latest, pending }, count = 1) => {
       const s = session;
-      const { mined, open, runs } = takenOf(chainId, address);
+      const { confirmed, mined, open, runs } = takenOf(chainId, address);
       /** The nonces that a transaction has for sure: in a block, on its way out now, or on the network. */
-      const held = new Set([...mined, ...runs].flatMap((x) => x.nonces!));
-      const asked = open.filter((r) => r.nonces!.some((x) => x >= latest && !held.has(x)));
+      const held = new Set([...mined.filter((x) => x.nonces![0]! < latest), ...runs].flatMap((x) => x.nonces!));
+      // Each one that the count of the blocks does not have. An unfinished one below it lost its nonce to
+      // another, and a batch its second nonce with it. A confirmed one above it: the RPC is behind, a reorg
+      // took it out of its block, or a local chain started again from nothing.
+      const asked = [...confirmed, ...open].filter((r) => r.nonces![0]! >= latest && r.nonces!.some((x) => !held.has(x)));
       const known = await Promise.all(asked.map((r) => lookFor(r, r.nonces!.every((x) => x < pending))));
       asked.forEach((r, i) => known[i] === 'known' && r.nonces!.forEach((x) => held.add(x)));
       // Two with the same first nonce, on two nodes: only one of them comes in a block. When one is a
@@ -729,7 +734,9 @@ export const createSend = ({
       // One that nobody has now, and no other transaction took its nonce, which is needed next. The watch
       // of a pending one decides if it is lost, and a new watch starts when the last one ended with no
       // answer. A dropped one is lost, unless no RPC answers now, or the count still has its nonce.
-      const unclear = asked.filter((r, i) => (r.status === 'pending' || known[i] === 'silent' || r.nonces![0]! < pending) && r.nonces!.some((x) => x >= latest && x < first + count && !held.has(x)));
+      // One that was in a block long ago, and that every RPC answers about, is of a chain that is gone.
+      const waits = (r: TxRecord) => (r.blockNumber === null ? r.status === 'pending' || r.nonces![0]! < pending : mined.includes(r));
+      const unclear = asked.filter((r, i) => (known[i] === 'silent' || waits(r)) && r.nonces!.some((x) => x < first + count && !held.has(x)));
       for (const r of unclear) {
         const now = s && rowNow(s, r.id);
         if (now?.status === 'pending') watch(s!, now);
@@ -738,9 +745,12 @@ export const createSend = ({
       if (unclear.length || competing || first !== free) throw new SendError('An earlier transaction from this address still waits for the network. Try again in a few minutes.', 'network');
       return first;
     },
-    holdsBack: (chainId, address, nonce) => {
-      const { mined, open, runs } = takenOf(chainId, address);
-      return [...mined, ...open].some((t) => (t.kind !== 'site' || t.byUser) && t.nonces!.some((x) => x >= nonce)) || runs.some((x) => x.user && x.nonces.some((y) => y >= nonce));
+    holdsBack: async (chainId, address, nonce) => {
+      const { confirmed, mined, open, runs } = takenOf(chainId, address);
+      const users = (list: TxRecord[]) => list.filter((t) => (t.kind !== 'site' || t.byUser) && t.nonces!.some((x) => x >= nonce));
+      if (users([...mined, ...open]).length || runs.some((x) => x.user && x.nonces.some((y) => y >= nonce))) return true;
+      // In a block long ago, but the count does not have it: does it wait again, or is it of a local chain that started again?
+      return (await Promise.all(users(confirmed).map((r) => lookFor(r, true)))).some((k) => k !== 'unknown');
     },
   };
 

@@ -449,11 +449,11 @@ it("nfts: a site's transaction with a nonce of its own does not replace the user
     expect(await w.nonceOf(first.hash!)).toBe(1);
     // A restart: a new send service knows the nonces from the history.
     let again = await w.sender();
-    expect([again.nonces.holdsBack(31337, w.site, 0), again.nonces.holdsBack(31337, w.site, 1), await again.nonces.next(31337, w.site, { latest: 0, pending: 0 })]).toEqual([true, false, 2]);
+    expect([await again.nonces.holdsBack(31337, w.site, 0), await again.nonces.holdsBack(31337, w.site, 1), await again.nonces.next(31337, w.site, { latest: 0, pending: 0 })]).toEqual([true, false, 2]);
     await again.close();
     // Behind an RPC that finds neither of them: no nonce, not one of theirs.
     again = await w.sender(late.nets);
-    expect([again.nonces.holdsBack(31337, w.site, 0), again.nonces.holdsBack(31337, w.site, 1)]).toEqual([true, false]);
+    expect([await again.nonces.holdsBack(31337, w.site, 0), await again.nonces.holdsBack(31337, w.site, 1)]).toEqual([true, false]);
     await expect(again.nonces.next(31337, w.site, { latest: 0, pending: 0 })).rejects.toThrow(WAITS);
     await again.close();
     await chain.send('evm_mine', []);
@@ -657,45 +657,74 @@ it('nfts: a batch and its replacement on two nodes: the next send waits until on
   }
 }, 30_000);
 
-it('nfts: a site does not replace a send of the user that a reorg took out of its block', async () => {
+it('nfts: a site does not replace a send of the user that a reorg took out of its block, also long after; a lost one leaves no gap', async () => {
   const w = await pending();
+  const row = () => w.send.getState().transactions.find((t) => t.kind !== 'site');
+  const old = async () => {
+    await w.send.close();
+    await w.db.run('UPDATE transactions SET confirmed_at = ? WHERE confirmed_at IS NOT NULL', [Date.now() - 3_600_000]);
+    await w.send.open(w.db, w.words);
+  };
   try {
     const hash = await w.send.send(await w.nfts.preview(w.draft));
     const raw = Transaction.from(await chain.getTransaction(hash)).serialized;
     await chain.send('evm_mine', []);
-    await until(() => w.send.getState().transactions[0]?.status === 'confirmed');
+    await until(() => row()?.status === 'confirmed');
     await chain.send('anvil_rollback', [1]);
     // It waits again.
     await chain.send('eth_sendRawTransaction', [raw]).catch(() => null);
     expect(await chain.getTransactionCount(w.site, 'latest')).toBe(0);
+    expect((await w.pay('0x0', '0x2e90edd000')).error).toBe(IN_USE);
+    await old();
     expect((await w.pay('0x0', '0x2e90edd000')).error).toBe(IN_USE);
     await chain.send('evm_mine', []);
     expect(await w.mined(hash)).toBe(true);
     // In a block again: the site goes on after it.
     const next = await w.pay('0x1');
     expect(await w.nonceOf(next.hash!)).toBe(1);
+    await chain.send('evm_mine', []);
+    await until(() => w.send.getState().transactions.some((t) => t.hash === next.hash && t.status === 'confirmed'));
+
+    // The reorg loses the site's one: nothing goes past its nonce. Long after, as on a local chain that started again, its nonce is free.
+    await chain.send('anvil_rollback', [1]);
+    await chain.send('anvil_dropAllTransactions', []);
+    expect(await chain.getTransactionCount(w.site, 'pending')).toBe(1);
+    expect((await w.pay()).error).toBe(WAITS);
+    await old();
+    const again = await w.pay();
+    expect(await w.nonceOf(again.hash!)).toBe(1);
   } finally {
     await w.end();
   }
 }, 30_000);
 
 it('nfts: a batch that a mined transaction replaced does not hold its second nonce', async () => {
-  const w = await pending();
-  try {
-    // As a batch's row: its own nonce, and its authorization's.
-    const signer = w.sites.signerAt(w.site).connect(chain);
-    const signed = await signer.signTransaction(await signer.populateTransaction({ to: w.draft.to, value: 1n, nonce: 0 }));
-    await w.send.submit(LOCAL, signed, { chainId: 31337, kind: 'site', to: w.site, token: null, symbol: 'ETH', decimals: 18, amount: '1', nonces: [0, 1] }, w.site, 'site');
-    const instead = await w.pay('0x0', '0x2e90edd000');
-    expect(await w.nonceOf(instead.hash!)).toBe(0);
-    await chain.send('evm_mine', []);
-    await until(() => w.send.getState().transactions.some((t) => t.hash === instead.hash && t.status === 'confirmed'));
-    const sent = await w.send.send(await w.nfts.preview(w.draft));
-    expect(await w.nonceOf(sent)).toBe(1);
-    await chain.send('evm_mine', []);
-    expect(await w.mined(sent)).toBe(true);
-  } finally {
-    await w.end();
+  for (const old of [false, true]) {
+    const w = await pending(networks, old ? 300 : undefined);
+    try {
+      // As a batch's row: its own nonce, and its authorization's.
+      const signer = w.sites.signerAt(w.site).connect(chain);
+      const signed = await signer.signTransaction(await signer.populateTransaction({ to: w.draft.to, value: 1n, nonce: 0 }));
+      await w.send.submit(LOCAL, signed, { chainId: 31337, kind: 'site', to: w.site, token: null, symbol: 'ETH', decimals: 18, amount: '1', nonces: [0, 1] }, w.site, 'site');
+      const instead = await w.pay('0x0', '0x2e90edd000');
+      expect(await w.nonceOf(instead.hash!)).toBe(0);
+      await chain.send('evm_mine', []);
+      await until(() => w.send.getState().transactions.some((t) => t.hash === instead.hash && t.status === 'confirmed'));
+      const preview = await w.nfts.preview(w.draft);
+      if (old) {
+        // Its watch says that it is lost, and the confirmation of the other one is no news any more.
+        await until(() => w.send.getState().transactions.some((t) => t.nonces?.length === 2 && t.status === 'failed'));
+        await w.send.close();
+        await w.db.run('UPDATE transactions SET confirmed_at = ? WHERE hash = ?', [Date.now() - 3_600_000, instead.hash!]);
+        await w.send.open(w.db, w.words);
+      }
+      const sent = await w.send.send(preview);
+      expect(await w.nonceOf(sent)).toBe(1);
+      await chain.send('evm_mine', []);
+      expect(await w.mined(sent)).toBe(true);
+    } finally {
+      await w.end();
+    }
   }
 }, 30_000);
 

@@ -672,7 +672,7 @@ export const createSiteRequests = ({
               const nonce = Number(given.nonce);
               // In a block already: the network would refuse it, and a count that is wrong must not let it by.
               if (nonce < latest) throw new ProviderError(-32603, `The nonce ${nonce} is used already. Nothing was sent.`);
-              if (send.nonces.holdsBack(request.chainId, request.address, nonce)) throw new ProviderError(-32603, `Another transaction of this address still uses the nonce ${nonce} or a later one. Nothing was sent.`);
+              if (await send.nonces.holdsBack(request.chainId, request.address, nonce)) throw new ProviderError(-32603, `Another transaction of this address still uses the nonce ${nonce} or a later one. Nothing was sent.`);
             }
             // A batch takes two nonces: its own, and its authorization's (the next one).
             if (given.nonce == null) tx.nonce = await send.nonces.next(request.chainId, request.address, { latest, pending: Number(tx.nonce) }, batch ? 2 : 1);
