@@ -222,21 +222,28 @@ test('each sky object has a round, fading glow only in landscapes', () => {
   expect(glows.size).toBe(3);
 });
 
-test('the two layers of a scene are the scene, without its sun, moon and shade', () => {
+test('the parts of a scene are the scene, without its sun, moon and shade', () => {
   for (const seed of [address, 'wallet-1', 'wallet-2', 'wallet-3']) {
     for (const theme of ['light', 'dark'] as const) {
-      const { sky, land } = landscapeLayers(seed, theme);
+      const { orb, ...parts } = landscapeLayers(seed, theme);
       const whole = landscapeSvg(seed, theme);
-      // The sky fills its picture. The land does not: the sky, and what is between them, shows above it.
-      expect(sky).toContain('fill="url(#sky)"');
-      expect(land).not.toContain('fill="url(#sky)"');
-      for (const layer of [sky, land]) {
-        expect(layer).not.toContain('url(#halo)');
-        expect(layer).not.toContain('fill="url(#veil)"');
+      // The sky fills its picture. The others do not: what is behind them shows.
+      for (const [name, part] of Object.entries(parts)) {
+        expect(part.includes('fill="url(#sky)"')).toBe(name === 'sky');
+        expect(part).not.toContain('url(#halo)');
+        expect(part).not.toContain('fill="url(#veil)"');
+        // Each shape of a part is in the whole picture too, but for the light that goes on below the horizon.
+        for (const [shape] of part.matchAll(/<path [^>]*>/g)) if (!shape.includes('"M0 105h')) expect(whole).toContain(shape);
       }
-      // Each part of the two is in the whole picture too.
-      for (const layer of [sky, land]) for (const [part] of layer.matchAll(/<path [^>]*>/g)) expect(whole).toContain(part);
-      expect(landscapeLayers(seed.toUpperCase(), theme)).toEqual({ sky, land });
+      // No shape of the land is in two parts.
+      const shapes = [parts.hills, parts.front, parts.object].flatMap((part) => [...new Set(part.match(/<path [^>]*>/g))]);
+      expect(new Set(shapes).size).toBe(shapes.length);
+      // The place of the sun or the moon is the one of the whole picture.
+      const [, x, y] = whole.match(/<circle cx="([\d.]+)%" cy="([\d.]+)%"/)!;
+      expect(orb.x * 100).toBeCloseTo(Number(x));
+      expect(orb.y * 100).toBeCloseTo(Number(y));
+      expect(orb.r).toBeGreaterThan(0);
+      expect(landscapeLayers(seed.toUpperCase(), theme)).toEqual({ ...parts, orb });
     }
   }
 });

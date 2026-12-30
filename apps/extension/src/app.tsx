@@ -22,6 +22,8 @@ import { AddToken, Tokens } from './screens/Tokens';
 import { AddNft, NftSheet, SendNft } from './screens/Nfts';
 import { NotificationsButton, NotificationsSheet } from './screens/Notifications';
 import { SiteRequestBody, requestTitle, useQuestion } from './screens/SiteRequest';
+import { artOnHome } from './screens/Moon';
+import type { Art } from './screens/Moon';
 import { AddFunds, Receive } from './screens/Receive';
 import { Search } from './screens/Search';
 import { Send } from './screens/Send';
@@ -36,10 +38,11 @@ import { Amount, Button, HiddenProvider, Icon, Notice, Sheet, Sigil, ToastProvid
 import { useWallet } from './wallet';
 import { worthText } from './wallet/holdings';
 
-const screenOf = (route: Route) => {
+/** `onArt`: the picture of the screen came to its place, or back to home. */
+const screenOf = ({ route, art }: Layer, onArt: () => void) => {
   switch (route.name) {
     case 'receive':
-      return <Receive address={route.address} />;
+      return <Receive address={route.address} art={art} onArt={onArt} />;
     case 'add-funds':
       return <AddFunds />;
     case 'send':
@@ -77,8 +80,8 @@ const VIEWS = [
 ] as const satisfies readonly { name: View; label: string; icon: IconName }[];
 const place = (view: View): number => VIEWS.findIndex((v) => v.name === view);
 
-/** One screen on the stack. The number is its React key: a screen that is opened again is a new one. */
-type Layer = { id: number; route: Route };
+/** One screen on the stack. The number is its React key: a screen that is opened again is a new one. `art`: home's picture became this screen. */
+type Layer = { id: number; route: Route; art?: Art };
 let layers = 0;
 const layer = (route: Route): Layer => ({ id: layers++, route });
 
@@ -111,7 +114,7 @@ const Wallet = ({ privateAddress, palette, first }: { privateAddress: string; pa
   const [stack, setStack] = useState<Layer[]>(() => (first ? [layer(first)] : []));
   const [view, setView] = useState<View>('home');
   // Each transition belongs to the destination. The old screen becomes inert immediately.
-  const [motion, setMotion] = useState<'unlock' | 'push' | 'back' | 'left' | 'right'>('unlock');
+  const [motion, setMotion] = useState<'unlock' | 'push' | 'back' | 'left' | 'right' | 'art'>('unlock');
   const [hidden, setHidden] = useState(() => localStorage.getItem(HIDDEN_KEY) === '1');
   const [search, setSearch] = useState(false);
   // The content is below the bar: the bar gets a ground.
@@ -144,23 +147,43 @@ const Wallet = ({ privateAddress, palette, first }: { privateAddress: string; pa
   };
   // The pointer can carry the lens of the dock to a view.
   const dock = useSlide<HTMLDivElement>(VIEWS.length, place(view), (to) => show(VIEWS[to]!.name));
+  const top = stack.at(-1);
+  // `nav` does not change, and it reads the present screen and address here.
+  const now = useRef({ top, privateAddress });
+  now.current = { top, privateAddress };
+  /** Receive opens out of home's picture, when that is in view. There is no picture for an address that is still to come. */
+  const above = (route: Route): Layer => {
+    const from = route.name === 'receive' && (route.address || now.current.privateAddress) ? artOnHome() : null;
+    setMotion(from ? 'art' : 'push');
+    return { ...layer(route), ...(from && { art: { from, goes: 'in' } }) };
+  };
+  /** The picture arrived: the screen stays, or it is home's again. */
+  const arrived = (id: number): void => setStack((s) => s.flatMap((l) => (l.id !== id || !l.art ? l : l.art.goes === 'out' ? [] : { ...l, art: { ...l.art, goes: 'still' } })));
   const nav = useMemo<Nav>(
     () => ({
       go: (route) => {
-        setMotion('push');
+        const next = above(route);
         // The sheet of a token closes itself. The group that it came from can still be open below it.
         setGroup(null);
-        setStack((s) => [...s, layer(route)]);
+        setStack((s) => [...s, next]);
       },
       back: () => {
+        const { top } = now.current;
+        if (top?.art && top.art.goes !== 'out') {
+          // The picture goes back to its place on home first, and then the screen closes.
+          setMotion('art');
+          setStack((s) => s.map((l) => (l.id === top.id && l.art ? { ...l, art: { ...l.art, goes: 'out' } } : l)));
+          return;
+        }
         setMotion('back');
         setStack((s) => s.slice(0, -1));
       },
       home: (then) => {
-        setMotion(then ? 'push' : 'back');
+        const next = then && above(then);
+        if (!next) setMotion('back');
         setGroup(null);
         setView('home');
-        setStack(then ? [layer(then)] : []);
+        setStack(next ? [next] : []);
       },
       open: (to) => opener.current(to),
     }),
@@ -193,7 +216,12 @@ const Wallet = ({ privateAddress, palette, first }: { privateAddress: string; pa
       window.open(to.url, '_blank', 'noopener,noreferrer');
     } else lock();
   };
-  const based = stack.length === 0;
+  // While its picture goes back, a screen is closed for the user, and home is there again.
+  const closes = top?.art?.goes === 'out';
+  const depth = closes ? stack.length - 1 : stack.length;
+  const based = depth === 0;
+  // Home shows below a screen while the picture is on its way.
+  const under = !!top?.art && top.art.goes !== 'still';
   /** The web build's sidebar: a view with no screen above it, and home's list. */
   const toView = (to: View, list?: HomeTab): void => {
     setSearch(false);
@@ -211,7 +239,7 @@ const Wallet = ({ privateAddress, palette, first }: { privateAddress: string; pa
     setSearch(open);
   };
   // The search is over the view, a screen is over both, and home is the first view.
-  useBrowserBack(stack.length + (search ? 1 : 0) + (view === 'home' ? 0 : 1), () => (search ? setSearch(false) : stack.length ? nav.back() : show('home')));
+  useBrowserBack(depth + (search ? 1 : 0) + (view === 'home' ? 0 : 1), () => (search ? setSearch(false) : depth ? nav.back() : show('home')));
   const question = useQuestion();
   const { request } = question;
   return (
@@ -222,7 +250,7 @@ const Wallet = ({ privateAddress, palette, first }: { privateAddress: string; pa
             palette={palette}
             view={view}
             tab={tab}
-            screen={stack.at(-1)?.route}
+            screen={stack[depth - 1]?.route}
             onView={toView}
             onSearch={() => openSearch(true)}
             hidden={hidden}
@@ -232,13 +260,13 @@ const Wallet = ({ privateAddress, palette, first }: { privateAddress: string; pa
         )}
         {/* The top screen is first in the document, so a search of the page finds it before a hidden one. */}
         {stack
-          .map((l, depth) => (
-            <div key={l.id} className="layer" hidden={depth < stack.length - 1} data-motion={motion}>
-              {screenOf(l.route)}
+          .map((l, at) => (
+            <div key={l.id} className={`layer${l === top && under ? ' over' : ''}`} hidden={at < stack.length - 1} inert={l === top && closes} data-motion={motion}>
+              {screenOf(l, () => arrived(l.id))}
             </div>
           ))
           .reverse()}
-        <div className={`layer base${scrolled ? ' scrolled' : ''}${past ? ' past' : ''}${search ? ' search-open' : ''}${hidden ? ' is-hidden' : ''}`} hidden={!based} data-motion={motion} data-view={view}>
+        <div className={`layer base${scrolled ? ' scrolled' : ''}${past ? ' past' : ''}${search ? ' search-open' : ''}${hidden ? ' is-hidden' : ''}${under ? ' under' : ''}`} hidden={!based && !under} inert={under} data-closes={closes || undefined} data-motion={motion} data-view={view}>
           <main ref={scroller} className="scroll" onScroll={(e) => {
             setScrolled(e.currentTarget.scrollTop > 6);
             setPast(e.currentTarget.scrollTop > PAST);

@@ -112,11 +112,13 @@ export function landscapeSvg(address: string, theme: ThemeName, layout: Layout =
   return draw(address, theme, layout, palette, motion, true).whole;
 }
 
-/** The same scene in two pictures of one size, for a page that puts its own sun or moon between them: the sky with no
- * sun or moon and no shade for texts, and the land, the water and the object, with nothing above them. */
-export function landscapeLayers(address: string, theme: ThemeName, layout: 'home' | 'panorama' = 'home', palette?: WalletPalette): { sky: string; land: string } {
-  const { sky, land } = draw(address, theme, layout, palette, 'still', false);
-  return { sky, land };
+/** The same scene in parts, for a page that moves them and has its own sun or moon. Each part is a picture of the same
+ * size, from the back to the front: the sky, the hills, the water or the dunes, and the object. Nothing else is in them:
+ * no sun, no moon, no shade for texts. `orb`: the centre of the scene's own sun or moon, in parts of the picture's width
+ * and height, and its radius, in parts of the diagonal. */
+export function landscapeLayers(address: string, theme: ThemeName, layout: 'home' | 'panorama' = 'home', palette?: WalletPalette) {
+  const { sky, hills, front, object, orb } = draw(address, theme, layout, palette, 'still', false);
+  return { sky, hills, front, object, orb };
 }
 
 /** `veil`: the shade at the left, below the texts of Home. */
@@ -245,6 +247,7 @@ function draw(address: string, theme: ThemeName, layout: Layout, palette: Wallet
       return 97 + 5 * Math.cos((a - focus) / 13) - Math.abs(a - focus) * .086;
     }, !smooth);
   }
+  const waterline = body.length;
   const inlet = lock ? 90 : shore;
   const dry = !lock && (terrain === 'desert' || terrain === 'hills');
   if (dry) {
@@ -304,7 +307,7 @@ function draw(address: string, theme: ThemeName, layout: Layout, palette: Wallet
       body += path(near, pine);
     }
   }
-  if (lock) return { whole: svg(width, 132, body), sky: '', land: '' };
+  if (lock) return { whole: svg(width, 132, body), sky: '', hills: '', front: '', object: '', orb: { x: 0, y: 0, r: 0 } };
   // Step down from the flat shelf into the bank. The island stops at the waterline.
   const centre = focus * scale;
   const slope = terrain === 'islands'
@@ -342,11 +345,14 @@ function draw(address: string, theme: ThemeName, layout: Layout, palette: Wallet
   const object = `<svg x="${100 * (focus - wide / 2) / 180}%" y="${100 * (103 / 132 - high)}%" width="${100 * wide / 180}%" height="${100 * high}%" viewBox="0 0 ${size.columns} ${size.rows}" preserveAspectRatio="xMidYMax meet">${right ? sprite : `<g transform="translate(${size.columns} 0) scale(-1 1)">${sprite}</g>`}</svg>`;
   const frame = (inside: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%" shape-rendering="crispEdges">
     ${inside}
-    ${object}
   </svg>`;
   return {
-    whole: frame(`${terrainSvg}\n    ${orb}`),
-    sky: svg(width, 132, body.slice(0, horizon)),
-    land: frame(svg(width, 132, defs + body.slice(horizon))),
+    whole: frame(`${terrainSvg}\n    ${orb}\n    ${object}`),
+    // Below the horizon the sky goes on, for the time when the land is away.
+    sky: svg(width, 132, body.slice(0, horizon) + rect(glow, 0, 105, width, 27)),
+    hills: svg(width, 132, defs + body.slice(horizon, waterline)),
+    front: svg(width, 132, defs + body.slice(waterline)),
+    object: frame(object),
+    orb: { x: x / 180, y: y / 132, r: r / Math.hypot(width, 132) },
   };
 }

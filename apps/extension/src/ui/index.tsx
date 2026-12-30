@@ -218,13 +218,13 @@ export const useLandscape = (address: string, layout: Parameters<typeof landscap
   }, [address, layout, palette, still]);
 };
 
-/** The sky and the land of an account's place, one above the other, with nothing between them (`Moon`). `--top` and `--ground`: the colours that go on above and below. */
-export const useLayers = (address: string, night: boolean, layout: 'home' | 'panorama', palette: WalletPalette): CSSProperties =>
+/** The parts of an account's place, as styles: `landscapeLayers` says what each one is. `colours`: `--top` and `--ground` go on above and below the pictures. */
+export const useLayers = (address: string, night: boolean, layout: 'home' | 'panorama', palette: WalletPalette) =>
   useMemo(() => {
-    const { sky, land } = landscapeLayers(address, night ? 'dark' : 'light', layout, palette);
-    const image = (art: string) => 'url("data:image/svg+xml,' + encodeURIComponent(art) + '")';
+    const { sky, hills, front, object, orb } = landscapeLayers(address, night ? 'dark' : 'light', layout, palette);
+    const image = (art: string) => ({ backgroundImage: 'url("data:image/svg+xml,' + encodeURIComponent(art) + '")' });
     const colours = walletPalettes[palette][night ? 1 : 0];
-    return { '--sky-art': image(sky), '--land-art': image(land), '--top': colours[0], '--ground': colours[5] } as CSSProperties;
+    return { sky: image(sky), hills: image(hills), front: image(front), object: image(object), orb, colours: { '--top': colours[0], '--ground': colours[5] } as CSSProperties };
   }, [address, night, layout, palette]);
 
 /** A part of a whole, as a ring: `part` in percent. The words beside it say the same. */
