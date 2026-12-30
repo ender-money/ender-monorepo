@@ -18,18 +18,18 @@ import { nftImageSrc, sentTitle } from '../wallet/nfts';
 
 /** Copies `text`, and says "copied" for a short time. The browser can refuse the clipboard, for example to a page that does not have the focus. */
 export const useCopy = (text: string) => {
-  const [state, setState] = useState<'idle' | 'copied' | 'refused'>('idle');
-  // "Copied" is about the text that was copied.
-  useEffect(() => setState('idle'), [text]);
+  // The answer is about the text that was copied. It can come late, when `text` is another one.
+  const [done, setDone] = useState<{ of: string; state: 'copied' | 'refused' } | null>(null);
+  const state = done?.of === text ? done.state : 'idle';
   useEffect(() => {
-    if (state !== 'copied') return;
-    const timer = setTimeout(() => setState('idle'), 1600);
+    if (done?.state !== 'copied') return;
+    const timer = setTimeout(() => setDone(null), 1600);
     return () => clearTimeout(timer);
-  }, [state]);
+  }, [done]);
   const copy = (): void =>
     void navigator.clipboard.writeText(text).then(
-      () => setState('copied'),
-      () => setState('refused'),
+      () => setDone({ of: text, state: 'copied' }),
+      () => setDone({ of: text, state: 'refused' }),
     );
   return { state, copy };
 };

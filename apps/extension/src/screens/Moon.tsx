@@ -27,7 +27,8 @@ const BAR = 60;
 export const artOnHome = (): DOMRect | null => {
   // The search lies over the views, and makes them inert.
   const art = lessMotion() ? null : document.querySelector('.base > main:not([inert]) .home .scenery');
-  const box = art?.checkVisibility() ? art.getBoundingClientRect() : null;
+  // A browser without `checkVisibility` opens the screen as it opens the others.
+  const box = art?.checkVisibility?.() ? art.getBoundingClientRect() : null;
   return box && box.bottom > BAR + LEAST ? box : null;
 };
 
