@@ -142,7 +142,7 @@ export type SwapDetails = {
 };
 
 /** What `submit` and `expect` record of a transaction: a preview has these fields. */
-export type TrackEntry = Pick<TxRecord, 'chainId' | 'kind' | 'to' | 'token' | 'symbol' | 'decimals' | 'amount'> & Pick<TxRecord, 'buy' | 'receiver' | 'toChainId'>;
+export type TrackEntry = Pick<TxRecord, 'chainId' | 'kind' | 'to' | 'token' | 'symbol' | 'decimals' | 'amount'> & Pick<TxRecord, 'buy' | 'receiver' | 'toChainId' | 'nonces'>;
 
 /** A transaction that this wallet sent. The wallet database keeps it: no indexer knows of it. */
 export type TxRecord = {
@@ -182,6 +182,8 @@ export type TxRecord = {
   nullifiers?: string[];
   /** With `nullifiers`: what the transaction makes, as in its call. Another spend of the same notes has other ones. A recovery has no nullifiers, and is found by these. */
   commitments?: string[];
+  /** From a site's address: the nonces that it takes (`nonces.ts`). Kept, so that they are not taken again after a restart. */
+  nonces?: number[];
 };
 
 export type SendState = {
@@ -251,12 +253,12 @@ export class SendError extends Error {
 
 const ERC20 = new Interface(['function transfer(address to, uint256 amount) returns (bool)']);
 
-/** What `transactions.metadata` keeps of a row: an NFT send's ID, what a swap buys and where it goes, and a private spend's nullifiers and commitments. */
-type Metadata = Pick<TxRecord, 'tokenId' | 'buy' | 'receiver' | 'toChainId' | 'arrival' | 'nullifiers' | 'commitments'>;
-const metadataText = ({ tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments }: Metadata): string => JSON.stringify({ tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments });
+/** What `transactions.metadata` keeps of a row: an NFT send's ID, what a swap buys and where it goes, a private spend's nullifiers and commitments, and the nonces of a site's address. */
+type Metadata = Pick<TxRecord, 'tokenId' | 'buy' | 'receiver' | 'toChainId' | 'arrival' | 'nullifiers' | 'commitments' | 'nonces'>;
+const metadataText = ({ tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments, nonces }: Metadata): string => JSON.stringify({ tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments, nonces });
 const metadataOf = (metadata: string): Metadata => {
   try {
-    const { tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments } = JSON.parse(metadata) as { [K in keyof Metadata]?: unknown };
+    const { tokenId, buy, receiver, toChainId, arrival, nullifiers, commitments, nonces } = JSON.parse(metadata) as { [K in keyof Metadata]?: unknown };
     return {
       ...(typeof tokenId === 'string' ? { tokenId } : {}),
       ...(typeof buy === 'string' || buy === null ? { buy } : {}),
@@ -265,6 +267,7 @@ const metadataOf = (metadata: string): Metadata => {
       ...(arrival ? { arrival: arrival as Arrival } : {}),
       ...(Array.isArray(nullifiers) ? { nullifiers: nullifiers.filter((x) => typeof x === 'string') } : {}),
       ...(Array.isArray(commitments) ? { commitments: commitments.filter((x) => typeof x === 'string') } : {}),
+      ...(Array.isArray(nonces) ? { nonces: nonces.filter((x) => typeof x === 'number') } : {}),
     };
   } catch {
     return {};
@@ -422,7 +425,10 @@ export const createSend = ({
     for (const l of listeners) l();
   };
 
-  const nonces = createNonces();
+  const nonces = createNonces(async (chainId, hash) => {
+    const n = networks.getState().networks.find((m) => m.chainId === chainId);
+    return !!n && unknownEverywhere(n, hash);
+  });
   /** By row ID: the logs of the sites' transactions that confirmed, until `takeLogs`. */
   const logs = new Map<string, readonly Log[]>();
 
@@ -500,7 +506,11 @@ export const createSend = ({
         // No receipt in the window. If no RPC of the network knows the transaction either, it is on
         // no chain: dropped. If one knows it, or does not answer, it stays pending, and the next
         // unlock watches it again.
-        if (!dropped && (await unknownEverywhere(n, hash))) await end({ ...r, status: 'failed', blockNumber: null, confirmedAt: Date.now() });
+        if (!dropped && (await unknownEverywhere(n, hash))) {
+          await end({ ...r, status: 'failed', blockNumber: null, confirmedAt: Date.now() });
+          const now = rowNow(s, r.id);
+          if (now && isDropped(now)) nonces.dropped(r.chainId, r.account, hash);
+        }
       } catch {
         // The write failed: the row stays as it was, and the next unlock asks again.
       } finally {
@@ -562,6 +572,7 @@ export const createSend = ({
     ...(entry.toChainId ? { toChainId: entry.toChainId } : {}),
     ...(entry.nullifiers ? { nullifiers: entry.nullifiers } : {}),
     ...(entry.commitments ? { commitments: entry.commitments } : {}),
+    ...(entry.nonces ? { nonces: entry.nonces } : {}),
   });
 
   /** The record first: if it fails, nothing is sent. A transaction on the network that the wallet does not know is the one result that must not happen. Gives false when the row was there. */
@@ -584,13 +595,24 @@ export const createSend = ({
    * first: a refusal of the first takes its row away, and the second must not go out without a row.
    */
   const launch = (s: Session, n: NetworkInfo, signed: string, fresh: TxRecord, source: 'local' | 'site'): Promise<boolean> => {
+    // Before any wait: a lock now cannot let another unlock take the same nonces.
+    const ended = fresh.nonces ? nonces.take(fresh.chainId, fresh.account, { hash: fresh.hash!, nonces: fresh.nonces, user: source === 'local' }) : () => {};
     const go = () => launchNow(s, n, signed, fresh, source);
     const last = launches.get(fresh.id);
     const done = last ? last.then(go, go) : go();
     launches.set(fresh.id, done);
     const forgetIt = (): void => void (launches.get(fresh.id) === done && launches.delete(fresh.id));
     done.then(forgetIt, forgetIt);
-    return done;
+    return done.then(
+      (answered) => {
+        ended(answered ? 'sent' : 'unsure');
+        return answered;
+      },
+      (e: unknown) => {
+        ended('refused');
+        throw e;
+      },
+    );
   };
 
   const launchNow = async (s: Session, n: NetworkInfo, signed: string, fresh: TxRecord, source: 'local' | 'site'): Promise<boolean> => {
@@ -710,6 +732,7 @@ export const createSend = ({
             ...metadataOf(r.metadata),
           }),
         );
+        for (const r of transactions) if (r.status === 'pending' && r.hash && r.nonces) nonces.restore(r.chainId, r.account, { hash: r.hash, nonces: r.nonces, user: r.kind !== 'site' });
         set({ phase: 'ready', transactions });
         // The dropped ones too: one that was mined after its watch ended must not stay failed.
         const watchOpen = () => {
@@ -871,7 +894,7 @@ export const createSend = ({
                 : { type: delegates ? 4 : 2, maxFeePerGas: BigInt(p.maxFeePerGas!), maxPriorityFeePerGas: BigInt(p.maxPriorityFeePerGas!) };
             const tx = await signer.populateTransaction({ ...call(p), chainId: p.chainId, gasLimit: BigInt(p.gasLimit), ...fee });
             // The site can have sent one that this RPC does not know yet.
-            if (site) tx.nonce = nonces.next(p.chainId, fromAddress, Number(tx.nonce));
+            if (site) tx.nonce = await nonces.next(p.chainId, fromAddress, Number(tx.nonce));
             // The address is the authority and the sender: the chain takes the transaction's nonce
             // first, so the authorization carries the next one.
             if (p.call?.delegateTo) {
@@ -887,12 +910,9 @@ export const createSend = ({
           }
           const { hash: known, nonce } = Transaction.from(signed);
           const hash = known!;
-          const free = site ? nonces.take(p.chainId, fromAddress, [nonce]) : () => {};
-          const answered = await launch(s, n, signed, rowOf(p, hash, fromAddress), 'local').catch((e: unknown) => {
-            free();
+          const answered = await launch(s, n, signed, rowOf(site ? { ...p, nonces: [nonce] } : p, hash, fromAddress), 'local').catch((e: unknown) => {
             throw mapError(e);
           });
-          if (!answered) free();
           if (!answered) throw new SendError('The network did not answer. The transaction can still arrive: it shows as pending.', 'network', hash);
           return hash;
         } finally {

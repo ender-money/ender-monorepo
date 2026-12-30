@@ -69,11 +69,14 @@ const MADE_UP_KEY = 'e2e-made-up-key-5f3a9c';
 const MADE_UP_QUERY = 'e2e-made-up-query-81d7';
 const KEYED_RPC = `http://127.0.0.1:18546/v3/${MADE_UP_KEY}?apikey=${MADE_UP_QUERY}`;
 let proxyDown = false;
+/** Every method that the wallet asked the keyed network. */
+const keyedAsked = new Set();
 const proxy = createServer(async (req, res) => {
   if (proxyDown || req.method !== 'POST' || req.url !== `/v3/${MADE_UP_KEY}?apikey=${MADE_UP_QUERY}`) return void res.writeHead(proxyDown ? 502 : 404).end();
   const chunks = [];
   for await (const c of req) chunks.push(c);
   const asked = JSON.parse(Buffer.concat(chunks).toString());
+  for (const q of [asked].flat()) keyedAsked.add(q.method);
   const answer = await (await fetch(ANVIL_RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(asked) })).json();
   const fix = (q, a) => (q?.method === 'eth_chainId' ? { ...a, result: '0x7a6a' } : a);
   res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(Array.isArray(asked) ? answer.map((a) => fix(asked.find((q) => q.id === a.id), a)) : fix(asked, answer)));
@@ -632,6 +635,7 @@ try {
   await click('Remove', 'button', '[data-sheet="confirm-change"]');
   await sheetGone();
   await page.waitForFunction(() => !document.querySelector('[data-screen="networks"]').textContent.includes('Keyed'), { timeout: 10_000 }).catch(() => check(false, 'the keyed network is still in the list after its removal'));
+  check(keyedAsked.size > 0 && !keyedAsked.has('eth_getLogs'), `the wallet asked the keyed network: ${[...keyedAsked].join(', ')}`);
   check(!(await networkKeys()).includes('custom-31338') && (await networkKeys()).includes('custom-31337'), `the networks after the removal: ${await networkKeys()}`);
   check(![MADE_UP_KEY, MADE_UP_QUERY].some((k) => JSON.stringify(netRows).includes(k)), 'the list of the networks has the made-up key');
   await back('settings');
@@ -1096,7 +1100,15 @@ try {
   await lock();
   await unlock(PASSWORD);
   await screen('home', 180_000);
-  const tokenList = async () => (await fromCore([], 300)).states.tokens?.tokens ?? [];
+  /** The core's token list, once it is read: an empty answer before that says nothing. */
+  const tokenList = async () => {
+    for (let i = 0; i < 60; i++) {
+      const { tokens } = (await fromCore([], 300)).states;
+      if (tokens?.phase === 'ready') return tokens.tokens;
+    }
+    throw new Error('the token list did not open');
+  };
+  check((await tokenList()).some((t) => t.address === TST), 'the test token left the list after the lock');
   check(!(await tokenList()).some((t) => t.address === FOUND), 'a token that no one added is in the list');
   check(!(await tokenList()).some((t) => t.address === COPY), 'the removed copy came back after the lock');
   check(!(((await text('[data-list="tokens"]')) ?? '').includes(COPY_SHORT)), 'home shows the removed copy after the lock');

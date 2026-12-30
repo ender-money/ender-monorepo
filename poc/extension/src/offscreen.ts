@@ -439,7 +439,6 @@ chrome.runtime.onConnect.addListener((port) => {
     else if (msg?.type === 'network-add-local') logged('add', networks.add(LOCAL_ANVIL).then((n) => networks.select(n.key)));
     else if (msg?.type === 'public-refresh') {
       publicBalances.refresh().catch(() => {});
-      // And the new blocks' Transfer logs: tokens that came since the last scan.
     }
     else if (msg?.type === 'private-refresh') balances.refresh().catch(() => {});
     else if (msg?.type === 'testnets') logged(msg.on ? 'testnets on' : 'testnets off', networks.setShowTestnets(msg.on));

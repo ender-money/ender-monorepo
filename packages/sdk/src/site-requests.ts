@@ -667,7 +667,9 @@ export const createSiteRequests = ({
             // The nonce only: the gas and the fees are the ones that the user saw.
             const tx = await wallet.populateTransaction(given);
             // A batch takes two nonces: its own, and its authorization's (the next one).
-            if (given.nonce == null) tx.nonce = send.nonces.next(request.chainId, request.address, Number(tx.nonce), batch ? 2 : 1);
+            // The site's own nonce replaces a transaction of the site, never one that the user started: the question does not say that.
+            if (given.nonce != null && send.nonces.isUsers(request.chainId, request.address, Number(given.nonce))) throw new ProviderError(-32603, `The nonce ${given.nonce} is in use by another transaction of this address. Nothing was sent.`);
+            if (given.nonce == null) tx.nonce = await send.nonces.next(request.chainId, request.address, Number(tx.nonce), batch ? 2 : 1);
             if (batch) {
               // The address's code now: an authorization would replace a delegation that other software set after the question.
               const now = delegationOf(await provider.getCode(request.address));
@@ -680,20 +682,13 @@ export const createSiteRequests = ({
             live();
             const signed = await wallet.signTransaction(tx);
             live();
-            // Taken before the broadcast, with no wait after the check: a lock now cannot let another unlock take it.
+            // `submit` takes them before the broadcast, with no wait after the check: a lock now cannot let another unlock take them.
             const nonces = batch ? [Number(tx.nonce), Number(tx.nonce) + 1] : [Number(tx.nonce)];
-            /** No RPC took it: this broadcast's count only (another broadcast of the nonce keeps it). */
-            const free = send.nonces.take(request.chainId, request.address, nonces);
             // In the history before its broadcast, with the site as the kind's detail: the wallet signed it for a site.
-            const entry: TrackEntry = { chainId: request.chainId, kind: 'site', to: batch ? request.address : (request as { to: string | null }).to, token: null, symbol: n.nativeCurrency.symbol, decimals: n.nativeCurrency.decimals, amount: batch ? batch.priced.value.toString() : (request as { value: string }).value };
-            const { hash, answered } = await send.submit(n, signed, entry, request.address, 'site').catch((e: unknown) => {
-              free();
-              throw e;
-            });
+            const entry: TrackEntry = { chainId: request.chainId, kind: 'site', to: batch ? request.address : (request as { to: string | null }).to, token: null, symbol: n.nativeCurrency.symbol, decimals: n.nativeCurrency.decimals, amount: batch ? batch.priced.value.toString() : (request as { value: string }).value, nonces };
             // No clear answer: it can still arrive. The site gets its hash, and the history shows it as
             // pending, so that nobody sends it again after an error.
-            if (!answered) free();
-            return hash;
+            return (await send.submit(n, signed, entry, request.address, 'site')).hash;
           });
           let sent: string;
           try {

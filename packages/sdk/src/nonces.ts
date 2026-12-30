@@ -7,23 +7,43 @@
 export type Nonces = {
   /** Runs `job` after the ones before it of the same address and network. */
   turn<T>(chainId: number, address: string, job: () => Promise<T>): Promise<T>;
-  /** The first nonce from `nonce` (the RPC's pending count, which can be late) that no broadcast took. `count`: that many in a row. */
-  next(chainId: number, address: string, nonce: number, count?: number): number;
-  /** Marks the nonces of a broadcast that starts. Gives what takes this mark back: no RPC accepted it. */
-  take(chainId: number, address: string, nonces: number[]): () => void;
+  /** The first nonce from `nonce` (the RPC's pending count, which can be late) that no transaction has. `count`: that many in a row. */
+  next(chainId: number, address: string, nonce: number, count?: number): Promise<number>;
+  /** Marks the nonces of a broadcast that starts. Gives what says how it ended. */
+  take(chainId: number, address: string, tx: Broadcast): (end: End) => void;
+  /** At an unlock: a transaction of the history that still waits. Nothing when it is known. */
+  restore(chainId: number, address: string, tx: Broadcast): void;
+  /** No RPC knows the transaction any more, and its watch ended: its nonces are free. */
+  dropped(chainId: number, address: string, hash: string): void;
+  /** Whether a transaction that the user started has the nonce: a site must not replace it. */
+  isUsers(chainId: number, address: string, nonce: number): boolean;
   /** A lock or an unlock: what is stuck on an RPC does not hold the next unlock's. The taken nonces stay. */
   reset(): void;
 };
 
-export const createNonces = (): Nonces => {
+/** `user`: the user started it, not a site. */
+export type Broadcast = { hash: string; nonces: number[]; user: boolean };
+/** `sent`: an RPC accepted it. `unsure`: none gave a clear answer, it can still arrive. `refused`: it is on no RPC. */
+type End = 'sent' | 'unsure' | 'refused';
+
+/** `isLost`: every RPC of the network answers that it does not know the transaction. */
+export const createNonces = (isLost: (chainId: number, hash: string) => Promise<boolean>): Nonces => {
   let queues = new Map<string, Promise<unknown>>();
+  type Entry = Broadcast & { state: 'running' | 'sent' | 'unsure' };
   /**
-   * The nonces that a broadcast took (or is taking), each with its number of broadcasts that run, or
-   * that an RPC accepted. Kept across a lock: a broadcast that started before it can still be on its way.
+   * The broadcasts that run or that can be on the network, by address. One entry for each broadcast:
+   * a refusal of one says nothing of another with the same nonce, or of the same transaction before.
+   * Kept across a lock: a broadcast that started before it can still be on its way.
    */
-  // ponytail: never pruned (one number for each transaction while the app runs); prune below a confirmed count if that grows.
-  const used = new Map<string, Map<number, number>>();
+  // ponytail: a mined one stays (a few numbers for each transaction while the app runs); prune below a confirmed count if that grows.
+  const taken = new Map<string, Set<Entry>>();
   const keyOf = (chainId: number, address: string): string => `${chainId}:${address.toLowerCase()}`;
+  const at = (chainId: number, address: string): Set<Entry> => {
+    const key = keyOf(chainId, address);
+    const found = taken.get(key) ?? new Set<Entry>();
+    taken.set(key, found);
+    return found;
+  };
   return {
     turn: (chainId, address, job) => {
       const key = keyOf(chainId, address);
@@ -31,25 +51,38 @@ export const createNonces = (): Nonces => {
       queues.set(key, run.catch(() => {}));
       return run;
     },
-    next: (chainId, address, nonce, count = 1) => {
-      const taken = used.get(keyOf(chainId, address));
+    next: async (chainId, address, nonce, count = 1) => {
+      const entries = at(chainId, address);
+      // One that no RPC answered for: if none of them has it, its nonce is free, or what comes next waits for it for good.
+      await Promise.all(
+        [...entries]
+          .filter((e) => e.state === 'unsure' && e.nonces.some((x) => x >= nonce))
+          .map(async (e) => void ((await isLost(chainId, e.hash).catch(() => false)) && entries.delete(e))),
+      );
+      const used = new Set([...entries].flatMap((e) => e.nonces));
       let n = nonce;
-      while (taken && Array.from({ length: count }, (_, i) => n + i).some((x) => taken.has(x))) n++;
+      while (Array.from({ length: count }, (_, i) => n + i).some((x) => used.has(x))) n++;
       return n;
     },
-    take: (chainId, address, nonces) => {
-      const key = keyOf(chainId, address);
-      const taken = used.get(key) ?? new Map<number, number>();
-      used.set(key, taken);
-      for (const n of nonces) taken.set(n, (taken.get(n) ?? 0) + 1);
-      return () => {
-        for (const n of nonces) {
-          const left = taken.get(n)! - 1;
-          if (left > 0) taken.set(n, left);
-          else taken.delete(n);
-        }
+    take: (chainId, address, tx) => {
+      const entries = at(chainId, address);
+      const entry: Entry = { ...tx, state: 'running' };
+      entries.add(entry);
+      return (end) => {
+        if (end === 'refused') entries.delete(entry);
+        else entry.state = end;
       };
     },
+    restore: (chainId, address, tx) => {
+      const entries = at(chainId, address);
+      if (![...entries].some((e) => e.hash === tx.hash)) entries.add({ ...tx, state: 'sent' });
+    },
+    dropped: (chainId, address, hash) => {
+      const entries = at(chainId, address);
+      // Not a broadcast of it that runs again now.
+      for (const e of entries) if (e.hash === hash && e.state !== 'running') entries.delete(e);
+    },
+    isUsers: (chainId, address, nonce) => [...at(chainId, address)].some((e) => e.user && e.nonces.includes(nonce)),
     reset: () => void (queues = new Map()),
   };
 };
