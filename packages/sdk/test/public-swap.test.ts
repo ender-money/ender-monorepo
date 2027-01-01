@@ -33,7 +33,8 @@ const FORK = process.env.SWAP_FORK_RPC ?? '';
 const USDC = SWAPS.sepolia!.usdc;
 const ERC20 = new Interface(['function balanceOf(address) view returns (uint256)']);
 
-const store = <S>(state: S): Store<S> => ({ getState: () => state, subscribe: () => () => {} });
+/** `hold`: what the network list has too. */
+const store = <S>(state: S): Store<S> & { hold(): () => void } => ({ getState: () => state, subscribe: () => () => {}, hold: () => () => {} });
 const memorySql = (): OpenSql => {
   const files = new Map<string, Database>();
   return async (name, key) => {

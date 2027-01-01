@@ -1707,6 +1707,24 @@ try {
   await shoot('send-waiting');
   await click('Back to the wallet');
   await screen('home');
+  // Meanwhile its network stays as it is; another one can change.
+  await searchOpen();
+  await click('Networks', 'button', '.search-grid');
+  await screen('networks');
+  const networkButtons = async (name) => {
+    await click(name, '.row', '.net-configured');
+    await sheetIs('network');
+    const got = await page.$eval(`${sheet} [data-sheet="network"]`, (el) => ({ off: [...el.querySelectorAll('button')].map((b) => b.disabled), why: el.querySelector('[role="status"]')?.textContent ?? null }));
+    if (got.why) await shoot('network-sending');
+    await page.keyboard.press('Escape');
+    await sheetGone();
+    return got;
+  };
+  const sendingNet = await networkButtons('Ethereum');
+  if (!sendingNet.off.length || sendingNet.off.includes(false) || sendingNet.why !== 'A payment on Ethereum is being sent. You can change this network after that.') errors.push(`the network of a payment that goes out can change: ${JSON.stringify(sendingNet)}`);
+  const otherNet = await networkButtons('Arbitrum');
+  if (otherNet.off.includes(true) || otherNet.why) errors.push(`a payment on Ethereum holds Arbitrum too: ${JSON.stringify(otherNet)}`);
+  await back();
   await lockButton();
   await sheetIs('lock');
   if (!(await page.$(`${sheet} [data-running="proving"]`))) errors.push('the lock does not say that it stops a transaction that waits');
@@ -1738,7 +1756,7 @@ try {
   await click('Unlock');
   await screen('home');
   // Past the time that the first one needs for its block.
-  await new Promise((r) => setTimeout(r, 9_000));
+  await new Promise((r) => setTimeout(r, 13_000));
   const sentAfter = await sentNow();
   if (sentAfter.length !== sentBefore + 1) errors.push(`${sentAfter.length - sentBefore} transactions went out around a lock, not only the first one`);
   if (sentAfter.includes('pending')) errors.push('the transaction that was on its way at the lock has no end after the unlock');

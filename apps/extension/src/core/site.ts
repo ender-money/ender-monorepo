@@ -11,7 +11,7 @@
  * A site never reaches the registry of the wallet's own pages (`../link.ts`): its port can only make
  * provider requests. The questions wait in the SDK; a wallet page answers them by their IDs.
  */
-import { ProviderError, parsePageMessage, siteKey, type PageRequest, type SiteRequestsService, type SiteRequest as SdkRequest, type SiteRequestsState, type SitesService, type Store, type VaultState } from '@ender/sdk';
+import { ProviderError, parsePageMessage, siteKey, type NetworksState, type PageRequest, type SiteRequestsService, type SiteRequest as SdkRequest, type SiteRequestsState, type SitesService, type Store, type VaultState } from '@ender/sdk';
 
 import { MAX_ICON_URL, MAX_MESSAGE, PAGE_TOKEN, SITE_PORT, type Port, type ToSite } from '../link';
 
@@ -179,7 +179,7 @@ export const serveSites = ({
   siteRequests: SiteRequestsService;
   sites: SitesService;
   vault: Store<VaultState>;
-  networks: Store<unknown>;
+  networks: Store<Pick<NetworksState, 'phase'>>;
   hideKeys: (text: string) => string;
 }) => {
   const pages = new Set<Page>();
@@ -267,9 +267,13 @@ export const serveSites = ({
     count = now.length;
   });
 
-  /** After an unlock, each held connect asks the SDK: its question is in the list before the site leaves `held`. */
+  /**
+   * After an unlock, each held connect asks the SDK: its question is in the list before the site leaves
+   * `held`, or the request window would show nothing and close. So not before the network list is read:
+   * the SDK waits for it too.
+   */
   const release = (): void => {
-    if (!held.size || !open()) return;
+    if (!held.size || !open() || ['closed', 'opening'].includes(networks.getState().phase)) return;
     for (const [key, h] of held) {
       held.delete(key);
       h.go();

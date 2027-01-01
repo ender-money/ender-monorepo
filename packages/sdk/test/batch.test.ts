@@ -63,7 +63,8 @@ const memorySql = (): OpenSql => {
     return sql;
   };
 };
-const store = <S>(state: S): Store<S> => ({ getState: () => state, subscribe: () => () => {} });
+/** `hold`: what the network list has too. */
+const store = <S>(state: S): Store<S> & { hold(): () => void } => ({ getState: () => state, subscribe: () => () => {}, hold: () => () => {} });
 const LOCAL: NetworkInfo = { ...BUILT_IN_NETWORKS[0]!, key: 'custom-31337', chainId: 31337, name: 'Local', shortName: 'Local', rpcUrls: [RPC], builtIn: false };
 const refused = (p: Promise<unknown>) => p.then(() => null, (e: Error) => e.message);
 

@@ -54,7 +54,8 @@ const ONE_TIME = Wallet.createRandom().address.toLowerCase();
 const MADE = `0x${'c0'.repeat(32)}`;
 const CALL = `0x7a11${MADE.slice(2)}`;
 
-const store = <S>(state: S): Store<S> => ({ getState: () => state, subscribe: () => () => {} });
+/** `hold`: what the network list has too. */
+const store = <S>(state: S): Store<S> & { hold(): () => void } => ({ getState: () => state, subscribe: () => () => {}, hold: () => () => {} });
 
 const memorySql = (): OpenSql => {
   const files = new Map<string, Database>();
@@ -122,6 +123,9 @@ const setup = async (opts: { found?: () => string[]; lostMs?: number; answerMs?:
   await chain.send('anvil_setBalance', [address, `0x${parseEther('1').toString(16)}`]);
   const list = opts.networks ?? [SEPOLIA];
   const networks = store<NetworksState>({ phase: 'ready', networks: list, active: list[0]!, showTestnets: true, error: null });
+  /** The chain IDs that a payment holds now, once for each hold. */
+  const heldNow: number[] = [];
+  networks.hold = ((id: number) => (heldNow.push(id), () => void heldNow.splice(heldNow.indexOf(id), 1))) as typeof networks.hold;
   const builtIns: ListedToken[] = BUILT_IN_TOKENS[11155111]!.map((t) => ({ ...t, chainId: 11155111, builtIn: true }));
   const tokens = store<TokensState>({ phase: 'ready', tokens: builtIns, error: null });
   const commands: EngineCommand[] = [];
@@ -192,7 +196,7 @@ const setup = async (opts: { found?: () => string[]; lostMs?: number; answerMs?:
   await send.open(db, words);
   const spend = createSpend({ engine, networks, tokens, accounts, balances, send: opts.send ? opts.send(send) : send, sponsor: opts.sponsor, swaps: opts.swaps, lostMs: opts.lostMs, answerMs: opts.answerMs });
   await spend.open(db, words);
-  return { words, db, address, accounts, send, spend, commands, scanned, hold: () => void (holds = true), refreshes: () => refreshes, loads, release, setUpdated: (t: number) => (updatedAt = t) };
+  return { heldNow, words, db, address, accounts, send, spend, commands, scanned, hold: () => void (holds = true), refreshes: () => refreshes, loads, release, setUpdated: (t: number) => (updatedAt = t) };
 };
 
 const it = ANVIL ? test : test.skip;
@@ -355,6 +359,39 @@ it('spend: no new spend while one is being sent, or while one is pending however
   expect(await refused(w.spend.preview(draft))).toBe('A private spend on this network is not settled yet. Try again in a minute.');
   transactions = [{ ...old, status: 'failed', confirmedAt: Date.now() - 2 * 60_000 }];
   expect(await w.spend.preview(draft)).toMatchObject({ kind: 'transfer' });
+});
+
+it('spend: the network stays as it is from the proof until the spend is out, also when the sponsor sends it', async () => {
+  let relayed = false;
+  let answer = () => {};
+  const gate = new Promise<void>((r) => (answer = r));
+  const sponsor = Bun.serve({
+    port: 0,
+    fetch: async (req) => {
+      if (new URL(req.url).pathname !== '/relay') return Response.json({});
+      relayed = true;
+      await gate;
+      return Response.json({ error: 'no' }, { status: 400 });
+    },
+  });
+  try {
+    const w = await setup({ hold: true, sponsor: { url: `http://127.0.0.1:${sponsor.port}`, chainIds: [11155111] } });
+    const draft = { kind: 'transfer' as const, network: 'sepolia', from: 'sponsor' as const, token: WETH, amount: '0.1', to: OTHER_ZK };
+    const p = await w.spend.preview(draft);
+    expect(w.heldNow).toEqual([]);
+    const sending = refused(w.spend.send(p));
+    await until(() => w.commands.some((c) => c.type === 'proveSpend'));
+    expect(w.heldNow).toEqual([11155111]);
+    w.release();
+    await until(() => relayed);
+    expect(w.heldNow).toEqual([11155111]);
+    answer();
+    expect(await sending).not.toBeNull();
+    expect(w.heldNow).toEqual([]);
+  } finally {
+    answer();
+    sponsor.stop(true);
+  }
 });
 
 it('spend: notes that the contract refuses at the payment are read again, and the user gets that message', async () => {

@@ -19,11 +19,12 @@ export const Networks = () => {
   const wallet = useWallet();
   const nav = useNav();
   const fail = useFail();
-  const { networks, showTestnets, removedDefaults, hiddenTestnetIds = [], hiddenSavedTestnets = 0 } = useStore(wallet.networks);
+  const { networks, showTestnets, busy, removedDefaults, hiddenTestnetIds = [], hiddenSavedTestnets = 0 } = useStore(wallet.networks);
   const removed = BUILT_IN_NETWORKS.filter((n) => removedDefaults?.includes(n.key) && (showTestnets || !n.isTestnet));
   const { tokens, holdings, loading } = useStore(wallet.portfolio);
   const [open, setOpen] = useState<string | null>(null);
   const [browse, setBrowse] = useState(false);
+  const sending = showTestnets ? networks.find((n) => n.isTestnet && busy?.includes(n.chainId)) : undefined;
   const chosen = networks.find((n) => n.key === open);
   const close = () => setOpen(null);
 
@@ -33,8 +34,9 @@ export const Networks = () => {
         <div className="net-page">
           <SectionHeader
             title="My networks"
-            action={<span className="sec-switch">Testnets <Switch label="Show testnets" checked={showTestnets} onChange={(on) => void wallet.networks.setShowTestnets(on).catch(fail)} /></span>}
+            action={<span className="sec-switch">Testnets <Switch label="Show testnets" checked={showTestnets} disabled={!!sending} onChange={(on) => void wallet.networks.setShowTestnets(on).catch(fail)} /></span>}
           />
+          {sending && <p className="caption" role="status">{whileSending(sending)}</p>}
           {!!hiddenSavedTestnets && (
             <p className="caption" role="status">
               {hiddenSavedTestnets} {hiddenSavedTestnets === 1 ? 'testnet' : 'testnets'} hidden.{' '}
@@ -85,6 +87,9 @@ export const Networks = () => {
     </>
   );
 };
+
+/** Why a network cannot change now. */
+const whileSending = (n: Network): string => `A payment on ${n.shortName} is being sent. You can change this network after that.`;
 
 const PAGE = 30;
 
@@ -167,6 +172,7 @@ const NetworkDetails = ({ network: n, onClose }: { network: Network; onClose: ()
   const defaults = BUILT_IN_NETWORKS.find((d) => d.chainId === n.chainId);
   /** The type that a reset brings back, when it is another one. */
   const restoredType = defaults && defaults.isTestnet !== n.isTestnet ? defaults.isTestnet : null;
+  const sending = !!useStore(wallet.networks).busy?.includes(n.chainId);
   const pending = useStore(wallet.activity).some((a) => a.network === n.key && a.status === 'pending');
   const change = (action: 'restore' | 'remove'): void => {
     setBusy(true);
@@ -184,9 +190,10 @@ const NetworkDetails = ({ network: n, onClose }: { network: Network; onClose: ()
         <KeyValue label="Explorer">{n.blockExplorer ? hostOf(n.blockExplorer) : 'None'}</KeyValue>
         <p className="caption net-privacy">{rpcPrivacy(mode, n.rpcHost ? `https://${n.rpcHost}` : '')}</p>
       </div>
-      <Button size="lg" block disabled={busy} onClick={() => { onClose(); nav.go({ name: 'add-network', edit: n }); }}>Edit network</Button>
-      {n.builtIn && <Button variant="secondary" block disabled={busy} onClick={() => setConfirm('restore')}>Reset to defaults</Button>}
-      <Button variant="danger" block disabled={busy} onClick={() => setConfirm('remove')}>
+      {sending && <p className="caption" role="status">{whileSending(n)}</p>}
+      <Button size="lg" block disabled={busy || sending} onClick={() => { onClose(); nav.go({ name: 'add-network', edit: n }); }}>Edit network</Button>
+      {n.builtIn && <Button variant="secondary" block disabled={busy || sending} onClick={() => setConfirm('restore')}>Reset to defaults</Button>}
+      <Button variant="danger" block disabled={busy || sending} onClick={() => setConfirm('remove')}>
         Remove the network
       </Button>
       {confirm && (

@@ -253,6 +253,8 @@ export type NetworksState = {
    */
   showTestnets: boolean;
   error: string | null;
+  /** The chain IDs of the networks where a payment goes out now (`hold`): they cannot change. Not given: none. */
+  busy?: number[];
 };
 
 /** The networks that the wallet reads and lists: the testnets only when the setting is on. */
@@ -271,7 +273,17 @@ export type NetworksService = Store<NetworksState> & {
   update(key: string, draft: NetworkDraft): Promise<NetworkInfo>;
   restore(key: string): Promise<void>;
   remove(key: string): Promise<void>;
+  /**
+   * Keeps a network as it is while a payment goes out on it, from the user's "Send" until its broadcast
+   * ends: until `release`, `update`, `restore`, `remove` and the testnet setting refuse to change it
+   * (`busy` in the state). A payment that is out and waits for its block holds nothing: another RPC
+   * is how the user helps one that an RPC does not answer for.
+   */
+  hold(chainId: number): () => void;
 };
+
+/** The network list, for a service that sends: it holds the network of what it sends. */
+export type HeldNetworks = Store<NetworksState> & Pick<NetworksService, 'hold'>;
 
 /** The most of a probe's answer that is read: an `eth_chainId` answer is under 100 bytes. */
 const PROBE_MAX_BYTES = 4_096;
@@ -467,6 +479,12 @@ export const createNetworks = ({
   let picked = DEFAULT_NETWORK_KEY;
 
   let state = closed();
+  /** By chain ID: how many payments go out now. Kept across a lock: a signed payment still goes out after it. */
+  const holds = new Map<number, number>();
+  const busy = (): number[] | undefined => (holds.size ? [...holds.keys()] : undefined);
+  const free = (n: NetworkInfo | undefined): void => {
+    if (n && holds.has(n.chainId)) throw new Error(`A payment on ${n.shortName} is being sent. You can change this network after that.`);
+  };
   const listeners = new Set<() => void>();
   const set = (patch: Partial<NetworksState>): void => {
     state = { ...state, ...patch };
@@ -541,6 +559,7 @@ export const createNetworks = ({
       n.scanRpcUrls = previous.scanRpcUrls;
     }
     const checkList = () => {
+      free(previous);
       if (previous && !state.networks.includes(previous)) throw new Error('The network changed. Open it again.');
       const taken = state.networks.find((m) => m !== previous && m.chainId === n.chainId);
       if (taken) throw new Error(`Chain ID ${n.chainId} is already in the list: ${taken.shortName}.`);
@@ -612,7 +631,7 @@ export const createNetworks = ({
     close: () => {
       session = null;
       picked = DEFAULT_NETWORK_KEY;
-      state = closed();
+      state = { ...closed(), busy: busy() };
       for (const l of listeners) l();
       return queue.then(() => {});
     },
@@ -624,6 +643,7 @@ export const createNetworks = ({
       }),
     setShowTestnets: (on) =>
       change(async (s) => {
+        if (!on) for (const n of state.networks) if (n.isTestnet) free(n);
         await writeSetting(s.db, SETTING.showTestnets, on ? '1' : '0');
         if (session === s) set({ showTestnets: on, active: activeOf(state.networks, picked, on) });
       }),
@@ -633,13 +653,29 @@ export const createNetworks = ({
       change(async (s) => {
         const original = builtIns.find((n) => n.key === key);
         if (!original) throw new Error('That network has no default settings.');
-        await persist(s, state.networks.find((n) => n.key === key), original);
+        const now = state.networks.find((n) => n.key === key);
+        free(now);
+        await persist(s, now, original);
       }),
     remove: (key) =>
       change(async (s) => {
         const n = state.networks.find((m) => m.key === key);
         if (!n) throw new Error('That network is not in the list.');
+        free(n);
         await persist(s, n, undefined);
       }),
+    hold: (chainId) => {
+      holds.set(chainId, (holds.get(chainId) ?? 0) + 1);
+      set({ busy: busy() });
+      let held = true;
+      return () => {
+        if (!held) return;
+        held = false;
+        const left = holds.get(chainId)! - 1;
+        if (left) holds.set(chainId, left);
+        else holds.delete(chainId);
+        set({ busy: busy() });
+      };
+    },
   };
 };

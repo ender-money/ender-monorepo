@@ -30,7 +30,7 @@ export const WRONG_PASSWORD = 'wrong';
 /** A payment to this address fails, to show the error path. */
 /** A payment to it stays `STUCK_MS` with no block: the next one from the same address waits for it. */
 export const SLOW_ADDRESS = '0x000000000000000000000000000000000000510e';
-const STUCK_MS = 8000;
+const STUCK_MS = 12_000;
 export const FAILING_ADDRESS = '0x000000000000000000000000000000000000dead';
 /** The most network fee of a public transaction, in the native currency: a fixed value. The mock takes no fee from a balance. */
 export const MOCK_FEE = '0.000123';
@@ -338,8 +338,10 @@ export const createMockWallet = (pace = 1): Wallet => {
     ...saved.networks.filter((n) => !n.builtIn),
   ];
   const allNetworks = () => configured().filter((n) => saved.showTestnets || !n.isTestnet);
+  /** The chain IDs of the networks where a transaction goes out now, as the SDK's state has them. */
+  let busy: number[] = [];
   const networkState = (): NetworksState => networksOf({
-    phase: 'ready', networks: configured(), showTestnets: !!saved.showTestnets, error: null,
+    phase: 'ready', ...(busy.length && { busy }), networks: configured(), showTestnets: !!saved.showTestnets, error: null,
     active: allNetworks().find((n) => n.key === saved.network) ?? allNetworks()[0] ?? null,
   });
   const allTokens = (every = false): TokenInfo[] => {
@@ -368,6 +370,22 @@ export const createMockWallet = (pace = 1): Wallet => {
   const transfers = cell<TransferState>(IDLE);
   /** The sites' transactions that the user approved and that are on their way. */
   const siteSends = cell({ sending: 0 });
+  /** By network: the sites' transactions of `siteSends`. */
+  const siteNetworks: string[] = [];
+  const hold = (): void => {
+    const { phase, draft } = transfers.getState();
+    const on = [...siteNetworks, ...(phase === 'proving' || phase === 'waiting' || phase === 'sending' ? [draft?.network] : [])];
+    const next = configured().filter((n) => on.includes(n.key)).map((n) => n.chainId);
+    if (String(next) === String(busy)) return;
+    busy = next;
+    networks.set(networkState());
+  };
+  transfers.subscribe(hold);
+  siteSends.subscribe(hold);
+  /** As the SDK: a network where a transaction goes out stays as it is until then. */
+  const free = (n: Network | undefined): void => {
+    if (n && busy.includes(n.chainId)) throw new Error(`A payment on ${n.shortName} is being sent. You can change this network after that.`);
+  };
   /** The places whose next transaction waits for their last one, as the SDK's state has them. */
   const sends = cell<{ waiting: SitesState['waiting'] }>({ waiting: [] });
   /** Each lock makes the transactions that still wait end: none of them goes out after the next unlock. */
@@ -587,6 +605,7 @@ export const createMockWallet = (pace = 1): Wallet => {
     const { name, chainId, rpcUrl, symbol, explorer, decimals = 18, isTestnet = false } = form;
     const before = configured().find((n) => n.key === key);
     if (key !== undefined && !before) throw new Error('That network is not in the list.');
+    free(before);
     if (!Number.isSafeInteger(chainId) || chainId <= 0) throw new Error('The chain ID must be a whole number above 0.');
     if (!name.trim() || name.trim().length > 64) throw new Error('The name must have 1 to 64 characters.');
     if ((form.shortName?.trim().length ?? 0) > 64) throw new Error('The short name must have at most 64 characters.');
@@ -759,6 +778,7 @@ export const createMockWallet = (pace = 1): Wallet => {
       restore: async (key) => {
         reread();
         if (!NETWORKS.some((n) => n.key === key)) throw new Error('That network has no default settings.');
+        free(configured().find((n) => n.key === key));
         save({ networks: saved.networks.filter((n) => n.key !== key), removedDefaults: saved.removedDefaults?.filter((k) => k !== key) });
       },
       remove: async (key) => {
@@ -766,12 +786,14 @@ export const createMockWallet = (pace = 1): Wallet => {
         reread();
         const n = configured().find((x) => x.key === key);
         if (!n) throw new Error('That network is not in the list.');
+        free(n);
         save({ networks: saved.networks.filter((x) => x.key !== key),
           ...(n.builtIn && { removedDefaults: [...(saved.removedDefaults ?? []), key] }),
           ...(saved.network === key && { network: ETHEREUM.key }) });
       },
       setShowTestnets: async (on) => {
         reread();
+        if (!on) configured().filter((n) => n.isTestnet).forEach(free);
         save({ showTestnets: on });
       },
     },
@@ -786,11 +808,16 @@ export const createMockWallet = (pace = 1): Wallet => {
           // The question goes at once; the network's answer comes a moment later. The site's own
           // address paid: no balance of the sample changes.
           save({ requests: saved.requests.filter((r) => r.id !== id) });
+          siteNetworks.push(request.network);
           siteSends.set({ sending: siteSends.getState().sending + 1 });
+          const over = (): void => {
+            siteNetworks.splice(siteNetworks.indexOf(request.network), 1);
+            siteSends.set({ sending: siteSends.getState().sending - 1 });
+          };
           try {
             await turnOf(request.network, request.address, () => {});
           } catch {
-            return siteSends.set({ sending: siteSends.getState().sending - 1 });
+            return over();
           }
           await sleep(1000);
           reread();
@@ -798,7 +825,7 @@ export const createMockWallet = (pace = 1): Wallet => {
           const to = request.kind === 'transaction' ? request.to : null;
           const row: Activity = { id: `s${Date.now()}`, kind: 'site', side: 'public', site: { origin: request.origin, to, calls: request.kind === 'calls' }, token: null, amount: value, usd: null, network: request.network, address: request.address, at: Date.now(), hash: randomHash(), status: 'confirmed' };
           save({ activity: [row, ...saved.activity] });
-          siteSends.set({ sending: siteSends.getState().sending - 1 });
+          over();
           return;
         }
         const connects = approve && request.kind === 'connect';

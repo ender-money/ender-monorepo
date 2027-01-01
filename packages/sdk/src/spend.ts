@@ -5,7 +5,7 @@ import type { BalancesService } from './balances';
 import type { SharedSql } from './db';
 import type { Broadcaster, PrivateRun, PrivateSpend, SpendCall, SpendEstimate, SpendFees } from './engine/protocol';
 import { engineKey, normaliseMnemonic } from './keys';
-import { nativeAsset, RAILGUN_NETWORKS, RAILGUN_WRAPPED, type NetworkInfo, type NetworksState } from './networks';
+import { nativeAsset, RAILGUN_NETWORKS, RAILGUN_WRAPPED, shownNetworks, type HeldNetworks, type NetworkInfo } from './networks';
 import type { Engine, Store } from './ports';
 import { read } from './public-balances';
 import { RAILGUN_ADDRESS } from './recipients';
@@ -199,7 +199,7 @@ export const createSpend = ({
   fetch: request = (url, init) => fetch(url, init),
 }: {
   engine: Engine;
-  networks: Store<NetworksState>;
+  networks: HeldNetworks;
   tokens: Store<TokensState>;
   accounts: AccountsService;
   balances: Pick<BalancesService, 'getState' | 'subscribe' | 'loadNetwork' | 'walletId' | 'refresh'>;
@@ -874,7 +874,7 @@ export const createSpend = ({
       if (!k || !walletId) throw new SendError('Unlock the wallet first.', 'invalid');
       if (p.spend.session !== unlock) throw new SendError('This preview is from an earlier unlock. Preview it again.', 'invalid');
       if (sending) throw new SendError('A private spend is being sent. Wait for it to end.', 'invalid');
-      const n = networks.getState().networks.find((m) => m.key === p.network && m.chainId === p.chainId);
+      const n = shownNetworks(networks.getState()).find((m) => m.key === p.network && m.chainId === p.chainId);
       const networkName = n?.builtIn ? RAILGUN_NETWORKS[n.key] : undefined;
       if (!n || !networkName) throw new SendError('The network of this preview is not in the list any more.', 'invalid');
       const why = p.kind === 'recover' ? recovering(n.chainId, p.to) : blocked(n.chainId, n.key);
@@ -886,10 +886,13 @@ export const createSpend = ({
         throw new SendError("The broadcaster's fee quote ends too soon. Preview it again.", 'invalid');
       }
       sending = true;
+      // The network stays as it is from the proof until the spend is out, also when the sponsor or a broadcaster sends it.
+      const release = networks.hold(n.chainId);
       try {
         return await prove(p, n, networkName, walletId, k, mine);
       } finally {
         sending = false;
+        release();
       }
     },
   };
