@@ -254,8 +254,8 @@ test('networks: host RPCs replace a built-in\'s, and an unknown stored key or a 
   // Ethereum has RPCs for the scan alone: a host's RPC replaces them too, or the scan would not use it.
   const ethereum = (n: typeof networks) => n.getState().networks.find((x) => x.key === 'ethereum')!;
   expect(ethereum(networks).scanRpcUrls).toEqual(['https://mainnet.gateway.tenderly.co']);
-  // One RPC for each scan of a mainnet: an RPC that refuses it can fail it.
-  for (const n of networks.getState().networks.filter((x) => !x.isTestnet)) expect([n.key, n.scanRpcUrls?.length]).toEqual([n.key, 1]);
+  // One RPC for each network, and one for its scan: a second one that is at another block would contradict the first.
+  for (const n of networks.getState().networks) expect([n.key, n.rpcUrls.length, (n.scanRpcUrls ?? n.rpcUrls).length]).toEqual([n.key, 1, 1]);
   const keyed = ethereum(createNetworks({ rpcOverrides: { ethereum: ['https://rpc.example/k'] } }));
   expect(keyed.rpcUrls).toEqual(['https://rpc.example/k']);
   expect(keyed.scanRpcUrls).toBeUndefined();

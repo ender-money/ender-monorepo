@@ -496,7 +496,8 @@ it('nfts: a send that the network took without an answer keeps its nonce; one th
         a.result = null;
       },
     });
-    const w = await pending(rpc.nets, how === 'late' ? 60_000 : 400);
+    // Longer than the two tries below, which wait 200 ms each, and need longer on a busy computer.
+    const w = await pending(rpc.nets, how === 'late' ? 60_000 : 2_000);
     try {
       const preview = await w.nfts.preview(w.draft);
       await expect(w.send.send(preview)).rejects.toThrow('The network did not answer.');
@@ -516,7 +517,7 @@ it('nfts: a send that the network took without an answer keeps its nonce; one th
       }
       if (down) {
         // The watch ends, and nobody knows more: a new look starts with the next try.
-        await Bun.sleep(700);
+        await Bun.sleep(2_200);
         expect(failed()).toBe(false);
         down = false;
         expect((await w.pay()).error).toBe(WAITS);

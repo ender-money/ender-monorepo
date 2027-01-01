@@ -1,5 +1,5 @@
-/** Whether the RPCs of a network know a transaction. `unknown`: each one answers that it does not. `partly`: some do not answer, the others do not know it. `silent`: none answers. */
-export type Known = 'known' | 'unknown' | 'partly' | 'silent';
+/** Whether the RPC of a network knows a transaction. `silent`: it does not answer, or not clearly. */
+export type Known = 'known' | 'unknown' | 'silent';
 
 /**
  * The nonces of the wallet's addresses: the accounts and the sites' addresses alike. Each transaction
@@ -14,7 +14,7 @@ export type Nonces = {
    * Waits until the last transaction of the address is in a block, then gives the next nonce: after the
    * last one that the history has, or the network's count when that is higher (the same address in
    * another wallet). `count`: that many in a row. Rejects while the history is not open, at a lock, and
-   * after a minute in which an earlier transaction did not get into a block, or in which no RPC could say
+   * after a minute in which an earlier transaction did not get into a block, or in which the RPC could not say
    * what became of it: with its nonce, the new one could replace it; with the next one, the new one could
    * wait for a lost one for good.
    */

@@ -1158,7 +1158,7 @@ try {
   await page.locator(testnets).click();
   await page.waitForSelector(`${testnets}[aria-checked="true"]`);
   const nets = await page.$$eval('.net-configured .row', (rows) => rows.map((row) => row.textContent));
-  if (nets.length !== 5 || !/^EthereumChain 1 · eth\.drpc\.org\$[\d,]+\.\d\d$/.test(nets[0]) || !nets[4].endsWith('$0.00')) errors.push('the networks are ' + nets.join(' | '));
+  if (nets.length !== 5 || !/^EthereumChain 1 · ethereum-rpc\.publicnode\.com\$[\d,]+\.\d\d$/.test(nets[0]) || !nets[4].endsWith('$0.00')) errors.push('the networks are ' + nets.join(' | '));
   if ((await page.$$('.net-configured button.row')).length !== 5) errors.push('a pre-added network cannot be opened');
   await shoot('networks');
   await back('settings');
@@ -1719,6 +1719,29 @@ try {
   await screen('send-failed');
   await click('Close');
   await screen('home');
+  // The same, and the user does lock: after the unlock nothing runs, and the one that waited did not go out.
+  const sentNow = () => page.evaluate(() => JSON.parse(localStorage.getItem('ender.mock.v13')).activity.map((a) => a.status));
+  const sentBefore = (await sentNow()).length;
+  await payOne('0x000000000000000000000000000000000000510e');
+  await page.waitForSelector('[data-phase="pending"]', { timeout: 10_000 });
+  await click('Back to the wallet');
+  await screen('home');
+  await payOne('0x000000000000000000000000000000000000bEEF');
+  await page.waitForSelector('[data-phase="waiting"]', { timeout: 5_000 });
+  await click('Back to the wallet');
+  await screen('home');
+  await lockButton();
+  await sheetIs('lock');
+  await click('Lock now', 'button', sheet);
+  await screen('unlock');
+  await page.locator('input[type="password"]').fill(password);
+  await click('Unlock');
+  await screen('home');
+  // Past the time that the first one needs for its block.
+  await new Promise((r) => setTimeout(r, 9_000));
+  const sentAfter = await sentNow();
+  if (sentAfter.length !== sentBefore + 1) errors.push(`${sentAfter.length - sentBefore} transactions went out around a lock, not only the first one`);
+  if (sentAfter.includes('pending')) errors.push('the transaction that was on its way at the lock has no end after the unlock');
   await click('Tokens', 'label');
   await view('Settings', 'settings');
 

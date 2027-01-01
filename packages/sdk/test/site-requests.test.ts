@@ -815,7 +815,7 @@ it('site requests: the approval of a transaction that the network refuses gives 
   await signing;
 });
 
-it('site requests: with two RPCs, one refusal does not hide what the other accepts, and no answer is not a refusal', async () => {
+it('site requests: only the primary RPC gets the transaction; its refusal is an error, and no answer is not a refusal', async () => {
   type Call = { id: number; method: string };
   /** An RPC that passes everything on, but for a broadcast that `hook` answers. */
   const rpc = (hook: (b: Call) => Promise<Response | null>) =>
@@ -847,15 +847,15 @@ it('site requests: with two RPCs, one refusal does not hide what the other accep
     return { error, got: await sending, history: w.send.getState().transactions.map((t) => t.hash), paid: await chain.getBalance(to) };
   };
   try {
-    const accepted = await pay([url(refuses), url(slow)]);
+    const accepted = await pay([url(slow), url(refuses)]);
     expect(accepted).toMatchObject({ error: null, got: { hash: expect.any(String) }, paid: 1n });
     expect(accepted.history).toEqual([(accepted.got as { hash: string }).hash]);
-    // One refuses and one does not answer: it can still arrive, so the site gets its hash, and the history has it.
-    const unknown = await pay([url(refuses), url(silent)]);
+    // It does not answer: the transaction can still arrive, so the site gets its hash, and the history has it.
+    const unknown = await pay([url(silent), url(refuses)]);
     expect(unknown).toMatchObject({ error: null, got: { hash: expect.any(String) }, paid: 0n });
     expect(unknown.history).toEqual([(unknown.got as { hash: string }).hash]);
-    // Both refuse: an error, and no history.
-    const none = await pay([url(refuses), url(refuses)]);
+    // It refuses: an error, and no history, whatever the other one would say.
+    const none = await pay([url(refuses), url(slow)]);
     expect(none).toMatchObject({ error: expect.any(ProviderError), got: { error: expect.stringContaining('insufficient funds') }, history: [], paid: 0n });
   } finally {
     for (const s of [refuses, slow, silent]) s.stop(true);

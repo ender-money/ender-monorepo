@@ -311,6 +311,7 @@ send.subscribe(() => {
     return;
   }
   previews.clear();
+  sent = null;
   if (running !== IDLE) setRunning(IDLE);
 });
 

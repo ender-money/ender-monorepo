@@ -103,8 +103,6 @@ const PER_RECEIPT = 100;
 const RETRIES = 5;
 /** For this long after a transaction confirmed, an RPC can be behind its block. */
 const BEHIND_MS = 10 * 60_000;
-/** One silent RPC does not hold back a read of a holder. */
-const STALL_MS = 3_000;
 
 const NFT = new Interface([
   'function supportsInterface(bytes4) view returns (bool)',
@@ -230,7 +228,7 @@ const holdingsOf = async (n: NetworkInfo, p: Reader, contract: string, standard:
   for (let i = 0; i < asked.length; i += 5) {
     const some = await Promise.all(
       asked.slice(i, i + 5).map(async (owner) => {
-        const one = readerFor(n, STALL_MS);
+        const one = readerFor(n);
         try {
           const r = await read(one, contract, 'balanceOf', [owner, tokenId], block);
           return r && { owner, balance: r[0] as bigint };

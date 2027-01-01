@@ -126,7 +126,7 @@ const setUp = async (nets: NetworkInfo[], opts: Pick<Parameters<typeof createPub
 const until = async (check: () => boolean, ms = 4_000) => {
   for (const end = Date.now() + ms; !check(); await Bun.sleep(5)) if (Date.now() > end) throw new Error('timed out');
 };
-const FAST = { direct: { stall: 3_000, read: 150 }, mixnet: { stall: 3_000, read: 150 } };
+const FAST = { direct: { read: 150 }, mixnet: { read: 150 } };
 const transport = (state: Pick<TransportState, 'mode' | 'nox'>) => store(state);
 
 test('one request reads every token of an address, and each address has its own', async () => {
@@ -186,56 +186,33 @@ test('an answer of the wrong shape is no balance: each one is read alone', async
   }
 });
 
-test('an RPC that is silent or refuses does not hold back the others', async () => {
+test('only the primary RPC of a network is asked, also when it is silent, refuses or limits the requests', async () => {
   const good = rpc({ amounts: { native: 5n, [A]: 7n, [B]: 9n } });
   const other = rpc({ amounts: { native: 5n, [A]: 7n, [B]: 9n }, mood: 'silent' });
-  const limits = { direct: { stall: 200, read: 5_000 } };
-  // The first answers: the silent second is not asked at all.
-  const first = await setUp([network('one', 101, good.url, other.url)], { limits });
+  const first = await setUp([network('one', 101, good.url, other.url)]);
   await first.open();
   expect(first.raws('one')).toEqual(['5', '7', '9']);
   expect(other.calls).toEqual([]);
-  // The first is silent: the second is asked after the stall time.
-  const second = await setUp([network('one', 101, other.url, good.url)], { limits });
-  let from = Date.now();
-  await second.open();
-  expect(second.raws('one')).toEqual(['5', '7', '9']);
-  expect(Date.now() - from).toBeGreaterThanOrEqual(190);
-  expect(Date.now() - from).toBeLessThan(2_000);
-  // The first refuses: the second is asked at once.
-  other.release();
-  other.script.mood = 'refuses';
-  const third = await setUp([network('one', 101, other.url, good.url)], { limits: { direct: { stall: 4_000, read: 5_000 } } });
-  from = Date.now();
-  await third.open();
-  expect(third.raws('one')).toEqual(['5', '7', '9']);
-  expect(Date.now() - from).toBeLessThan(2_000);
+  const asked = good.calls.length;
+  for (const mood of ['silent', 'refuses', 'limits'] as const) {
+    other.script.mood = mood;
+    const w = await setUp([network('one', 101, other.url, good.url)], { limits: FAST, retryMs: 60_000 });
+    await w.open();
+    expect([mood, w.balances.getState().failed.length]).toEqual([mood, 1]);
+    await w.balances.close();
+    other.release();
+  }
+  expect(good.calls.length).toBe(asked);
 });
 
-test('a lock stops a read before it asks the next RPC', async () => {
-  const silent = rpc({ amounts: {}, mood: 'silent' });
-  const next = rpc({ amounts: { native: 5n, [A]: 7n, [B]: 9n } });
-  const w = await setUp([network('one', 101, silent.url, next.url)], { limits: { direct: { stall: 150, read: 5_000 } } });
-  void w.open();
-  await until(() => silent.calls.length === 1);
-  await w.balances.close();
-  silent.release();
-  await Bun.sleep(300);
-  expect(next.calls).toEqual([]);
-});
-
-test('a rate limit asks the next RPC at once, and a request that it refused is not sent again', async () => {
+test('a request that a rate limit refused is not sent again by itself', async () => {
   const limited = rpc({ amounts: {}, mood: 'limits' });
-  const good = rpc({ amounts: { native: 5n, [A]: 7n, [B]: 9n } });
-  const w = await setUp([network('one', 101, limited.url, good.url)], { limits: { direct: { stall: 4_000, read: 5_000 } } });
-  await w.open();
-  expect(w.raws('one')).toEqual(['5', '7', '9']);
   const alone = await setUp([network('one', 101, limited.url)], { retryMs: 60_000 });
   await alone.open();
   expect(alone.balances.getState().failed).toHaveLength(1);
   await alone.balances.close();
   await Bun.sleep(300);
-  expect(limited.calls).toEqual(['limited', 'limited']);
+  expect(limited.calls).toEqual(['limited']);
 });
 
 test('a silent address does not hold back what was read, and that is saved', async () => {
@@ -366,7 +343,7 @@ test('a change to direct RPC reads again at once only what did not answer', asyn
   const good = rpc({ amounts: { native: 1n, [A]: 2n, [B]: 3n } });
   const stuck = rpc({ amounts: { native: 4n, [A]: 5n, [B]: 6n }, mood: 'silent' });
   const mode = transport({ mode: 'nox', nox: 'ready' });
-  const w = await setUp([network('good', 101, good.url), network('stuck', 102, stuck.url)], { rpc: mode, limits: { ...FAST, mixnet: { stall: 3_000, read: 60_000 } } });
+  const w = await setUp([network('good', 101, good.url), network('stuck', 102, stuck.url)], { rpc: mode, limits: { ...FAST, mixnet: { read: 60_000 } } });
   void w.open();
   await until(() => w.raws('good')[0] === '1' && stuck.calls.length === 1);
   stuck.script.mood = 'ok';
