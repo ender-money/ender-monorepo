@@ -368,6 +368,8 @@ export const createMockWallet = (pace = 1): Wallet => {
   const siteSends = cell({ sending: 0 });
   /** The places whose next transaction waits for their last one, as the SDK's state has them. */
   const sends = cell<{ waiting: SitesState['waiting'] }>({ waiting: [] });
+  /** Each lock makes the transactions that still wait end: none of them goes out after the next unlock. */
+  let locks = 0;
   /** Waits until no transaction from that address on that network waits for a block. */
   const turnOf = async (network: string, address: string, onWait: () => void): Promise<void> => {
     const last = (): boolean => (reread(), saved.activity.some((a) => a.status === 'pending' && (a.at ?? 0) > Date.now() - 2 * STUCK_MS && a.network === network && a.address?.toLowerCase() === address.toLowerCase()));
@@ -379,11 +381,16 @@ export const createMockWallet = (pace = 1): Wallet => {
     };
     show([...sends.getState().waiting, mine]);
     onWait();
-    while (last()) await sleep(200);
+    const open = locks;
+    while (locks === open && last()) await sleep(200);
     show(sends.getState().waiting.filter((w) => w !== mine));
+    if (locks !== open) throw new Error('The wallet is locked.');
   };
   const lock = (): void => {
-    if (saved.status === 'unlocked') save({ status: 'locked' });
+    if (saved.status !== 'unlocked') return;
+    locks++;
+    save({ status: 'locked' });
+    if (transfers.getState().phase === 'waiting') transfers.set(IDLE);
   };
   const locker = createLocker({ own: transfers, sites: siteSends, sends, vault: { ...vault, lock } });
 
@@ -536,7 +543,11 @@ export const createMockWallet = (pace = 1): Wallet => {
     }
     // The private balance has no address that pays here.
     if (!proof) {
-      await turnOf(draft.network, draft.address, () => transfers.set({ ...transfers.getState(), phase: 'waiting' }));
+      try {
+        await turnOf(draft.network, draft.address, () => transfers.set({ ...transfers.getState(), phase: 'waiting' }));
+      } catch {
+        return;
+      }
       if (transfers.getState().draft !== draft) return;
       transfers.set({ ...transfers.getState(), phase: 'sending' });
     }
@@ -772,7 +783,11 @@ export const createMockWallet = (pace = 1): Wallet => {
           // address paid: no balance of the sample changes.
           save({ requests: saved.requests.filter((r) => r.id !== id) });
           siteSends.set({ sending: siteSends.getState().sending + 1 });
-          await turnOf(request.network, request.address, () => {});
+          try {
+            await turnOf(request.network, request.address, () => {});
+          } catch {
+            return siteSends.set({ sending: siteSends.getState().sending - 1 });
+          }
           await sleep(1000);
           reread();
           const value = request.kind === 'transaction' ? request.value : sumAmounts(request.calls.map((c) => c.value));

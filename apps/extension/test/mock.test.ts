@@ -511,6 +511,33 @@ test('the next transaction from an address goes out after its last one; another 
   expect(await settled()).toMatchObject({ phase: 'failed' });
   expect(wallet.sites.getState().waiting).toEqual([]);
   expect(phases.slice(phases.indexOf('waiting')).includes('sending')).toBe(true);
+
+  // Another address, while the last one of the first still waits for its block.
+  wallet.transfers.clear();
+  const [first, second] = wallet.accounts.getState().accounts.map((a) => a.address) as [string, string];
+  await pay(wallet, { from: 'public', address: first, to: second, token: null, amount: '0.03' });
+  expect(await settled()).toMatchObject({ phase: 'done' });
+  wallet.transfers.clear();
+  await pay(wallet, { from: 'public', address: first, to: SLOW_ADDRESS, token: null, amount: '0.01' });
+  while (wallet.transfers.getState().phase !== 'pending') await new Promise((r) => setTimeout(r));
+  phases.length = 0;
+  await pay(wallet, { from: 'public', address: second, to: FAILING_ADDRESS, token: null, amount: '0.01' });
+  await settled();
+  expect(phases).not.toContain('waiting');
+  expect(wallet.activity.getState().some((a) => a.status === 'pending' && a.address === first)).toBe(true);
+
+  // A lock ends the one that waits: an unlock does not send it.
+  wallet.transfers.clear();
+  await pay(wallet, { from: 'public', address: first, to: '0x000000000000000000000000000000000000bEEF', token: null, amount: '0.01' });
+  expect(wallet.transfers.getState().phase).toBe('waiting');
+  const out = wallet.activity.getState().length;
+  wallet.vault.lock();
+  expect(wallet.transfers.getState()).toMatchObject({ phase: 'idle', draft: null });
+  await wallet.vault.unlock('correct horse');
+  while (wallet.activity.getState().some((a) => a.status === 'pending')) await new Promise((r) => setTimeout(r));
+  await new Promise((r) => setTimeout(r, 100));
+  expect(wallet.activity.getState()).toHaveLength(out);
+  expect(wallet.sites.getState().waiting).toEqual([]);
 });
 
 test("a move takes from one balance and gives to the other, less RAILGUN's fee into the private balance", async () => {

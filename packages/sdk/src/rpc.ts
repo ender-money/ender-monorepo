@@ -1,83 +1,55 @@
-import { FallbackProvider, FetchRequest, JsonRpcProvider, isError, type AbstractProvider } from 'ethers';
+import { FetchRequest, JsonRpcProvider, type AbstractProvider } from 'ethers';
 
 import type { NetworkInfo } from './networks';
 
+type Rpcs = Pick<NetworkInfo, 'chainId' | 'rpcUrls'>;
+
+/**
+ * The network's primary RPC: the first of its list, and the only one that the wallet asks. The wallet
+ * trusts its answers, compares them with no other RPC's, and never changes to another one by itself:
+ * two RPCs that are not at the same block contradict each other, and each one more sees the addresses.
+ */
+export const rpcOf = (n: Pick<NetworkInfo, 'rpcUrls'>): string => {
+  const url = n.rpcUrls[0];
+  if (!url) throw new Error('The network has no RPC.');
+  return url;
+};
+
 /**
  * A provider for one network, for one read, one preview or one send: the caller destroys it. None
- * is kept, so a change to a network's RPCs needs nothing more.
+ * is kept, so a change to a network's RPC needs nothing more.
  *
  * `staticNetwork`: no `eth_chainId` before the calls, and a transaction is signed for the chain ID
  * in the list, so an RPC of another chain cannot get it replayed there. Batches of 3 at most: the
  * free endpoints refuse a larger batch (Ender's `rpcBatchLimit`).
  */
-export const providerFor = (n: Pick<NetworkInfo, 'chainId' | 'rpcUrls'>): AbstractProvider => {
-  const options = { staticNetwork: true, batchMaxCount: 3 };
-  const list = n.rpcUrls.map((u) => new JsonRpcProvider(u, n.chainId, options));
-  if (list.length === 1) return list[0]!;
-  // The first answer, in the order of the list: a balance needs no quorum, and a quorum doubles the time.
-  return new FallbackProvider(
-    list.map((provider, i) => ({ provider, priority: i + 1, stallTimeout: 3_000 })),
-    n.chainId,
-    { quorum: 1 },
-  );
+export const providerFor = (n: Rpcs, batchMaxCount = 3): JsonRpcProvider => {
+  const request = new FetchRequest(rpcOf(n));
+  // There is no other RPC to ask: an RPC that is silent ends the read, and not after ethers' 5 minutes.
+  request.timeout = 30_000;
+  return new JsonRpcProvider(request, n.chainId, { staticNetwork: true, batchMaxCount });
 };
 
 /** What a balance read needs of a provider. */
 export type Reader = Pick<AbstractProvider, 'call' | 'getBalance'>;
 
 /**
- * The reads of one address on one network. The first RPC of the list is asked; the next one only when
- * it fails, or is silent for `stallTimeout`. The first answer counts. ethers' `FallbackProvider` asks
- * each RPC for its block first and waits for all of them, so one silent RPC holds back the others.
+ * The reads of one address on one network. On a 429, ethers sends the request again by itself, also
+ * after `destroy`: not here, as the caller reads again later.
  *
  * One reader for each address: ethers puts the calls of one provider in one HTTP request, which would
  * tell the RPC that the addresses are one wallet's.
  */
-export const readerFor = (n: Pick<NetworkInfo, 'chainId' | 'rpcUrls'>, stallTimeout: number): Reader & { destroy(): void } => {
-  const list = n.rpcUrls.map((u) => {
-    const request = new FetchRequest(u);
-    // On a 429, ethers sends the request again by itself, also after `destroy`. Here the next RPC is asked, and the caller reads again later.
-    request.retryFunc = async () => false;
-    return new JsonRpcProvider(request, n.chainId, { staticNetwork: true, batchMaxCount: 3 });
-  });
-  let destroyed = false;
-  const first = <T>(ask: (p: AbstractProvider) => Promise<T>): Promise<T> =>
-    new Promise((resolve, reject) => {
-      let next = 0;
-      let waiting = 0;
-      let done = false;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const end = (settle: () => void): void => {
-        done = true;
-        clearTimeout(timer);
-        settle();
-      };
-      const askNext = (): void => {
-        clearTimeout(timer);
-        if (done || destroyed || next >= list.length) return;
-        const p = list[next++]!;
-        waiting++;
-        if (next < list.length) timer = setTimeout(askNext, stallTimeout);
-        ask(p).then(
-          (value) => end(() => resolve(value)),
-          (e) => {
-            waiting--;
-            // A revert is the contract's answer: another RPC gives the same.
-            if (isError(e, 'CALL_EXCEPTION')) return end(() => reject(e));
-            askNext();
-            if (!waiting) end(() => reject(e));
-          },
-        );
-      };
-      if (destroyed || !list.length) return reject(new Error('No RPC to ask.'));
-      askNext();
-    });
-  return {
-    call: (tx) => first((p) => p.call(tx)),
-    getBalance: (address) => first((p) => p.getBalance(address)),
-    destroy: () => {
-      destroyed = true;
-      for (const p of list) p.destroy();
-    },
-  };
+export const readerFor = (n: Rpcs): Reader & { destroy(): void } => {
+  const request = new FetchRequest(rpcOf(n));
+  request.retryFunc = async () => false;
+  return new JsonRpcProvider(request, n.chainId, { staticNetwork: true, batchMaxCount: 3 });
+};
+
+type RpcErrorBody = { code?: unknown; message?: unknown; data?: unknown };
+/** The RPC's own JSON-RPC error in an ethers error (ethers puts it in one of three places), or null when the RPC did not answer. */
+export const rpcErrorOf = (e: unknown): { code: number; message: string; data?: unknown } | null => {
+  const x = e as { error?: RpcErrorBody; info?: { error?: RpcErrorBody; info?: { error?: RpcErrorBody } } };
+  const r = x?.info?.error ?? x?.error ?? x?.info?.info?.error;
+  return r && typeof r.code === 'number' ? { code: r.code, message: String(r.message ?? 'The RPC refused the request.'), data: r.data } : null;
 };

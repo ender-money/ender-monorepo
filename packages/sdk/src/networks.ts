@@ -35,9 +35,9 @@ export type NetworkInfo = {
   shortName: string;
   /** Not an ERC-20: its balance comes from `getBalance`. */
   nativeCurrency: { symbol: string; name: string; decimals: number };
-  /** In failover order. */
+  /** The first is the primary RPC, the only one that the wallet asks (`rpcOf` in `rpc.ts`). */
   rpcUrls: string[];
-  /** The RPCs of RAILGUN's engine, when `rpcUrls` cannot serve its scan (a built-in's only). */
+  /** The RPC of RAILGUN's engine, when the primary one cannot serve its scan (a built-in's only). */
   scanRpcUrls?: string[];
   /** '' means no explorer. */
   blockExplorer: string;
@@ -51,8 +51,9 @@ export type NetworkInfo = {
 };
 
 /**
- * Ender's built-in networks: the five RAILGUN chains. Each RPC was checked by Ender's
- * `scripts/check-networks.ts`. The RAILGUN scan asks for 500 blocks in one `eth_getLogs`, which many
+ * Ender's built-in networks: the five RAILGUN chains, each with its primary RPC. Checked on 2027-01-01:
+ * balances, old receipts, a hash that nobody has, `finalized`, `eth_simulateV1`, the estimate of a batch
+ * with its authorization, and 30 requests at once. The RAILGUN scan asks for 500 blocks in one `eth_getLogs`, which many
  * free RPCs refuse. A host can replace a network's RPCs, the scan's too (`rpcOverrides`).
  */
 export const BUILT_IN_NETWORKS: readonly NetworkInfo[] = [
@@ -62,8 +63,9 @@ export const BUILT_IN_NETWORKS: readonly NetworkInfo[] = [
     name: 'Ethereum Mainnet',
     shortName: 'Ethereum',
     nativeCurrency: { symbol: 'ETH', name: 'Ether', decimals: 18 },
-    rpcUrls: ['https://eth.drpc.org', 'https://ethereum-rpc.publicnode.com'],
-    // Those two refuse the scan's `eth_getLogs` (100 blocks at most, and no old blocks). Tenderly's serves it, but
+    // Not dRPC's: its estimate drops the authorization of a batch (EIP-7702), so no batch runs there.
+    rpcUrls: ['https://ethereum-rpc.publicnode.com'],
+    // It refuses the scan's `eth_getLogs` of old blocks. Tenderly's serves it, but
     // refuses `eth_simulateV1`, which the preview of a site's transaction needs: so it is the scan's only.
     scanRpcUrls: ['https://mainnet.gateway.tenderly.co'],
     blockExplorer: 'https://etherscan.io',
@@ -78,9 +80,8 @@ export const BUILT_IN_NETWORKS: readonly NetworkInfo[] = [
     shortName: 'Arbitrum',
     nativeCurrency: { symbol: 'ETH', name: 'Ether', decimals: 18 },
     // Not arbitrum.drpc.org: it fails eth_call with HTTP 500 and so reads every token balance as 0.
-    rpcUrls: ['https://arb1.arbitrum.io/rpc', 'https://arbitrum-one-rpc.publicnode.com'],
-    // PublicNode refuses the scan's old blocks, and an endpoint that fails can still meet the fallback quorum.
-    scanRpcUrls: ['https://arb1.arbitrum.io/rpc'],
+    // Nor PublicNode's: for a hash that it does not know, it answers with an error, so a lost transaction would stay pending.
+    rpcUrls: ['https://arb1.arbitrum.io/rpc'],
     blockExplorer: 'https://arbiscan.io',
     color: '#28A0F0',
     isTestnet: false,
@@ -92,10 +93,10 @@ export const BUILT_IN_NETWORKS: readonly NetworkInfo[] = [
     name: 'Polygon',
     shortName: 'Polygon',
     nativeCurrency: { symbol: 'POL', name: 'Polygon Ecosystem Token', decimals: 18 },
-    // As Ethereum: dRPC serves `eth_simulateV1` and not the scan's `eth_getLogs`, Tenderly's the other
-    // way round. Tenderly's is in this list too, as the second one. The scan has it alone, on purpose:
-    // an endpoint that always fails can still meet the fallback quorum.
-    rpcUrls: ['https://polygon.drpc.org', 'https://polygon.gateway.tenderly.co'],
+    // QuickNode's public one, 20 requests in a second at most. Not dRPC's, as on Ethereum. Not PublicNode's: for a
+    // hash that it does not know, it answers with an error, so a lost transaction would stay pending. Tenderly's
+    // serves the scan, and refuses `eth_simulateV1`.
+    rpcUrls: ['https://rpc-mainnet.matic.quiknode.pro'],
     scanRpcUrls: ['https://polygon.gateway.tenderly.co'],
     blockExplorer: 'https://polygonscan.com',
     color: '#8247E5',
@@ -108,10 +109,11 @@ export const BUILT_IN_NETWORKS: readonly NetworkInfo[] = [
     name: 'BNB Smart Chain',
     shortName: 'BSC',
     nativeCurrency: { symbol: 'BNB', name: 'BNB', decimals: 18 },
-    // Checked on 2026-12-22. PublicNode keeps the logs of about the last 75 minutes. That is enough for the
-    // scan, which starts after the QuickSync copy (some minutes old). thirdweb's is last here, and not
-    // in the scan, because it refuses more than about one request in 2 s (HTTP 429).
-    rpcUrls: ['https://bsc-rpc.publicnode.com', 'https://bsc-dataseed.bnbchain.org', 'https://56.rpc.thirdweb.com'],
+    // Checked on 2027-01-01. Not PublicNode's: for a hash that it does not know, it answers with an error, so a
+    // lost transaction would stay pending. Not thirdweb's: it refuses more than about one request in 2 s (HTTP 429).
+    rpcUrls: ['https://bsc-dataseed.bnbchain.org'],
+    // PublicNode keeps the logs of about the last 75 minutes. That is enough for the scan, which starts
+    // after the QuickSync copy (some minutes old).
     scanRpcUrls: ['https://bsc-rpc.publicnode.com'],
     blockExplorer: 'https://bscscan.com',
     color: '#F0B90B',
