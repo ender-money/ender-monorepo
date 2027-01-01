@@ -420,7 +420,7 @@ try {
   await page.waitForSelector('[data-rpc="nox"]', { timeout: 10_000 });
   await click('Direct', 'label');
   await page.waitForSelector('[data-rpc="direct"]', { timeout: 10_000 });
-  check((await text('[data-rpc] .caution')) === 'The RPC provider sees your IP address and the public addresses you query.', `direct RPC says "${await text('[data-rpc] .caution')}"`);
+  check((await text('[data-rpc] .notice-text')) === 'The RPC provider sees your IP address and the public addresses you query.', `direct RPC says "${await text('[data-rpc] .notice-text')}"`);
   await shoot('settings-direct');
 
   // Quick unlock with a passkey, on the page's virtual authenticator.
@@ -889,7 +889,7 @@ try {
   await shoot('token-form-refused');
   // 4. What the wallet read: the contract's words, its address whole, and that the wallet does not know it.
   const tst = await tokenForm(TST);
-  for (const part of ['SymbolTST', 'Test Token', 'Decimals6', 'NetworkAnvil', TST, 'The wallet does not know this token']) check(!!tst.read?.includes(part), `what the wallet read of the test token does not have "${part}": ${tst.read}`);
+  for (const part of ['SymbolTST', 'Test Token', 'Decimals6', 'NetworkAnvil', TST, 'Anyone can make a token with this name']) check(!!tst.read?.includes(part), `what the wallet read of the test token does not have "${part}": ${tst.read}`);
   await shoot('token-form-read');
   await click('Done');
   await screen('tokens');
@@ -897,7 +897,7 @@ try {
   check(again.refused === 'That token is already in the list.', `a second add of the test token says "${again.refused ?? again.read}"`);
   // The copy that calls itself ETH: the form says that a built-in token has that symbol.
   const copy = await tokenForm(COPY);
-  for (const part of ['SymbolETH', 'Ether Coin', COPY, 'A built-in token has the symbol ETH too']) check(!!copy.read?.includes(part), `what the wallet read of the copy does not have "${part}": ${copy.read}`);
+  for (const part of ['SymbolETH', 'Ether Coin', COPY, 'Not the built-in ETH']) check(!!copy.read?.includes(part), `what the wallet read of the copy does not have "${part}": ${copy.read}`);
   await shoot('token-form-copy');
   await click('Done');
   await screen('tokens');
@@ -1516,7 +1516,7 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
   const transferKey = await ask(siteT, 'eth_sendTransaction', [{ from: A, to: TST, data: `0xa9059cbb${word(OUTSIDE)}${word((1_000_000n).toString(16))}` }]);
   const shownTransfer = await questionIn('transaction');
   check(shownTransfer.includes('You lose1 TST'), `the transfer does not show what the address loses: ${shownTransfer}`);
-  check(!(await page.$(`${sheet} [data-warning="danger"]`)), 'a token transfer shows a danger warning');
+  check(!(await page.$(`${sheet} [data-notice^="danger"]`)), 'a token transfer shows a danger warning');
   await click('Send', 'button', sheet);
   await sheetGone();
   await receiptOf((await answerOf(siteT, transferKey)).result);
@@ -1525,7 +1525,7 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
   const approveKey = await ask(siteT, 'eth_sendTransaction', [{ from: A, to: APPROVER, data: `0x095ea7b3${word(OUTSIDE)}${'f'.repeat(64)}` }]);
   popup = await nextWindow();
   await popup.waitForSelector('[data-request="transaction"] [data-preview="done"]', { visible: true, timeout: 60_000 });
-  const danger = await popup.$eval('[data-warning="danger"]', (el) => el.textContent).catch(() => '');
+  const danger = await popup.$eval('[data-notice^="danger"]', (el) => el.textContent).catch(() => '');
   check(danger.startsWith('Unlimited') && danger.includes(short4(getAddress(OUTSIDE))), `the unlimited approve has no danger warning: "${danger}"`);
   check(!!(await popup.$('.request .btn-primary[disabled]')), 'the approve with a danger warning takes a yes in one click');
   await shoot('site-transaction-danger-window', popup);
@@ -1554,7 +1554,7 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
   const batchKey = await ask(siteT, 'wallet_sendCalls', [batch]);
   const shownBatch = await questionIn('calls');
   check((await page.$$(`${sheet} [data-call]`)).length === 2 && shownBatch.includes(short4(R2)) && shownBatch.includes(short4(TST)), `the batch does not show both calls: ${shownBatch}`);
-  check(!!(await part('delegates'))?.includes('Simple7702Account'), "the first batch does not say that the address gets the account's code");
+  check(!!(await text(`${sheet} [data-notice="delegates"]`))?.includes('Simple7702Account'), "the first batch does not say that the address gets the account's code");
   await shoot('site-calls-panel');
   // The earlier "Max" left Account 1 with almost nothing.
   await rpc('anvil_setBalance', [ANVIL_ADDRESS, '0xde0b6b3a7640000']);
@@ -1588,7 +1588,7 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
   // A second batch: the address has the code already, and the question does not say it again.
   const againKey = await ask(siteT, 'wallet_sendCalls', [{ ...batch, calls: [{ to: R2, value: '0x1' }] }]);
   await questionIn('calls');
-  check(!(await page.$(`${sheet} [data-part="delegates"]`)), "a second batch says again that the address gets the account's code");
+  check(!(await page.$(`${sheet} [data-notice="delegates"]`)), "a second batch says again that the address gets the account's code");
   await click('Reject', 'button', sheet);
   await sheetGone();
   check((await answerOf(siteT, againKey)).code === 4001, 'a refused batch did not give 4001');
@@ -1623,12 +1623,12 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
   await questionIn('transaction');
   // A simulation can say that it would fail: then the yes takes the box too.
   if (await page.$(`${sheet} .request .check`)) await page.locator(`${sheet} .request .check input`).click();
-  // The user reads the end of the details, and sends from there: the refusal, on top, must be in view.
+  // The user reads the end of the details, and sends from there: the refusal must be in view.
   await page.$$eval(`${sheet} .request details`, (all) => all.forEach((d) => (d.open = true)));
   await page.$eval(`${sheet} .request-details`, (el) => (el.scrollTop = el.scrollHeight));
   await click('Send', 'button', sheet);
-  await page.waitForSelector(`${sheet} [data-part="refused"]`, { visible: true, timeout: 30_000 });
-  check(await page.$eval(`${sheet} [data-part="refused"]`, (el) => el.getBoundingClientRect().top >= el.closest('.request-details').getBoundingClientRect().top), "the network's refusal is above what the question shows");
+  await page.waitForSelector(`${sheet} [data-notice="refused"]`, { visible: true, timeout: 30_000 });
+  check(await page.$eval(`${sheet} [data-notice="refused"]`, (el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }), "the network's refusal is out of view");
   const refusedText = await page.$eval(`${sheet} .request`, (el) => el.textContent);
   check(/insufficient funds/i.test(refusedText) && refusedText.includes('open Send, pay from one of your accounts') && refusedText.includes(B), `the refusal of a transaction with no funds says: ${refusedText}`);
   await shoot('site-transaction-no-funds');
@@ -1636,7 +1636,7 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
   check(typeof poor.code === 'number' && poor.code !== 4001 && /insufficient funds/i.test(poor.message), `the site with no funds got ${JSON.stringify(poor)}`);
   // The core keeps the refusal: a page that opens later shows it, until the user closes it.
   await page.reload();
-  await page.waitForSelector(`${sheet} [data-part="refused"]`, { visible: true, timeout: 30_000 });
+  await page.waitForSelector(`${sheet} [data-notice="refused"]`, { visible: true, timeout: 30_000 });
   await click('Close', 'button', sheet);
   await sheetGone();
   check((await nonceOf(B)) === 0, 'the address with no funds sent a transaction');
@@ -1810,7 +1810,7 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
   const artRead = (await nftForm(ART, '1')).read ?? '';
   // The name and the collection are the title and the line under it: no rows repeat them.
   check(artRead.startsWith('Harbor #1Harbor Art') && !artRead.includes('NameHarbor') && !artRead.includes('CollectionHarbor'), `what the wallet read of the NFT repeats or misses its name: ${artRead}`);
-  for (const part of ['NetworkAnvil', 'Held byAccount 1', 'StandardERC-721', 'Token ID1', ART, 'The wallet does not know this NFT']) check(artRead.includes(part), `what the wallet read of the NFT does not have "${part}": ${artRead}`);
+  for (const part of ['NetworkAnvil', 'Held byAccount 1', 'StandardERC-721', 'Token ID1', ART, 'Anyone can send you an NFT']) check(artRead.includes(part), `what the wallet read of the NFT does not have "${part}": ${artRead}`);
   await shoot('add-nft-read');
   await click('Done');
   await screen('home');
@@ -1883,7 +1883,7 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
   // also after a scan that reads its transfer again; the chain does not change. An add brings it back.
   await nftSheet('Harbor #1');
   await click('Hide it from the list', 'button', sheet);
-  check(((await text(`${sheet} [data-part="hide"]`)) ?? '').includes('The NFT stays on the chain, at the same address.'), 'the hide does not say that the NFT stays on the chain');
+  check(((await text(`${sheet} [data-part="hide"]`)) ?? '').includes('The NFT stays on the chain'), 'the hide does not say that the NFT stays on the chain');
   await shoot('nft-hide');
   await click('Hide it', 'button', `${sheet} [data-part="hide"]`);
   await sheetGone();
@@ -2010,7 +2010,7 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
   await openSend('Site mint');
   await page.type(nftTo, OUTSIDE);
   const short = await reviewNft();
-  check(/^There is not enough ETH to pay the network fee: this address needs about 0\.\d+ ETH more\./.test(short.refusal ?? '') && short.refusal.includes('Railgun does not work on Anvil.'), `the send from a site's address with no ETH: ${JSON.stringify(short)}`);
+  check(/^There is not enough ETH to pay the network fee: this address needs about 0\.\d+ ETH more\./.test(short.refusal ?? '') && (await text('[data-screen="send-nft"] .form-problem'))?.includes('Railgun does not work on Anvil.'), `the send from a site's address with no ETH: ${JSON.stringify(short)}, ${await text('[data-screen="send-nft"] .form-problem')}`);
   await shoot('send-nft-site-short');
   await rpc('anvil_setBalance', [A, '0xde0b6b3a7640000']);
   await click('Review');

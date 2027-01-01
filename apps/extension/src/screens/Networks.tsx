@@ -5,12 +5,13 @@ import { BUILT_IN_NETWORKS } from '@ender/sdk';
 
 import { useNav } from '../nav';
 import { bundledDirectory, networkLabel, rpcPrivacy, searchDirectory, type DirectoryNetwork } from '../network-directory';
-import { Button, Card, Caution, Disc, Disclosure, Field, IconButton, KeyValue, LinkButton, Notice, Row, SectionHeader, Segmented, Sheet, SheetTop, Switch, Veiled, useFail } from '../ui';
+import { Button, Card, Disc, Disclosure, Field, IconButton, KeyValue, LinkButton, Notice, Notices, Row, SectionHeader, Segmented, Sheet, SheetTop, Switch, Veiled, useFail } from '../ui';
+import type { Message } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
 import { useWallet, type Network, type NetworkForm } from '../wallet';
 import { worthText } from '../wallet/holdings';
 import { Screen } from './parts';
-import { ConfirmChange, DecimalDefault, DecimalWarning } from './ConfirmChange';
+import { ConfirmChange, DecimalDefault, DecimalChange, decimalMessage } from './ConfirmChange';
 
 const samples = [{ name: 'Base', chainId: 8453 }, { name: 'Optimism', chainId: 10 }, { name: 'Avalanche', chainId: 43114 }];
 
@@ -147,14 +148,14 @@ const Directory = ({ configured, showTestnets, onPick }: {
   );
 };
 
-const TypeChange = ({ testnet }: { testnet: boolean }) => (
-  <>
-    <KeyValue label="Network type">{testnet ? 'Mainnet → Testnet' : 'Testnet → Mainnet'}</KeyValue>
-    <Notice tone="negative">{testnet
-      ? 'Ender will value these assets at $0 and hide this network when testnets are off.'
-      : 'Ender may combine these balances with mainnet assets of the same symbol. Test funds could inflate the quantity shown.'}</Notice>
-  </>
-);
+const TypeChange = ({ testnet }: { testnet: boolean }) => <KeyValue label="Network type">{testnet ? 'Mainnet → Testnet' : 'Testnet → Mainnet'}</KeyValue>;
+const typeMessage = (testnet: boolean): Message => ({
+  id: 'type',
+  tone: 'negative',
+  ...(testnet
+    ? { title: 'Its assets will count as $0', text: 'Ender will hide this network when testnets are off.' }
+    : { title: 'Test funds can look like real ones', text: 'Ender may combine these balances with mainnet assets of the same symbol.' }),
+});
 
 const NetworkDetails = ({ network: n, onClose }: { network: Network; onClose: () => void }) => {
   const wallet = useWallet();
@@ -164,6 +165,8 @@ const NetworkDetails = ({ network: n, onClose }: { network: Network; onClose: ()
   const [confirm, setConfirm] = useState<'remove' | 'restore' | null>(null);
   const { mode } = useStore(wallet.rpc);
   const defaults = BUILT_IN_NETWORKS.find((d) => d.chainId === n.chainId);
+  /** The type that a reset brings back, when it is another one. */
+  const restoredType = defaults && defaults.isTestnet !== n.isTestnet ? defaults.isTestnet : null;
   const pending = useStore(wallet.activity).some((a) => a.network === n.key && a.status === 'pending');
   const change = (action: 'restore' | 'remove'): void => {
     setBusy(true);
@@ -189,14 +192,16 @@ const NetworkDetails = ({ network: n, onClose }: { network: Network; onClose: ()
       {confirm && (
         <ConfirmChange title={confirm === 'remove' ? 'Remove network?' : 'Reset network?'} busy={busy}
           action={confirm === 'remove' ? 'Remove' : 'Reset'} danger={confirm === 'remove'}
-          onConfirm={() => change(confirm)} onCancel={() => setConfirm(null)}>
+          onConfirm={() => change(confirm)} onCancel={() => setConfirm(null)}
+          messages={[
+            confirm === 'remove' && { id: 'stays', tone: 'info', title: 'Your funds stay on the chain', text: 'Balances, tokens and activity will be hidden until you add this network again.' },
+            confirm === 'remove' && pending && { id: 'pending', tone: 'negative', title: 'You have pending transactions', text: 'Ender will not follow them until you add the network again.' },
+            confirm === 'restore' && restoredType !== null && typeMessage(restoredType),
+          ]}>
           <KeyValue label="Network">{n.shortName} · {n.chainId}</KeyValue>
-          <p className="caption">{confirm === 'remove'
-            ? 'Balances, tokens and activity will be hidden until you add this network again. Your funds stay on the chain.'
-            : 'Ender will restore the original name, currency, decimals, explorer, network type and RPC providers.'}</p>
-          {confirm === 'restore' && defaults && defaults.isTestnet !== n.isTestnet && <TypeChange testnet={defaults.isTestnet} />}
+          {confirm === 'restore' && <p className="caption">Ender will restore the original name, currency, decimals, explorer, network type and RPC providers.</p>}
+          {confirm === 'restore' && restoredType !== null && <TypeChange testnet={restoredType} />}
           <p className="caption">This deletes any custom RPC URL and API key saved for this network.</p>
-          {confirm === 'remove' && pending && <Notice tone="negative">Tracking for pending transactions will pause until you add the network again.</Notice>}
         </ConfirmChange>
       )}
     </div>
@@ -300,7 +305,7 @@ export const AddNetwork = ({ preset, edit }: { preset?: DirectoryNetwork; edit?:
           <>
             <Field label="Name" name="name" placeholder="My network" value={form.name} onText={set('name')} maxLength={64} autoFocus={!edit} />
             <Field label="Chain ID" name="chainId" inputMode="numeric" placeholder="10" value={form.chainId} onText={set('chainId')} error={form.chainId.trim() && chainId === null ? 'A whole number.' : null} />
-            {changedChain && <Notice tone="negative">Changing the chain ID replaces this network. Choose a matching RPC. Balances and activity stay on the original chain.</Notice>}
+            {changedChain && <Notice tone="negative" title="This replaces the network">Choose an RPC for the new chain ID. Balances and activity stay on the original chain.</Notice>}
             {!edit && <Field label="RPC URL" name="rpcUrl" type="url" placeholder="https://" autoComplete="off" spellCheck={false} value={form.rpcUrl} onText={set('rpcUrl')} hint="HTTPS, or HTTP on this computer." />}
             <div className="net-currency">
               <Field label="Currency symbol" name="symbol" placeholder="ETH" value={form.symbol} onText={set('symbol')} maxLength={12} />
@@ -351,8 +356,10 @@ export const AddNetwork = ({ preset, edit }: { preset?: DirectoryNetwork; edit?:
           </>
         )}
         {known && mode !== 'keep' && <p className="caption">Private scans will use this provider. Ender checks its log access before saving.</p>}
-        {mode !== 'keep' && <Caution help="A provider can return incorrect balances.">Use an RPC you trust. {rpcPrivacy(transport, rpcUrl)}</Caution>}
-        {error && <Notice tone="negative"><span data-problem>{error}</span></Notice>}
+        <Notices items={[
+          !!error && { id: 'error', tone: 'negative', title: edit ? 'Could not save the network' : 'Could not add the network', text: <span data-problem>{error}</span>, open: true },
+          mode !== 'keep' && { id: 'rpc', tone: 'warning', title: 'Use an RPC you trust', text: `${rpcPrivacy(transport, rpcUrl)} It can also return wrong balances.` },
+        ]} />
         <Button type="submit" size="lg" block busy={busy} disabled={!ready}>
           {busy ? mode === 'keep' ? 'Saving…' : 'Asking the RPC…' : edit ? 'Save changes' : 'Add the network'}
         </Button>
@@ -360,13 +367,17 @@ export const AddNetwork = ({ preset, edit }: { preset?: DirectoryNetwork; edit?:
       </form>
       {review && (
         <ConfirmChange title="Review network changes" action="Save changes" busy={busy}
-          onConfirm={() => save(review.draft)} onCancel={() => setReview(null)}>
+          onConfirm={() => save(review.draft)} onCancel={() => setReview(null)}
+          messages={[
+            review.previous !== review.draft.decimals && decimalMessage({ previous: review.previous, reference: defaultDecimals, next: review.draft.decimals, symbol: review.draft.symbol }),
+            typeChanged(review.draft.isTestnet) && typeMessage(review.draft.isTestnet),
+            changedChain && { id: 'replaces', tone: 'negative', title: `This replaces ${edit?.shortName}`, text: 'Its RPC settings go too. Funds and activity stay on the original chain.' },
+            review.scanFailed && { id: 'scan', tone: 'negative', title: 'Your Railgun account may stop updating', text: `Ender couldn't verify private scanning on ${hostOf(review.draft.rpcUrl)}. Choose another RPC or save anyway.` },
+            review.draft.isTestnet && !showTestnets && { id: 'hidden', tone: 'info', title: 'This network will be hidden', text: 'To see it, turn on "Show testnets" in Networks.' },
+          ]}>
           <KeyValue label="Network">{review.draft.name} · {review.draft.chainId}</KeyValue>
-          {review.previous !== review.draft.decimals && <DecimalWarning previous={review.previous} reference={defaultDecimals} next={review.draft.decimals} symbol={review.draft.symbol} />}
+          {review.previous !== review.draft.decimals && <DecimalChange previous={review.previous} reference={defaultDecimals} next={review.draft.decimals} symbol={review.draft.symbol} />}
           {typeChanged(review.draft.isTestnet) && <TypeChange testnet={review.draft.isTestnet} />}
-          {changedChain && <Notice tone="negative">This replaces {edit?.shortName} and its RPC settings. Funds and activity stay on the original chain.</Notice>}
-          {review.scanFailed && <Notice tone="negative">Ender couldn't verify private scanning on {hostOf(review.draft.rpcUrl)}. Your Railgun account may stop updating. Choose another RPC or save anyway.</Notice>}
-          {review.draft.isTestnet && !showTestnets && <p className="caption">This network will be hidden. Turn on Show testnets in Networks to see it.</p>}
         </ConfirmChange>
       )}
     </Screen>

@@ -10,11 +10,11 @@ import { useStore } from '@ender/react';
 import { useNav } from '../nav';
 import { assetOf, paidTo, receiversOf, sameAsset, sameReceiver, sourceFor, wantOf } from '../send';
 import type { Asset, Source, Want } from '../send';
-import { Button, Card, Caution, KeyValue, Notice, Num, OnChain, Row, SectionHeader, Sheet, Sigil, useFail } from '../ui';
+import { Button, Card, KeyValue, Notice, Notices, Num, OnChain, Row, SectionHeader, Sheet, Sigil, useFail } from '../ui';
 import { NotYet, PRIVATE, hasPrivate, useWallet } from '../wallet';
 import type { Review, SendDraft } from '../wallet';
 import { assetKey, tokenAt } from '../wallet/holdings';
-import { AmountInput, AssetList, AssetPick, KindMark, LinksOwn, NewTag, ReceiverField, ReviewAmount, SourceList, SourcePick, SourcePicture, UNFINISHED, arrivesOf, feeText, useAmount, useSources } from './form';
+import { AmountInput, AssetList, AssetPick, KindMark, NewTag, ReceiverField, ReviewAmount, SourceList, SourcePick, SourcePicture, UNFINISHED, arrivesOf, feeText, useAmount, useSources, BUSY, useLinksOwn } from './form';
 import { RecipientReview } from './RecipientReview';
 import { Screen } from './parts';
 
@@ -135,6 +135,7 @@ export const Send = ({ token: wantToken, to: wantTo, from: wantOwner, again }: {
   };
   const native = asset && tokens.find((t) => t.network === asset.token.network && t.address === null);
   // The account that pays the network fee of a payment from the private balance: the chain links it.
+  const links = useLinksOwn({ from: secret ? null : review?.from, to: review?.to, escape: !!asset && hasPrivate(networks, asset.token.network) });
   const payer = secret && review?.from ? (addressOf(review.from)?.label ?? short(review.from)) : undefined;
   // A name can give a 0zk address: the review says what it pays.
   const paysTo = review?.kind === 'transfer' ? 'private' : kind;
@@ -225,8 +226,10 @@ export const Send = ({ token: wantToken, to: wantTo, from: wantOwner, again }: {
             </Card>
             <AmountInput value={value} asset={asset} holder={source.label} inputRef={amountInput} />
             {problem && (
-              <div data-problem role="alert">
-                <Notice tone="negative">{problem}</Notice>
+              <div className="form-problem">
+                <Notice tone="negative" title="Cannot send it yet">
+                  <span data-problem>{problem}</span>
+                </Notice>
               </div>
             )}
           </div>
@@ -266,10 +269,9 @@ export const Send = ({ token: wantToken, to: wantTo, from: wantOwner, again }: {
             </div>
             <div className="part">
               <OnChain facts={chainShowsSend(side, paysTo ?? 'public', payer)} />
-              {review.from && !secret && <LinksOwn from={review.from} to={review.to} escape={hasPrivate(networks, asset.token.network)} />}
             </div>
             <div className="sheet-pad">
-              {busy && <Caution>Another transaction runs. Wait until it ends.</Caution>}
+              <Notices items={[links, busy && BUSY]} />
               {/* The verb only: the amount is just above. */}
               <Button size="lg" block disabled={busy} onClick={confirm}>
                 Send

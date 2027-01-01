@@ -6,7 +6,7 @@ import { etaText } from '@ender/sdk';
 
 import { useNav } from '../nav';
 import type { Route } from '../nav';
-import { Button, KeyValue, LinkButton, Sheet, TokenMark, Usd, Veiled, useFail } from '../ui';
+import { Button, KeyValue, LinkButton, Sheet, TokenMark, Usd, Veiled, useFail, Notices } from '../ui';
 import { aboutOf } from '../registry';
 import { PRIVATE, hasPrivate, useWallet } from '../wallet';
 import { publicAddresses } from '../wallet/addresses';
@@ -137,7 +137,7 @@ export const TokenSheet = ({ asset, onClose }: { asset: string | null; onClose: 
       </div>
       {removing ? (
         <div className="sheet-foot" data-part="remove">
-          <p className="caption">The funds stay on the chain. To see them again, add the token by its contract.</p>
+          <Notices items={[{ id: 'stays', tone: 'info', title: 'The funds stay on the chain', text: 'To see them again, add the token by its contract.' }]} />
           <div className="trio">
             <Button variant="secondary" size="lg" disabled={removing === 'busy'} onClick={() => setRemoving(null)}>
               Keep it

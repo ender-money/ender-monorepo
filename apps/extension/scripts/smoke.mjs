@@ -403,7 +403,7 @@ try {
   await page.keyboard.type('1');
   await click('Review');
   await sheetIs('review');
-  if (!(await page.$('dialog[open] .sheet-pad .btn:disabled')) || !(await page.$('dialog[open] .caution'))) errors.push('a second payment can start while one runs');
+  if (!(await page.$('dialog[open] .sheet-pad .btn:disabled')) || !(await page.$('dialog[open] [data-notice="busy"]'))) errors.push('a second payment can start while one runs');
   await page.keyboard.press('Escape');
   await sheetGone();
   await back();
@@ -457,7 +457,7 @@ try {
   await sheetIs('review');
   const again = await text('dialog[open] [data-sheet="review"]');
   for (const part of ['0.01 ETH', '0x000000000000000000000000000000000000dead', 'Account 1 · Ethereum']) if (!again.includes(part)) errors.push(`the review of the payment to try again does not show "${part}"`);
-  if (await page.$('dialog[open] [data-links]')) errors.push('a payment to an address that is not the wallet\'s own says that it links two accounts');
+  if (await page.$('dialog[open] [data-notice="links"]')) errors.push('a payment to an address that is not the wallet\'s own says that it links two accounts');
   await page.keyboard.press('Escape');
   await sheetGone();
   await back();
@@ -470,8 +470,8 @@ try {
   await typeTokens('0.01');
   await click('Review');
   await sheetIs('review');
-  const links = await text('dialog[open] [data-links]').catch(() => '');
-  if (links !== 'This links two of your accounts. Anyone can see that Account 1 paid NFT drops. To keep them apart, send through Railgun.') errors.push(`the review of a payment between two own addresses warns: "${links}"`);
+  const links = await text('dialog[open] [data-notice="links"]').catch(() => '');
+  if (links !== 'This links two of your accountsAnyone can see that Account 1 paid NFT drops. To keep them apart, send through Railgun.') errors.push(`the review of a payment between two own addresses warns: "${links}"`);
   if (await page.$('dialog[open] .sheet-pad .btn[disabled]')) errors.push('the warning about two own addresses stops the send');
   await shoot('send-links');
   await page.keyboard.press('Escape');
@@ -917,8 +917,8 @@ try {
   // A private receive: the sender's address and text are the sender's claim, and the text is plain text.
   await click('USDC payment');
   await sheetIs('activity');
-  const claim = await page.$eval('dialog[open] [data-claim]', (el) => ({ text: el.textContent, markup: el.querySelectorAll('b, a').length })).catch(() => null);
-  if (!claim || !claim.text.includes('The sender says that it is0zk1') || !claim.text.includes('Rent for June <b>thanks</b> example.com') || !claim.text.includes('the wallet cannot check it') || claim.markup !== 0) errors.push(`the details of a private receive do not show the sender's claim as plain text: ${JSON.stringify(claim)}`);
+  const claim = await page.$eval('dialog[open] [data-claim]', (el) => ({ text: el.textContent, markup: el.querySelectorAll('.memo *, a').length })).catch(() => null);
+  if (!claim || !claim.text.includes('The sender says that it is0zk1') || !claim.text.includes('Rent for June <b>thanks</b> example.com') || !claim.text.includes('Anyone can write any address or text') || claim.markup !== 0) errors.push(`the details of a private receive do not show the sender's claim as plain text: ${JSON.stringify(claim)}`);
   if (!(await text('dialog[open]')).includes('Sender · Receiver · Amount')) errors.push('the details of a private receive do not say what the chain shows');
   await shoot('activity-receive');
   await page.keyboard.press('Escape');
@@ -1083,7 +1083,7 @@ try {
   if (await page.$('[data-rpc] .seg .live')) errors.push('the dot stays after Nym started');
   await click('Direct', 'label');
   await rpc('direct');
-  if ((await text('[data-rpc] .caution')) !== 'The RPC provider sees your IP address and the public addresses you query.') errors.push(`direct RPC says "${await text('[data-rpc] .caution')}"`);
+  if ((await text('[data-rpc] .notice-text')) !== 'The RPC provider sees your IP address and the public addresses you query.') errors.push(`direct RPC says "${await text('[data-rpc] .notice-text')}"`);
   if (await page.$('[data-rpc] .seg .live')) errors.push('a dot shows with direct RPC');
   await shoot('settings-direct');
   await click('Nox', 'label');
@@ -1297,7 +1297,7 @@ try {
   await shoot('site-calls-pending-window', callsWindow);
   await checkApprovalLayout(callsWindow);
   await callsWindow.waitForSelector('[data-preview="done"] ', { timeout: 10_000 });
-  if (!(await callsWindow.$('[data-warning="danger"]')) || !(await callsWindow.$('[data-part="delegates"]'))) errors.push("the batch in the request window has no danger warning, or does not say that the address gets the account's code");
+  if (!(await callsWindow.$('[data-notice^="danger"]')) || !(await callsWindow.$('[data-notice="delegates"]'))) errors.push("the batch in the request window has no danger warning, or does not say that the address gets the account's code");
   await shoot('site-calls-window', callsWindow);
   await checkApprovalLayout(callsWindow);
   await checkLongHost(callsWindow, 'window');
@@ -1362,7 +1362,7 @@ try {
   const tx = await checkSend(page, sheet, 'transaction');
   for (const part of ['Amount0.05 ETH · $17', 'You lose0.05 ETH', 'You get170.4 USDC', 'What it doesCall swapExactETHForTokens', 'NetworkEthereum', 'Chain ID1', 'Data (68 bytes)'])
     if (!tx.includes(part)) errors.push(`the transaction question does not show "${part}"`);
-  if (await page.$(`${sheet} [data-warning="danger"]`)) errors.push('the transaction question with no danger shows a danger warning');
+  if (await page.$(`${sheet} [data-notice^="danger"]`)) errors.push('the transaction question with no danger shows a danger warning');
   if (await page.$(`${sheet} .request .btn-primary[disabled]`)) errors.push('the transaction question with no warning does not take a yes in one click');
   if (await page.$(`${sheet} .request .check`)) errors.push('the transaction question with no warning still has the box');
   await shoot('site-transaction-top');
@@ -1377,26 +1377,29 @@ try {
   // A batch in the sheet: each call, the account's code, and a warning with danger that needs the box.
   await arrive('calls');
   const calls = await checkSend(page, sheet, 'calls');
-  for (const part of ['2 calls in one transaction', 'Call 1', 'Call 2', 'Allow 0x', 'to spend unlimited USDC', 'Simple7702Account', 'The address keeps this code'])
+  for (const part of ['2 calls in one transaction', 'Call 1', 'Call 2', 'Allow 0x', 'to spend unlimited USDC', 'Simple7702Account', 'It keeps this code for good'])
     if (!calls.includes(part)) errors.push(`the batch question does not show "${part}"`);
-  if (!(await page.$eval(`${sheet} [data-warning="danger"]`, (el) => el.closest('.notice-negative') !== null).catch(() => false))) errors.push('the danger warning of the batch is not in red');
+  if (!(await page.$eval(`${sheet} [data-notice^="danger"]`, (el) => el.matches('.notice-negative')).catch(() => false))) errors.push('the danger warning of the batch is not in red');
   if (!(await page.$(`${sheet} .request .btn-primary[disabled]`))) errors.push('the batch with a danger warning takes a yes in one click');
   await shoot('site-calls');
-  // The warning out of view: a line on the bar says it, nothing scrolls by itself, and the answers keep their place.
+  // The warnings are above the buttons at any place of the details. Each is its heading, one opens at a time, and the buttons keep their place.
   const answers = () => page.$$eval(`${sheet} .trio .btn`, (all) => all.map((b) => Math.round(b.getBoundingClientRect().top)).join());
-  const line = `${sheet} [data-part="danger-line"]`;
+  const openOnes = () => page.$$eval(`${sheet} .notices > .notice`, (all) => all.map((n) => `${n.dataset.notice}${n.querySelector('button')?.getAttribute('aria-expanded') === 'true' && n.querySelector('.notice-text').checkVisibility({ visibilityProperty: true }) ? ' open' : ''}`).join());
   const answersAt = await answers();
-  if (await page.$(line)) errors.push('the line of the danger shows while the warning itself is in view');
+  const lists = [];
+  lists.push(await openOnes());
+  for (const name of ['Unlimited access to your USDC', 'Becomes a smart account', 'Becomes a smart account']) {
+    await click(name, '.notice button', sheet);
+    await settle(page);
+    lists.push(await openOnes());
+    if (lists.length < 4) await shoot(`site-calls-warning-${lists.length - 1}`);
+  }
+  if (lists.join(' | ') !== 'danger-0,delegates | danger-0 open,delegates | danger-0,delegates open | danger-0,delegates') errors.push(`the warnings do not open one at a time: ${lists.join(' | ')}`);
   await click('Details', 'summary', sheet);
   await page.$eval(`${sheet} .request-details`, (el) => el.scrollTo(0, el.scrollHeight));
-  await page.waitForSelector(line, { visible: true, timeout: 5000 });
-  if (!(await text(line)).startsWith('Unlimited')) errors.push(`the line of the danger says "${await text(line)}"`);
-  if ((await answers()) !== answersAt) errors.push('the answers moved when the line of the danger came');
-  if (!(await page.$eval(`${sheet} .request-details`, (el) => el.scrollTop > 0))) errors.push('the question went to its warning by itself');
-  await shoot('site-calls-danger-line');
-  await click('Show', 'button', line);
-  await page.waitForFunction((line) => !document.querySelector(line), { timeout: 5000 }, line);
-  if ((await answers()) !== answersAt) errors.push('the answers moved when the line of the danger went');
+  if (!(await page.$eval(`${sheet} [data-notice="danger-0"] b`, (el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && document.elementFromPoint(r.left + 4, r.top + 4) === el; }))) errors.push('the danger is out of view when the user reads the details');
+  if ((await answers()) !== answersAt) errors.push('the answers moved with the warnings');
+  await shoot('site-calls-warnings-scrolled');
   await click('Details', 'summary', sheet);
   await page.$eval(`${sheet} .request-details`, (el) => el.scrollTo(0, 0));
   await checkLongHost(page, 'sheet');
@@ -1515,6 +1518,7 @@ try {
   await click('Review');
   await page.waitForSelector('[data-problem]', { timeout: 10_000 });
   if ((await text('[data-problem]')) !== 'There is not enough ETH to pay the network fee.') errors.push(`after "Max", the address has more than the most fee: ${await text('[data-problem]')}`);
+  await shoot('move-fee-short');
   await back('accounts');
   await view('Home', 'home');
 
@@ -1725,8 +1729,7 @@ try {
   await screen('networks');
   await click('Add a network');
   await screen('add-network');
-  // A caution: one line in view, the rest behind "Why?".
-  const caution = await text('[data-screen="add-network"] .caution > span');
+  const caution = await text('[data-screen="add-network"] [data-notice="rpc"]');
   if (!caution.includes('public addresses') || !caution.includes('IP address')) errors.push(`unexpected RPC caution: ${caution}`);
   await shoot('add-network');
   /** Fills the network's form (name, chain ID, RPC URL, symbol), adds it, and gives the refusal, or null when the screen closed. */
@@ -1781,13 +1784,7 @@ try {
   };
   await readToken();
   const read = await text('[data-added]');
-  // "Why?" opens the full reason, and closes again.
-  await page.locator('[data-added] .help-link').click();
-  await page.waitForSelector('.help-pop:popover-open');
-  await shoot('add-token-why');
-  await page.locator('[data-added] .help-link').click();
-  await page.waitForFunction(() => !document.querySelector('.help-pop:popover-open'));
-  for (const part of ['SymbolUSDC', 'Not the built-in USDC', 'Decimals6', 'NetworkLocal', ADDED, 'A built-in token has the symbol USDC too', 'The wallet does not know this token']) if (!read.includes(part)) errors.push(`what the wallet read does not have "${part}": ${read}`);
+  for (const part of ['SymbolUSDC', 'Not the built-in USDC', 'Decimals6', 'NetworkLocal', ADDED, 'Anyone can make a token with this name']) if (!read.includes(part)) errors.push(`what the wallet read does not have "${part}": ${read}`);
   if (!(await page.$(`[data-added] ${note}`))) errors.push('what the wallet read has no mark of a token that is not built in');
   await shoot('add-token-read');
   // The way back: the token leaves the list, and the form is there again.
@@ -1851,7 +1848,7 @@ try {
   await sheetIs('token');
   await click('Remove it from the list', 'button', sheet);
   if (!(await text(`${sheet} [data-part="remove"]`)).includes('The funds stay on the chain')) errors.push('the removal does not say that the funds stay on the chain');
-  const [says, ...answers2] = await page.$$eval(`${sheet} [data-part="remove"] :is(.caption, .btn)`, (all) => all.map((el) => el.getBoundingClientRect()).map((r) => [Math.round(r.left), Math.round(r.right)]));
+  const [says, ...answers2] = await page.$$eval(`${sheet} [data-part="remove"] :is(.notice, .btn)`, (all) => all.map((el) => el.getBoundingClientRect()).map((r) => [Math.round(r.left), Math.round(r.right)]));
   if (answers2[0]?.[0] !== says[0] || answers2[1]?.[1] !== says[1]) errors.push(`the answers to the removal are not as wide as its text: ${says} and ${answers2.join(' ')}`);
   await shoot('token-remove');
   await click('Remove it', 'button', sheet);
@@ -1935,7 +1932,7 @@ try {
   await nftClick('Harbor Day Ticket');
   await sheetIs('nft');
   const nftSheet = await text(sheet);
-  for (const part of ['Harbor Day Ticket', 'Harbor Tickets', 'NetworkArbitrum', '×5', 'Held byNFT drops', 'StandardERC-1155', 'Token ID1', 'Contract0x274c…', 'The wallet does not know this NFT', 'Do not open a site that this NFT names'])
+  for (const part of ['Harbor Day Ticket', 'Harbor Tickets', 'NetworkArbitrum', '×5', 'Held byNFT drops', 'StandardERC-1155', 'Token ID1', 'Contract0x274c…', 'Anyone can send you an NFT', 'Do not open a site that an NFT names'])
     if (!nftSheet.includes(part)) errors.push(`the sheet of an NFT does not show "${part}": ${nftSheet}`);
   if (nftSheet.includes('NameHarbor') || nftSheet.includes('CollectionHarbor')) errors.push(`the sheet of an NFT repeats its head in rows: ${nftSheet}`);
   if (/\bsafe\b/i.test(nftSheet) || dollarValue.test(nftSheet)) errors.push(`the sheet of an NFT says "safe" or has a dollar value: ${nftSheet}`);
@@ -2045,7 +2042,7 @@ try {
   await nftClick('Field Notes #7');
   await sheetIs('nft');
   await click('Hide it from the list', 'button', sheet);
-  if (!(await text(`${sheet} [data-part="hide"]`)).includes('The NFT stays on the chain, at the same address.')) errors.push('the hide does not say that the NFT stays on the chain');
+  if (!(await text(`${sheet} [data-part="hide"]`)).includes('The NFT stays on the chain')) errors.push('the hide does not say that the NFT stays on the chain');
   await shoot('nft-hide');
   await click('Hide it', 'button', `${sheet} [data-part="hide"]`);
   await sheetGone();
@@ -2066,7 +2063,7 @@ try {
   await click('Read the NFT');
   await page.waitForSelector('[data-added]', { visible: true });
   const readNft = await text('[data-added]');
-  for (const part of ['Added Art #9', 'Added Art', 'NetworkEthereum', 'Held byAccount 1', 'StandardERC-721', 'Token ID9', ART, 'The wallet does not know this NFT']) if (!readNft.includes(part)) errors.push(`what the wallet read of the NFT does not have "${part}": ${readNft}`);
+  for (const part of ['Added Art #9', 'Added Art', 'NetworkEthereum', 'Held byAccount 1', 'StandardERC-721', 'Token ID9', ART, 'Anyone can send you an NFT']) if (!readNft.includes(part)) errors.push(`what the wallet read of the NFT does not have "${part}": ${readNft}`);
   await shoot('add-nft-read');
   await click('Hide it');
   await page.waitForFunction(() => !document.querySelector('[data-added]'));

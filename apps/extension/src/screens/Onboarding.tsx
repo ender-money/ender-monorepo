@@ -284,7 +284,7 @@ export const Onboarding = ({ onOffer }: { onOffer: (active: boolean, then?: Rout
           />
         </div>
         <div className="page-actions" aria-live="polite">
-          {error && <Notice tone="negative">{error}</Notice>}
+          {error && <Notice tone="negative" title="That did not work">{error}</Notice>}
           {creating && <p className="lead center">{waiting ? 'Waiting for your passkey…' : 'Locking the wallet…'}</p>}
           {creating && !waiting && <Meter value={vault.progress ?? 0} label="Progress" />}
         </div>
@@ -300,7 +300,7 @@ export const Onboarding = ({ onOffer }: { onOffer: (active: boolean, then?: Rout
         <h1>Your passkey is on this device only</h1>
         <p className="lead">It does not sync to your other devices. If you lose this device, only the recovery phrase gets your wallet back.</p>
         <div className="page-actions">
-          {error && <Notice tone="negative">{error}</Notice>}
+          {error && <Notice tone="negative" title="That did not work">{error}</Notice>}
           <Button size="lg" block busy={showing} onClick={showWords}>
             Save the recovery phrase
           </Button>
@@ -329,7 +329,7 @@ export const Onboarding = ({ onOffer }: { onOffer: (active: boolean, then?: Rout
           <Button size="lg" variant={mode === 'create' ? 'secondary' : 'primary'} block onClick={() => onOffer(false)}>
             {mode === 'create' ? 'Look around first' : 'Open the wallet'}
           </Button>
-          {error && <Notice tone="negative">{error}</Notice>}
+          {error && <Notice tone="negative" title="That did not work">{error}</Notice>}
           {opened && (
             <Button size="lg" variant="secondary" block busy={vault.busy === 'destroy'} onClick={another}>
               Use another passkey
@@ -359,7 +359,7 @@ export const Onboarding = ({ onOffer }: { onOffer: (active: boolean, then?: Rout
           <Checkbox checked={written} onChange={setWritten}>
             I wrote the words down, in this order.
           </Checkbox>
-          {error && <Notice tone="negative">{error}</Notice>}
+          {error && <Notice tone="negative" title="That did not work">{error}</Notice>}
           <Button size="lg" block disabled={!written} onClick={() => (saved ? void wallet.vault.phraseSaved().then(ready, (err) => setError(message(err))) : go('password'))}>
             Continue
           </Button>
@@ -419,7 +419,7 @@ export const Onboarding = ({ onOffer }: { onOffer: (active: boolean, then?: Rout
           </div>
           <Field label="Password again" type={show ? 'text' : 'password'} autoComplete="new-password" value={again} onText={setAgain} error={again && again !== password ? 'The two passwords are different.' : null} />
           <div className="page-actions">
-            {error && <Notice tone="negative">{error}</Notice>}
+            {error && <Notice tone="negative" title="That did not work">{error}</Notice>}
             {creating && <Meter value={vault.progress ?? 0} label="Progress" />}
             <Button type="submit" size="lg" block busy={creating} disabled={!passwordOk}>
               {creating ? 'Locking the wallet…' : mode === 'create' ? 'Create the wallet' : 'Import the wallet'}
@@ -436,7 +436,7 @@ export const Onboarding = ({ onOffer }: { onOffer: (active: boolean, then?: Rout
       <h1>Unlock with a passkey</h1>
       <p className="lead">Your fingerprint, your face or this device's PIN opens the wallet. The password still works.</p>
       <div className="page-actions">
-        {error && <Notice tone="negative">{error}</Notice>}
+        {error && <Notice tone="negative" title="That did not work">{error}</Notice>}
         <Button size="lg" block busy={turningOn} onClick={turnOnPasskey}>
           Turn on the passkey
         </Button>

@@ -9,7 +9,7 @@ import { rpcPrivacy } from '../network-directory';
 import { useNav } from '../nav';
 import { saveOpens, watchOpens, type Opens } from '../opens';
 import { homePalette, paletteStyle, setHomePalette, setTheme, useHomePalette, useTheme, type HomePalette } from '../theme';
-import { Button, Card, Caution, Field, Help, Icon, LinkButton, Notice, Row, SectionHeader, Segmented, Sheet, Sigil, Switch, useFail, useLandscape } from '../ui';
+import { Button, Card, Field, Help, Icon, LinkButton, Notice, Row, SectionHeader, Segmented, Sheet, Sigil, Switch, useFail, useLandscape } from '../ui';
 import { dappName } from '../registry';
 import { useWallet } from '../wallet';
 import { Screen, SiteMark } from './parts';
@@ -114,7 +114,7 @@ export const Settings = () => {
             />
           </Card>
           <div className="said" aria-live="polite">
-            {note && <Notice tone="success">{note}</Notice>}
+            {note && <Notice tone="success" title={note} />}
           </div>
         </>
       )}
@@ -203,12 +203,10 @@ const RpcMode = () => {
   return (
     <div className="setting" data-rpc={mode} data-worker={worker}>
       <Segmented label="RPC requests go through" options={options} value={mode} onChange={(next) => wallet.rpc.setMode(next).catch((e: unknown) => (fail(e), Promise.reject(e)))} />
-      {mode === 'direct' ? <Caution>{chosen.note}</Caution> : <p className="caption">{chosen.note}</p>}
+      {mode === 'direct' ? <Notice title="Your RPC can see you">{chosen.note}</Notice> : <p className="caption">{chosen.note}</p>}
       {failed && (
-        <Notice tone="negative">
-          <span data-problem>
-            {chosen.label} did not start. {error}
-          </span>
+        <Notice tone="negative" title={`${chosen.label} did not start`}>
+          <span data-problem>{error}</span>
         </Notice>
       )}
     </div>

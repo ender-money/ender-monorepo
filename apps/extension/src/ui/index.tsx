@@ -385,14 +385,6 @@ export const Help = ({ label = '?', name = 'What this means', children }: { labe
   );
 };
 
-/** A caution: one line, with no box. A danger is a `Notice` with `tone="negative"`. `help`: the full reason, behind "Why?". */
-export const Caution = ({ children, help }: { children: ReactNode; help?: ReactNode }) => (
-  <p className="caution">
-    <span>{children}</span>
-    {help && <Help label="Why?">{help}</Help>}
-  </p>
-);
-
 /**
  * What the public chain shows of a transaction ("Public", an eye) and what it hides
  * ("Hidden", an eye with a line through it), in short words. The two words carry the meaning: the eye
@@ -686,12 +678,83 @@ export const Stages = ({ steps, at, note }: { steps: readonly string[]; at: numb
   </ol>
 );
 
-/** A short message in the page: a caution, an error that belongs to no field, or (`success`) an action that worked. */
-export const Notice = ({ tone = 'warning', children }: { tone?: 'warning' | 'negative' | 'success'; children: ReactNode }) => (
-  <p className={cx('notice', `notice-${tone}`)} role={tone === 'negative' ? 'alert' : undefined}>
-    {children}
-  </p>
+/** `info`: good to know. `warning`: the user can lose privacy, or misread something. `negative`: a danger, or something that failed. */
+export type Tone = 'info' | 'success' | 'warning' | 'negative';
+const TONE_ICONS: Record<Tone, IconName> = { info: 'info', success: 'check', warning: 'warning', negative: 'danger' };
+/** The worst one first. */
+const TONES: Tone[] = ['negative', 'warning', 'success', 'info'];
+
+/**
+ * A message in the page: an icon, a heading and one sentence. The heading says it by itself. A list
+ * can show it with no sentence (`Notices`). `id`: a name for the tests.
+ */
+export const Notice = ({ tone = 'warning', title, id, children }: { tone?: Tone; title?: ReactNode; id?: string; children?: ReactNode }) => (
+  <div className={cx('notice', `notice-${tone}`)} role={tone === 'negative' ? 'alert' : undefined} data-notice={id}>
+    <Icon name={TONE_ICONS[tone]} size={20} />
+    <div>
+      {title && <b>{title}</b>}
+      {children && <div className="notice-text">{children}</div>}
+    </div>
+  </div>
 );
+
+/** A message of a list. `open`: it starts open, as it is the answer to what the user just did. */
+export type Message = { id: string; tone: Tone; title: string; text?: ReactNode; open?: boolean };
+
+/** A low window has no place for a sentence: a message there starts closed, also when it is the only one. */
+const lowWindow = matchMedia('(max-height: 560px)');
+const watchLow = (refresh: () => void) => {
+  lowWindow.addEventListener('change', refresh);
+  return () => lowWindow.removeEventListener('change', refresh);
+};
+/** So many messages show whole headings. More than that scroll in their own box. */
+const SHOWN = 3;
+
+/**
+ * The messages of a screen or a sheet, above its buttons. One is open, as a `Notice`. Of several, each
+ * is its heading, and one at a time opens: what the user decides on stays in view.
+ */
+export const Notices = ({ items }: { items: (Message | false | null | undefined)[] }) => {
+  const list = items.filter((m): m is Message => !!m).sort((a, b) => TONES.indexOf(a.tone) - TONES.indexOf(b.tone));
+  const first = list.find((m) => m.open)?.id ?? null;
+  const [open, setOpen] = useState(first);
+  useEffect(() => {
+    if (first) setOpen(first);
+  }, [first]);
+  const low = useSyncExternalStore(watchLow, () => lowWindow.matches);
+  const base = useId();
+  const box = useRef<HTMLDivElement>(null);
+  if (!list.length) return null;
+  const folds = list.length > 1 || low;
+  const toggle = (id: string, at: HTMLElement): void => {
+    const next = open === id ? null : id;
+    setOpen(next);
+    // In a list that scrolls, the sentence that the user asked for comes into the list's view.
+    if (next) setTimeout(() => box.current && box.current.scrollHeight > box.current.clientHeight && at.scrollIntoView({ block: 'nearest', behavior: lessMotion() ? 'auto' : 'smooth' }), motion.time.state);
+  };
+  return (
+    <div ref={box} className="notices" data-many={list.length > SHOWN || undefined}>
+      {list.map((m) =>
+        folds && m.text ? (
+          <div key={m.id} className={cx('notice', 'notice-folds', `notice-${m.tone}`)} role={m.tone === 'negative' ? 'alert' : undefined} data-notice={m.id} data-open={open === m.id || undefined}>
+            <button type="button" aria-expanded={open === m.id} aria-controls={`${base}-${m.id}`} onClick={(e) => toggle(m.id, e.currentTarget.parentElement!)}>
+              <Icon name={TONE_ICONS[m.tone]} size={20} />
+              <b>{m.title}</b>
+              <Icon name="chevronDown" size={18} />
+            </button>
+            <div id={`${base}-${m.id}`} className="notice-fold">
+              <div className="notice-text">{m.text}</div>
+            </div>
+          </div>
+        ) : (
+          <Notice key={m.id} id={m.id} tone={m.tone} title={m.title}>
+            {m.text}
+          </Notice>
+        ),
+      )}
+    </div>
+  );
+};
 
 /** How long a toast stays, in milliseconds. */
 const TOAST_MS = 6000;
@@ -744,7 +807,8 @@ const Toast = ({ text, onGone }: { text: string; onGone: () => void }) => {
       onPointerUp={end}
       onPointerCancel={end}
     >
-      {text}
+      <Icon name="danger" size={20} />
+      <span>{text}</span>
     </div>
   );
 };

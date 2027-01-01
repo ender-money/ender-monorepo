@@ -232,14 +232,36 @@ button { cursor: pointer; }
 .meter-warning i { background: var(--warning); }
 .meter-negative i { background: var(--negative); }
 
-.notice { display: flex; gap: 9px; padding: 12px 14px; border-radius: var(--radius-control); background: var(--surface); border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent); font: 400 var(--size-label)/19px var(--font-ui); }
-.notice::before { content: ''; width: 6px; height: 6px; margin-top: 7px; border-radius: 50%; background: var(--warning); flex: none; }
-.notice-negative { border-color: color-mix(in srgb, var(--negative) 45%, transparent); }
-.notice-negative::before { background: var(--negative); }
-.notice-success { border-color: color-mix(in srgb, var(--success) 45%, transparent); }
-.notice-success::before { background: var(--success); }
+/* A message: an icon, a heading and a sentence, on a light tint of its level. */
+.notice { --tone: var(--warning); display: flex; gap: 11px; padding: 12px 14px; border-radius: var(--radius-control); background: color-mix(in srgb, var(--tone) 12%, transparent); font: 400 var(--size-label)/18px var(--font-ui); color: var(--fg); text-align: left; overflow-wrap: anywhere; }
+.notice-negative { --tone: var(--negative); }
+.notice-success { --tone: var(--success); }
+.notice-info { --tone: var(--fg-3); }
+.notice > .icon, .notice-folds > button > .icon:first-child { color: var(--tone); }
+.notice > div { flex: 1; min-width: 0; }
+.notice b { display: block; font: 600 var(--size-body)/20px var(--font-ui); }
+.notice b + .notice-text { margin-top: 2px; color: var(--fg-2); }
+/* One line with no heading sits beside the middle of the icon. */
+.notice-text:first-child { padding-block: 1px; }
+/* Several: each is its heading, and one opens at a time. More than three scroll in their own box, with a part of the next one in view. */
+.notices { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; max-height: min(44vh, 320px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; border-radius: var(--radius-control); }
+.notices[data-many] { max-height: 168px; }
+.notice-folds { display: block; padding: 0; }
+.notice-folds > button { display: flex; align-items: center; gap: 11px; width: 100%; padding: 11px 12px 11px 14px; border: 0; border-radius: inherit; background: none; text-align: left; }
+.notice-folds > button:focus-visible { outline-offset: -2px; }
+@media (hover: hover) { .notice-folds > button:hover { background: color-mix(in srgb, var(--tone) 8%, transparent); } }
+.notice-folds b { flex: 1; min-width: 0; }
+.notice-folds > button > .icon:last-child { color: var(--fg-3); transition: rotate var(--time-state) var(--ease); }
+.notice-folds[data-open] > button > .icon:last-child { rotate: 180deg; }
+.notice-folds > .notice-fold { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows var(--time-state) var(--ease), visibility var(--time-state); }
+.notice-folds[data-open] > .notice-fold { grid-template-rows: 1fr; visibility: visible; }
+.notice-fold > .notice-text { min-height: 0; overflow: hidden; margin-top: -5px; padding: 0 14px 0 45px; color: var(--fg-2); opacity: 0; transition: opacity var(--time-state); }
+.notice-fold > .notice-text::after { content: ''; display: block; height: 12px; }
+.notice-folds[data-open] .notice-text { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .notice-folds > .notice-fold, .notice-folds > button > .icon:last-child { transition: none; } }
 .toast { position: fixed; z-index: 30; top: 12px; left: 12px; right: 12px; max-width: 456px; margin: 0 auto; display: flex; gap: 9px; padding: 12px 14px; border-radius: var(--radius-control); background: var(--raised); border: 1px solid color-mix(in srgb, var(--negative) 45%, transparent); box-shadow: var(--shadow-pop); color: var(--fg); font: 400 var(--size-label)/19px var(--font-ui); cursor: pointer; touch-action: pan-y; user-select: none; transition: translate var(--time-state) var(--ease); animation: toast-in var(--time-move) var(--ease); }
-.toast::before { content: ''; width: 6px; height: 6px; margin-top: 7px; border-radius: 50%; background: var(--negative); flex: none; }
+.toast > .icon { color: var(--negative); }
+.toast > span { flex: 1; min-width: 0; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(-8px); } }
 
 .check { display: flex; gap: 10px; align-items: flex-start; font: 400 var(--size-label)/18px var(--font-ui); cursor: pointer; }
@@ -390,7 +412,7 @@ button { cursor: pointer; }
 .tail { height: 118px; }
 /* A setting that is a choice in view, with what the choice means below it. */
 .setting { display: grid; gap: 8px; padding: 8px 14px; }
-.setting > .caption, .setting > .caution { padding: 0 2px; }
+.setting > .caption { padding: 0 2px; }
 
 /* Network management and the on-demand Chainlist directory. */
 .net-page { padding-bottom: 32px; container-type: inline-size; }
@@ -921,7 +943,7 @@ html .app > .layer.over, .layer.over .receive-in { background: none; }
 .sheet-note { padding: 8px 20px 12px; color: var(--fg-2); font: 400 var(--size-label)/19px var(--font-ui); }
 /* On paper, a sheet has the colour of a card: what lies on it is one step lighter. On black, a card on a sheet is as on the page. */
 .sheet-body { --on-sheet: light-dark(var(--raised), var(--surface)); }
-.sheet .btn-secondary, .sheet .field, .sheet .card, .sheet .address, .sheet .message, .sheet .notice, .sheet .words li { background: var(--on-sheet); }
+.sheet .btn-secondary, .sheet .field, .sheet .card, .sheet .address, .sheet .message, .sheet .words li { background: var(--on-sheet); }
 @media (hover: hover) { .sheet .btn-secondary:not(:disabled):hover { background: var(--surface-2); } }
 /* A sheet about one thing: its mark, its name, its value. */
 .sheet-top { display: flex; align-items: center; gap: 12px; padding: 10px 10px 14px 20px; }
@@ -1022,8 +1044,8 @@ html .app > .layer.over, .layer.over .receive-in { background: none; }
 .trio .btn { flex: 1; min-width: 0; padding: 0 8px; }
 .caption { font: 400 var(--size-label)/17px var(--font-ui); color: var(--fg-2); }
 /* Why a form was refused, and what helps: on the lines of the cards above it. */
-[data-problem][role=alert] { display: grid; gap: 8px; margin: 12px 16px 0; }
-[data-problem][role=alert] > .caption { padding-inline: 8px; }
+.form-problem { display: grid; gap: 8px; margin: 12px 16px 0; }
+.form-problem > .caption { padding-inline: 8px; }
 
 /* ---------- the forms that pay: a payment, a move between the two balances, a swap ---------- */
 /* A choice at the top of a form, with what it means. */
@@ -1154,12 +1176,6 @@ html .app > .layer.over, .layer.over .receive-in { background: none; }
 .request { flex: 1 1 auto; min-height: 0; }
 .request-details { overflow-y: auto; scrollbar-width: none; padding: 4px 20px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .request-actions { flex: none; margin-top: auto; display: grid; gap: 12px; border-top: 1px solid var(--line); padding: 14px 20px 18px; }
-/* A warning with danger that is out of view: one more line on the bar, which grows up. The buttons keep their place. */
-.request-danger { display: flex; align-items: center; gap: 10px; font: 500 var(--size-body)/20px var(--font-ui); color: var(--negative); animation: fade var(--time-state); }
-.request-danger::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--negative); flex: none; }
-.request-danger > span { flex: 1; min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.request-danger > .link { flex: none; }
-.notice:focus { outline: none; }
 /* The host always shows whole. It breaks after a dot; a part longer than the line breaks anywhere. A very
    long one is one small block of text, with no empty line ends, so that the question below keeps its place. */
 .request-host { position: relative; display: block; flex: none; padding: 14px 20px 16px; }
@@ -1175,8 +1191,13 @@ html .app > .layer.over, .layer.over .receive-in { background: none; }
 [data-screen="request"] > .request-host { padding-top: 22px; }
 [data-screen="request"] h2 { padding-right: 0; }
 /* A low window: a smaller host and a higher sheet, so that the question has its place at any length of the host. */
+@media (max-height: 640px) { .sheet:has(.request) { max-height: calc(var(--screen) * .96); } }
 @media (max-height: 560px) {
-  .sheet:has(.request) { max-height: calc(var(--screen) * .96); }
+  .request-actions { gap: 10px; padding-block: 10px 12px; }
+  .request .notices { gap: 4px; }
+  .request .notice-folds > button { padding-block: 7px; }
+  /* A host of more than 100 characters takes the place: one heading and a part of the next one, the worst first. */
+  .request-host[data-long=very] ~ .request .notices { max-height: 48px; }
   .request-host { padding-block: 8px 10px; }
   .request-host h2 { font: 600 var(--size-title)/22px var(--font-ui); }
   .request-host[data-long] h2 { font: 600 var(--size-label)/17px var(--font-ui); overflow-wrap: anywhere; word-break: break-all; }
@@ -1195,7 +1216,7 @@ html .app > .layer.over, .layer.over .receive-in { background: none; }
 .request .trio .btn { height: 46px; }
 .preview-line { display: block; overflow-wrap: anywhere; }
 .preview-line + .preview-line { margin-top: 6px; }
-.request .notice, .request .caption { overflow-wrap: anywhere; }
+.request .caption { overflow-wrap: anywhere; }
 .message { margin: 0; max-height: 150px; overflow: auto; padding: 12px 14px; border-radius: var(--radius-control); background: var(--surface); border: 1px solid var(--line); font: 400 var(--size-label)/19px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* ---------- the component gallery: a page for the developer, one column for each theme ---------- */
@@ -1256,7 +1277,7 @@ html .app > .layer.over, .layer.over .receive-in { background: none; }
 .nft-review .row-main { display: grid; min-width: 0; }
 .wrap { overflow-wrap: anywhere; white-space: normal; }
 
-/* ---------- the display rule of numbers, the "?", a caution, and what the chain shows ---------- */
+/* ---------- the display rule of numbers, the "?", and what the chain shows ---------- */
 /* The zeros that a subscript count stands for: read and copied, not drawn. The count: drawn, not copied. */
 .zhide { font-size: 0; }
 .zsub { user-select: none; }
@@ -1267,11 +1288,7 @@ html .app > .layer.over, .layer.over .receive-in { background: none; }
 @media (hover: hover) { .help-link:hover { color: var(--fg); } }
 /* Below its button, across the wallet's screen. Above its button when it has no room below (a "?" at the end of a list). */
 .help-pop { position: fixed; inset: auto; top: calc(anchor(bottom) + 6px); position-try-fallbacks: flip-block; left: anchor(--screen left); right: anchor(--screen right); margin: 0 16px; padding: 12px 14px; border-radius: var(--radius-control); background: var(--raised); border: 1px solid var(--line-2); box-shadow: var(--shadow-pop); color: var(--fg); font: 400 var(--size-label)/19px var(--font-ui); text-align: left; }
-.caution { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font: 500 var(--size-label)/18px var(--font-ui); color: var(--fg); }
-.caution::before { content: ''; align-self: flex-start; width: 6px; height: 6px; margin-top: 6px; border-radius: 50%; background: var(--warning); flex: none; }
-.caution > span:first-of-type { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 .chain { display: grid; gap: 6px; }
-.chain + [data-links] { margin-top: 12px; }
 .chain-line { display: flex; align-items: center; gap: 8px; font: 500 var(--size-body)/18px var(--font-ui); }
 .chain-line > .icon { flex: none; color: var(--fg-2); }
 .chain-line > span:not(.sr) { min-width: 0; }

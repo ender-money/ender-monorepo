@@ -376,7 +376,7 @@ export const App = () => {
             <img src="art/endy.svg" alt="Ender" width="92" height="92" />
             {data.status === 'error' && (
               <div className="page-actions">
-                <Notice tone="negative">{data.error ?? 'The wallet could not open.'}</Notice>
+                <Notice tone="negative" title="The wallet could not open">{data.error}</Notice>
                 <Button size="lg" variant="secondary" block onClick={() => wallet.vault.lock()}>
                   Lock the wallet
                 </Button>

@@ -169,7 +169,7 @@ const sampleSends = (): Array<{ kind: 'transaction' | 'calls'; request: Record<s
       ok: true,
       calls: [`Allow ${shortOf(SITE_ROUTER)} to spend unlimited USDC`, `Call swapExactTokensForTokens on ${shortOf(SITE_ROUTER)}`],
       changes: [{ text: '−100 USDC', in: false }, { text: '+0.0293 ETH', in: true }],
-      warnings: [{ text: `Unlimited USDC allowance to ${shortOf(SITE_ROUTER)}`, danger: true }],
+      warnings: [{ title: 'Unlimited access to your USDC', text: `${shortOf(SITE_ROUTER)} can take all the USDC of this address, now and later.`, danger: true }],
     },
   },
 ];

@@ -156,7 +156,7 @@ export type SiteTransaction = {
  */
 export type TxPreview =
   | { status: 'pending' }
-  | { status: 'done'; simulated: boolean; ok: boolean | null; calls: string[]; changes: { text: string; in: boolean }[]; warnings: { text: string; danger: boolean }[] };
+  | { status: 'done'; simulated: boolean; ok: boolean | null; calls: string[]; changes: { text: string; in: boolean }[]; warnings: { title: string; text: string; danger: boolean }[] };
 
 export type SitesState = {
   /** The sites that are not connected now, too. */

@@ -70,7 +70,7 @@ export type { Bookmark, BrowserService, BrowserState, Destination, HistoryEntry,
 export { createIcons } from './icons';
 export type { IconsService, IconsState } from './icons';
 export { previewCalls } from './tx-preview';
-export type { PreviewCall, TxPreview } from './tx-preview';
+export type { PreviewCall, TxPreview, TxWarning } from './tx-preview';
 export { createPrices, fixedPrices, priceKey } from './prices';
 export type { Asset, Price, PriceSource, PricesOptions, PricesService, PricesState } from './prices';
 export { MAX_WALLET_NAME, createWalletName, normalizeWalletName } from './wallet-name';

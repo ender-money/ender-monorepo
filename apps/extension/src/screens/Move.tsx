@@ -10,11 +10,11 @@ import { chainShowsMove, short } from '@ender/design';
 import { useNav } from '../nav';
 import { assetOf, onPrivateNetworks, sameAsset, sourceFor, wantOf } from '../send';
 import type { Asset, Source, Want } from '../send';
-import { Button, Card, Caution, Help, KeyValue, LinkButton, Notice, Num, OnChain, SectionHeader, Segmented, Sheet, Sigil, Signed, Stages, useFail } from '../ui';
+import { Button, Card, Help, KeyValue, LinkButton, Notice, Notices, Num, OnChain, SectionHeader, Segmented, Sheet, Sigil, Signed, Stages, useFail } from '../ui';
 import { NotYet, PRIVATE, useWallet } from '../wallet';
 import type { MoveDraft, Review, Side } from '../wallet';
 import { assetKey, tokenAt } from '../wallet/holdings';
-import { AddressList, AmountInput, AssetList, AssetPick, Pick, ReviewAmount, SourceList, SourcePick, SourcePicture, arrivesOf, feeText, useAmount, useSources } from './form';
+import { AddressList, AmountInput, AssetList, AssetPick, Pick, ReviewAmount, SourceList, SourcePick, SourcePicture, arrivesOf, feeText, useAmount, useSources, BUSY } from './form';
 import { APPROVE_SHOWS, AccountLine, Screen } from './parts';
 
 const DIRECTIONS = [
@@ -177,8 +177,8 @@ export const Move = ({ to: firstTo, token: wantToken, address: wantAddress, only
         )}
         {gone && (
           <div data-gone role="status">
-            <Notice tone="warning">
-              {tokens.find((t) => assetKey(t) === chosen?.asset && t.network === chosen.network)?.symbol ?? 'This token'} on {networkName(chosen?.network ?? '')} is not {to === 'private' ? 'at this address' : `in ${privateLabel}`} any more.{' '}
+            <Notice title={`No ${tokens.find((t) => assetKey(t) === chosen?.asset && t.network === chosen.network)?.symbol ?? 'token'} here any more`}>
+              It is not {to === 'private' ? 'at this address' : `in ${privateLabel}`} on {networkName(chosen?.network ?? '')}.{' '}
               {(to === 'private' ? publics : [secret]).some((s) => s?.assets.length) && (
                 <LinkButton onClick={chooseOther}>
                   Choose another token
@@ -210,8 +210,10 @@ export const Move = ({ to: firstTo, token: wantToken, address: wantAddress, only
         </Card>
         {asset && source && <AmountInput value={value} asset={asset} holder={source.label} inputRef={amountInput} />}
         {problem && (
-          <div data-problem role="alert">
-            <Notice tone="negative">{problem}</Notice>
+          <div className="form-problem">
+            <Notice tone="negative" title="Cannot move it yet">
+              <span data-problem>{problem}</span>
+            </Notice>
           </div>
         )}
       </Screen>
@@ -287,7 +289,7 @@ export const Move = ({ to: firstTo, token: wantToken, address: wantAddress, only
               <OnChain facts={review.kind === 'approve' ? APPROVE_SHOWS : chainShowsMove(to, feePayer)} />
             </div>
             <div className="sheet-pad">
-              {busy && <Caution>Another transaction runs. Wait until it ends.</Caution>}
+              <Notices items={[busy && BUSY]} />
               {/* The verb only: the amount is just above. */}
               <Button size="lg" block disabled={busy} onClick={confirm}>
                 {review.kind !== 'approve' ? title : 'Approve'}

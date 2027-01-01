@@ -71,7 +71,7 @@ const PasskeyForm = ({ action, submit, children }: { action: () => Promise<void>
   return (
     <div className="sheet-pad">
       {children}
-      {error && <Notice tone="negative">{error}</Notice>}
+      {error && <Notice tone="negative" title="That did not work">{error}</Notice>}
       <Button size="lg" block busy={busy} onClick={run}>
         {submit}
       </Button>
@@ -130,17 +130,17 @@ const RevealPhrase = ({ onDone, onSaved }: { onDone: () => void; onSaved: (here:
     return passkey ? (
       // Null: the user closed the prompt. The form stays.
       <PasskeyForm submit="Show the phrase" action={() => wallet.vault.revealPhraseWithPasskey().then(setPhrase)}>
-        <Notice>Make sure that no person and no camera sees this window.</Notice>
+        <Notice title="Make sure that nobody is watching">No other person and no camera should see this window.</Notice>
       </PasskeyForm>
     ) : (
       <PasswordForm submit="Show the phrase" action={(password) => wallet.vault.revealPhrase(password).then(setPhrase)}>
-        <Notice>Make sure that no person and no camera sees this window.</Notice>
+        <Notice title="Make sure that nobody is watching">No other person and no camera should see this window.</Notice>
       </PasswordForm>
     );
   }
   return (
     <div className="sheet-pad" data-phrase="shown">
-      <Notice>These words open your wallet on every device. Show them to no person and no site.</Notice>
+      <Notice title="Show these words to nobody">They open your wallet on every device. No person and no site needs them.</Notice>
       <ol className="words">
         {phrase.split(' ').map((word, i) => (
           <li key={i}>{word}</li>
@@ -150,7 +150,7 @@ const RevealPhrase = ({ onDone, onSaved }: { onDone: () => void; onSaved: (here:
       {passkey && !passkey.saved ? (
         // Home reminds the user of the phrase until this.
         <>
-          {error && <Notice tone="negative">{error}</Notice>}
+          {error && <Notice tone="negative" title="That did not work">{error}</Notice>}
           <Button size="lg" block onClick={() => void wallet.vault.phraseSaved().then(() => onSaved(onPage()), (err) => setError(message(err)))}>
             I wrote them down
           </Button>
@@ -225,8 +225,8 @@ export const Security = ({ phrase }: { phrase?: true }) => {
         <Row title="Show the recovery phrase" opens meta={vault.passkey ? `${vault.passkey.saved ? '' : 'Not saved yet. '}The way back if you lose your passkey` : 'The only way to get the wallet back'} onClick={() => open('phrase')} />
       </Card>
       <div className="said" aria-live="polite">
-        {note && <Notice tone="success">{note}</Notice>}
-        {error && <Notice tone="negative">{error}</Notice>}
+        {note && <Notice tone="success" title={note} />}
+        {error && <Notice tone="negative" title="That did not work">{error}</Notice>}
       </div>
       {/* Apart from the rest: the one action here that takes something away. */}
       <Card list className="apart">
@@ -255,7 +255,7 @@ export const Security = ({ phrase }: { phrase?: true }) => {
 
       <Sheet title="Delete the wallet" open={sheet === 'delete'} onClose={close}>
         <div className="sheet-pad">
-          <Notice tone="negative">This removes the wallet from this browser. The funds stay on the chain: only {vault.passkey ? 'your passkey or the recovery phrase' : 'the recovery phrase'} gets them back.</Notice>
+          <Notice tone="negative" title="This removes the wallet from this browser">The funds stay on the chain. Only {vault.passkey ? 'your passkey or the recovery phrase' : 'the recovery phrase'} gets them back.</Notice>
           <Checkbox checked={kept} onChange={setKept}>
             {vault.passkey ? 'I have my passkey or my recovery phrase.' : 'I have my recovery phrase, written down.'}
           </Checkbox>

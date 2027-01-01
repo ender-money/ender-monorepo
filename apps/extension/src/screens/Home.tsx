@@ -7,7 +7,7 @@ import { useStore } from '@ender/react';
 import { keepPublic, useKeepPublic } from '../keep-public';
 import { useNav } from '../nav';
 import { WebEndy } from './WebEndy';
-import { Amount, Button, Card, Disc, FADE, Help, Icon, LinkButton, Menu, Notice, Num, Ring, Row, SectionHeader, Segmented, Stages, TokenMark, Trace, Usd, Veiled, lessMotion, useCount, useFail, useLandscape, useWide, wide } from '../ui';
+import { Amount, Button, Card, Disc, FADE, Help, Icon, LinkButton, Menu, Notice, Notices, Num, Ring, Row, SectionHeader, Segmented, Stages, TokenMark, Trace, Usd, Veiled, lessMotion, useCount, useFail, useLandscape, useWide, wide } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
 import { PRIVATE, useWallet } from '../wallet';
 import type { Activity, Holding, TokenInfo, TransferState } from '../wallet';
@@ -350,7 +350,7 @@ export const Home = ({
       <>
         {nftState.error && (
           <div className="scans" data-nfts="failed">
-            <Notice tone="negative">{nftState.error}</Notice>
+            <Notice tone="negative" title="The NFTs did not load">{nftState.error}</Notice>
           </div>
         )}
         {nfts.length === 0 ? (
@@ -437,17 +437,27 @@ export const Home = ({
       </div>
       {tab === 'tokens' && failed.length > 0 && (
         <div className="scans" data-balances="failed">
-          {[
-            offline && `${mixnet} is not connected, so your public balances did not load.`,
-            silent.length > 0 && `${AND.format(silent)} ${silent.length > 1 ? 'are' : 'is'} not answering${mode === 'direct' ? '' : ` through ${mixnet}`}. Your public balances there can be missing or old.`,
-          ].map((text) => text && (
-            <Notice key={text} tone="negative">
-              {text}{' '}
-              <LinkButton onClick={() => void wallet.portfolio.refresh().catch(fail)}>
-                Try again
-              </LinkButton>
-            </Notice>
-          ))}
+          <Notices
+            items={[
+              offline && { id: 'offline', tone: 'negative' as const, title: `${mixnet} is not connected`, text: 'Your public balances did not load.' },
+              silent.length > 0 && {
+                id: 'silent',
+                tone: 'negative' as const,
+                title: `${AND.format(silent)} ${silent.length > 1 ? 'are' : 'is'} not answering${mode === 'direct' ? '' : ` through ${mixnet}`}`,
+                text: 'Your public balances there can be missing or old.',
+              },
+            ].map((m) => m && {
+              ...m,
+              text: (
+                <>
+                  {m.text}{' '}
+                  <LinkButton onClick={() => void wallet.portfolio.refresh().catch(fail)}>
+                    Try again
+                  </LinkButton>
+                </>
+              ),
+            })}
+          />
         </div>
       )}
       <Card list className="list-card">

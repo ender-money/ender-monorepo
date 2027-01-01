@@ -6,7 +6,7 @@ import { icons, text, themes } from '@ender/design';
 import type { IconName, ThemeName } from '@ender/design';
 
 import { listingOf } from './registry';
-import { Amount, Button, Card, Caution, Checkbox, Disc, Disclosure, Field, Help, HiddenProvider, Icon, IconButton, KeyValue, LinkButton, Menu, Meter, Notice, Num, OnChain, Qr, Row, SectionHeader, Segmented, Sheet, Sigil, Signed, Stages, Switch, ToastProvider, TokenMark, Usd, Veiled, useFail } from './ui';
+import { Amount, Button, Card, Checkbox, Disc, Disclosure, Field, Help, HiddenProvider, Icon, IconButton, KeyValue, LinkButton, Menu, Meter, Notice, Notices, Num, OnChain, Qr, Row, SectionHeader, Segmented, Sheet, Sigil, Signed, Stages, Switch, ToastProvider, TokenMark, Usd, Veiled, useFail } from './ui';
 
 const kebab = (key: string): string => key.replace(/[A-Z0-9]+/g, (m) => `-${m.toLowerCase()}`);
 
@@ -203,13 +203,19 @@ const Components = ({ theme }: { theme: ThemeName }) => {
           <Meter value={0.5} label="Strength" tone="warning" />
           <Stages steps={['Proof', 'Network', 'Confirmed']} at={1} />
           <Stages steps={['Proof', 'Network', 'Confirmed']} at={0} note="40%" />
-          <Notice>Make sure that no person and no camera sees this window.</Notice>
-          <Notice tone="negative">The two passwords are different.</Notice>
-          <Notice tone="success">The new password is set.</Notice>
-          <Caution help="The full reason, one click away.">A caution in one line.</Caution>
+          <Notice title="Make sure that nobody is watching">No other person and no camera should see this window.</Notice>
+          <Notice tone="negative" title="That did not work">The two passwords are different.</Notice>
+          <Notice tone="success" title="The new password is set" />
+          <Notices
+            items={[
+              { id: 'a', tone: 'negative', title: 'Unlimited access to your USDC', text: '0x3c21…2b52 can take all the USDC of this address, now and later.' },
+              { id: 'b', tone: 'warning', title: 'This address becomes a smart account', text: 'It stays one after this transaction.' },
+              { id: 'c', tone: 'info', title: 'The funds stay on the chain', text: 'To see them again, add the token by its contract.' },
+            ]}
+          />
           <Fails />
           <Disclosure title="A row that opens">
-            <Notice>What is behind the row shows when it is open.</Notice>
+            <Notice tone="info">What is behind the row shows when it is open.</Notice>
           </Disclosure>
         </div>
       </Section>

@@ -10,7 +10,8 @@ import { useStore } from '@ender/react';
 
 import { accountFor, choiceOf, countOf, findAccounts, sameReceiver, sameToken, sourcesOf } from '../send';
 import type { Asset, Choice, Source } from '../send';
-import { Card, Caution, Field, Icon, IconButton, Num, Row, Sigil, Signed, TokenMark, Usd, lessMotion } from '../ui';
+import { Card, Field, Icon, IconButton, Num, Row, Sigil, Signed, TokenMark, Usd, lessMotion } from '../ui';
+import type { Message } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
 import { PRIVATE, useWallet } from '../wallet';
 import type { TokenInfo } from '../wallet';
@@ -59,28 +60,31 @@ export const useSources = () => {
 };
 
 /**
- * The warning that a payment links two of the wallet's own public addresses: accounts and addresses
- * of sites, and also one that the lists do not show now. Only a warning: the user can still send.
- * `paid`: what it did, for the sentence. `escape`: Railgun can carry it, and keeps the two apart.
+ * The warning of a payment from one of the user's public addresses to another: the chain then shows
+ * that the two belong together. Null: it links nothing. `paid`: what the payer did, in the past.
+ * `escape`: Railgun can carry it in place of the public payment.
  */
-export const LinksOwn = ({ from, to, paid = 'paid', escape }: { from: string; to: string; paid?: string; escape: boolean }) => {
+export const useLinksOwn = ({ from, to, paid = 'paid', escape }: { from?: string | null; to?: string; paid?: string; escape: boolean }): Message | null => {
   const wallet = useWallet();
   const { accounts } = useStore(wallet.accounts);
   const { sites } = useStore(wallet.sites);
+  if (!from || !to) return null;
   const all = publicAddresses(accounts, sites);
   const payer = all.find((a) => sameReceiver(a.address, from));
   const receiver = all.find((a) => sameReceiver(a.address, to));
   if (!payer || !receiver) return null;
   // Two with one name: the addresses say which one is which.
   const nameOf = (a: PublicAddress): string => (sameName(all, a) ? short(a.address) : a.label);
-  return (
-    <div data-links>
-      <Caution>
-        This links two of your accounts. Anyone can see that {nameOf(payer)} {paid} {nameOf(receiver)}.{escape && ' To keep them apart, send through Railgun.'}
-      </Caution>
-    </div>
-  );
+  return {
+    id: 'links',
+    tone: 'warning',
+    title: 'This links two of your accounts',
+    text: `Anyone can see that ${nameOf(payer)} ${paid} ${nameOf(receiver)}.${escape ? ' To keep them apart, send through Railgun.' : ''}`,
+  };
 };
+
+/** A form's transaction waits: the wallet runs one of them at a time. */
+export const BUSY: Message = { id: 'busy', tone: 'warning', title: 'Another transaction runs', text: 'Wait until it ends.' };
 
 /** A text that can still become an address or a name: the user is typing it. */
 export const UNFINISHED = /^(0x[0-9a-fA-F]{0,40}|0zk[0-9a-z]*|[a-z0-9-]+(\.[a-z0-9-]*)*)$/i;
