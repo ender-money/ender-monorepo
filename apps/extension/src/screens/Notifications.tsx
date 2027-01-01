@@ -1,99 +1,84 @@
 /**
- * The notifications: what the wallet does by itself, and what of it failed. A button in the top bar,
- * and its sheet. Now: the reads of the private balance. The list is the present state, with no history.
+ * The notifications: what is wrong now (`issuesOf`). A button in the top bar, which is always there,
+ * and its sheet. A red dot says that there is an issue that the user did not see yet.
  */
+import { useEffect, type RefObject } from 'react';
+
 import { useStore } from '@ender/react';
 
-import { Icon, LinkButton, Meter, Sheet, useFail } from '../ui';
+import { useNav } from '../nav';
+import { Icon, LinkButton, Sheet, useFail } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
 import { useWallet } from '../wallet';
-import type { Scan } from '../wallet';
+import { issuesOf, stillSeen } from '../wallet/issues';
 
-/** The reads that are not over, the failed ones first. */
-const notesOf = (scans: Scan[]): Scan[] => [...scans.filter((s) => s.status === 'failed'), ...scans.filter((s) => s.status === 'scanning' || s.status === 'waiting')];
+const useIssues = () => {
+  const wallet = useWallet();
+  const portfolio = useStore(wallet.portfolio);
+  const { mode } = useStore(wallet.rpc);
+  const { error } = useStore(wallet.nfts);
+  const { networks } = useStore(wallet.networks);
+  const networkOf = (key?: string) => networks.find((n) => n.key === key);
+  return { issues: issuesOf(portfolio, mode, error, (key) => networkOf(key)?.shortName ?? key), scans: portfolio.scans, networkOf };
+};
 
-/** How far the reads are, from 0 to 1. Each network counts the same. */
-const readOf = (scans: Scan[]): number => scans.reduce((sum, s) => sum + (s.status === 'scanning' ? s.progress : s.status === 'waiting' ? 0 : 1), 0) / (scans.length || 1);
+/** The IDs of the issues that the user saw in the sheet, until each is solved. It lasts as long as the wallet is open. */
+export type Seen = RefObject<Set<string>>;
 
-/**
- * In the top bar, and only while the list has something. A read that runs is silent: a ring that
- * fills. A read that failed is a dot.
- */
-export const NotificationsButton = ({ onOpen }: { onOpen: () => void }) => {
-  const { scans } = useStore(useWallet().portfolio);
-  const notes = notesOf(scans);
-  if (!notes.length) return null;
-  const failed = notes.some((s) => s.status === 'failed');
-  const reading = notes.some((s) => s.status !== 'failed');
-  const label = failed ? 'Notifications: a read of Railgun failed' : 'Notifications: updating Railgun';
-  const read = Math.round(readOf(scans) * 100);
+/** `open`: the sheet shows, and the user sees what is in it. */
+export const NotificationsButton = ({ seen, open, onOpen }: { seen: Seen; open: boolean; onOpen: () => void }) => {
+  const { issues, scans } = useIssues();
+  useEffect(() => {
+    seen.current = stillSeen(open ? new Set([...seen.current, ...issues.map((i) => i.id)]) : seen.current, issues, scans);
+  });
+  const fresh = !open && issues.some((i) => !seen.current.has(i.id));
+  const label = fresh ? 'Notifications: something is wrong' : 'Notifications';
   return (
-    <button type="button" className="icon-btn bell" data-notes={failed ? 'failed' : 'reading'} aria-label={label} title={label} onClick={onOpen}>
+    <button type="button" className="icon-btn bell" data-notes={fresh ? 'new' : 'none'} aria-label={label} title={label} onClick={onOpen}>
       <Icon name="bell" />
-      {reading && (
-        <svg className="bell-ring" viewBox="0 0 36 36" aria-hidden="true">
-          <circle cx="18" cy="18" r="16" />
-          <circle cx="18" cy="18" r="16" pathLength="100" strokeDasharray={`${read} 100`} />
-        </svg>
-      )}
-      {failed && <i className="bell-dot" />}
+      {fresh && <i className="bell-dot" />}
     </button>
   );
 };
 
 export const NotificationsSheet = ({ open, onClose }: { open: boolean; onClose: () => void }) => {
   const wallet = useWallet();
+  const nav = useNav();
   const fail = useFail();
-  const { scans } = useStore(wallet.portfolio);
-  const { networks } = useStore(wallet.networks);
-  const network = (key: string) => networks.find((n) => n.key === key);
-  const notes = notesOf(scans);
-  // A failure of the wallet itself is the same on each network: one line, and no retry repairs it.
-  const own = [...new Set(notes.filter((s) => s.status === 'failed' && !s.retry).map((s) => s.error))];
+  const { issues, networkOf } = useIssues();
   return (
     <Sheet title="Notifications" open={open} onClose={onClose}>
       <ul className="notes" data-sheet="notifications">
-        {own.map((error) => (
-          <li key={error} className="note bad" data-note="failed" role="alert">
-            <span className="note-main">
-              <span className="note-title">Railgun</span>
-              <span className="note-text">Railgun did not load. {error} Saved balances may be out of date.</span>
-            </span>
-          </li>
-        ))}
-        {notes
-          .filter((s) => s.status !== 'failed' || s.retry)
-          .map((s) => {
-            const chain = network(s.network);
-            const name = chain?.shortName ?? s.network;
-            return (
-              <li key={s.network} className={s.status === 'failed' ? 'note bad' : 'note'} data-note={s.status} role={s.status === 'failed' ? 'alert' : undefined}>
-                {chain && <NetworkIcon network={chain} size={20} />}
-                <span className="note-main">
-                  <span className="note-title">{name}</span>
-                  {s.status === 'failed' ? (
-                    <span className="note-text">Railgun did not load. {s.error} The wallet tries again. Saved balances may be out of date.</span>
-                  ) : s.status === 'scanning' ? (
-                    <>
-                      <span className="note-text">Reading Railgun · {Math.round(s.progress * 100)}%</span>
-                      <Meter value={s.progress} label={`The read of Railgun on ${name}`} />
-                    </>
-                  ) : (
-                    <span className="note-text">Updating Railgun…</span>
-                  )}
-                </span>
-                {s.status === 'failed' && (
-                  <LinkButton onClick={() => void wallet.portfolio.refresh().catch(fail)}>
-                    Try now
-                  </LinkButton>
+        {issues.map((issue) => {
+          const network = networkOf(issue.network);
+          return (
+            <li key={issue.id} className="note" data-note={issue.id} role="alert">
+              {network ? <NetworkIcon network={network} size={20} /> : <Icon name="danger" size={20} />}
+              <span className="note-main">
+                <span className="note-title">{issue.title}</span>
+                <span className="note-text">{issue.text}</span>
+                {(issue.retry || issue.rpc) && (
+                  <span className="note-acts">
+                    {issue.retry && <LinkButton onClick={() => void wallet.portfolio.refresh().catch(fail)}>Try again</LinkButton>}
+                    {issue.rpc && network && (
+                      <LinkButton
+                        onClick={() => {
+                          onClose();
+                          nav.go({ name: 'add-network', edit: network });
+                        }}
+                      >
+                        Change the RPC
+                      </LinkButton>
+                    )}
+                  </span>
                 )}
-              </li>
-            );
-          })}
-        {/* The last read ended while the sheet was open. */}
-        {!notes.length && (
+              </span>
+            </li>
+          );
+        })}
+        {!issues.length && (
           <li className="note">
-            <span className="note-text">Nothing to show: Railgun is read on each network.</span>
+            <span className="note-text">No notifications</span>
           </li>
         )}
       </ul>

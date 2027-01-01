@@ -54,7 +54,7 @@ const TRANSFER = id('Transfer(address,address,uint256)');
 const APPROVAL = id('Approval(address,address,uint256)');
 const APPROVAL_FOR_ALL = id('ApprovalForAll(address,address,bool)');
 
-/** The preview of a transaction that no RPC could simulate: what its data says (`calls`), and the reason, whole: an RPC's URL cut short would keep a part of its key (`keyHider` in the extension). */
+/** The preview of a transaction that the RPC could not simulate: what its data says (`calls`), and the reason, whole: an RPC's URL cut short would keep a part of its key (`keyHider` in the extension). */
 export const notSimulated = (e: unknown, calls: string[] = []): Extract<TxPreview, { status: 'done' }> => ({
   status: 'done',
   simulated: false,

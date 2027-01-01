@@ -380,11 +380,8 @@ button { cursor: pointer; }
 .past[data-view=home] .bar-total { opacity: 1; transform: none; }
 .wname { display: inline-flex; align-items: center; gap: 10px; min-width: 0; font: 600 var(--size-row)/20px var(--font-ui); }
 .wname > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* The notifications: the ring fills while the wallet reads, and the dot is a failure. */
+/* The notifications: the dot is an issue that the user did not see yet. */
 .bell { position: relative; }
-.bell-ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); fill: none; stroke-width: 2; stroke-linecap: round; pointer-events: none; }
-.bell-ring circle:first-child { stroke: var(--surface-2); }
-.bell-ring circle:last-child { stroke: var(--accent); transition: stroke-dasharray var(--time-state); }
 .bell-dot { position: absolute; top: 7px; right: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--negative); box-shadow: 0 0 0 2px var(--bg); }
 .bell-dot.is-calm { background: var(--success); }
 .lock-text { margin: 0; font: 400 var(--size-body)/21px var(--font-ui); color: var(--fg-2); }
@@ -393,9 +390,8 @@ button { cursor: pointer; }
 .note-main { flex: 1; min-width: 0; display: grid; gap: 4px; }
 .note-title { font: 600 var(--size-row)/19px var(--font-ui); }
 .note-text { font: 400 var(--size-label)/18px var(--font-ui); color: var(--fg-2); overflow-wrap: anywhere; }
-.note.bad .note-title { color: var(--negative); }
-.note .meter { margin-top: 4px; }
-.note > .link { flex: none; line-height: 19px; }
+.note-title, .note > .icon { color: var(--negative); }
+.note-acts { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 4px; }
 .view { position: relative; }
 .view-head { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px 0 24px; }
 .page-more { margin: 16px 24px 0; }
@@ -1294,7 +1290,6 @@ html .app > .layer.over, .layer.over .receive-in { background: none; }
 .chain-line > span:not(.sr) { min-width: 0; }
 .chain-key { flex: none; width: 50px; color: var(--fg-3); }
 .chain-hides { color: var(--fg-2); }
-.chain-link .icon { color: var(--warning); }
 /* A receiver that the wallet never paid. */
 .tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: var(--radius-tag); background: color-mix(in srgb, var(--warning) 18%, transparent); color: var(--fg); font: 600 var(--size-tag)/17px var(--font-ui); vertical-align: 1px; }
 /* The kind of an address: private, public or a name. */

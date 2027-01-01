@@ -164,7 +164,7 @@ const Components = ({ theme }: { theme: ThemeName }) => {
             </KeyValue>
           </Card>
           <Card>
-            <OnChain facts={{ shows: ['Receiver', 'Token', 'Amount'], hides: ['Sender'], payer: 'Account 2' }} />
+            <OnChain facts={{ shows: ['Receiver', 'Token', 'Amount'], hides: ['Sender'] }} />
           </Card>
           <Card>
             <OnChain facts={{ shows: ['Your address', 'Token', 'Amount'], hides: [], then: 'Private' }} />

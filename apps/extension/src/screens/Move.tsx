@@ -14,7 +14,7 @@ import { Button, Card, Help, KeyValue, LinkButton, Notice, Notices, Num, OnChain
 import { NotYet, PRIVATE, useWallet } from '../wallet';
 import type { MoveDraft, Review, Side } from '../wallet';
 import { assetKey, tokenAt } from '../wallet/holdings';
-import { AddressList, AmountInput, AssetList, AssetPick, Pick, ReviewAmount, SourceList, SourcePick, SourcePicture, arrivesOf, feeText, useAmount, useSources, BUSY } from './form';
+import { AddressList, AmountInput, AssetList, AssetPick, Pick, ReviewAmount, SourceList, SourcePick, SourcePicture, arrivesOf, feeText, useAmount, useSources, BUSY, useFeeLinks } from './form';
 import { APPROVE_SHOWS, AccountLine, Screen } from './parts';
 
 const DIRECTIONS = [
@@ -148,8 +148,7 @@ export const Move = ({ to: firstTo, token: wantToken, address: wantAddress, only
   const native = asset && tokens.find((t) => t.network === asset.token.network && t.address === null);
   // What arrives in the other balance: the amount less RAILGUN's fee, exact.
   const arrives = review?.railgunFee && asset ? arrivesOf(review.amount, review.railgunFee, asset.token.decimals) : null;
-  // The account that pays the network fee of a make public: the chain links it to the move.
-  const feePayer = to === 'public' && review?.from ? (addressOf(review.from)?.label ?? short(review.from)) : undefined;
+  const feeLinks = useFeeLinks(to === 'public' ? review?.from : null, 'transaction');
   const symbol = asset?.token.symbol ?? '';
 
   return (
@@ -286,10 +285,10 @@ export const Move = ({ to: firstTo, token: wantToken, address: wantAddress, only
               <KeyValue label="Network fee">{feeText(review.fee, native)}</KeyValue>
             </div>
             <div className="part">
-              <OnChain facts={review.kind === 'approve' ? APPROVE_SHOWS : chainShowsMove(to, feePayer)} />
+              <OnChain facts={review.kind === 'approve' ? APPROVE_SHOWS : chainShowsMove(to)} />
             </div>
             <div className="sheet-pad">
-              <Notices items={[busy && BUSY]} />
+              <Notices items={[feeLinks, busy && BUSY]} />
               {/* The verb only: the amount is just above. */}
               <Button size="lg" block disabled={busy} onClick={confirm}>
                 {review.kind !== 'approve' ? title : 'Approve'}

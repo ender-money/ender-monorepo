@@ -2108,12 +2108,19 @@ try {
   if (dialogs.length) errors.push(`a dialog opened: ${dialogs.join(' | ')}`);
   await click('Tokens', 'label');
 
-  // The notifications. The reads of the private balance are a button in the top bar, with its sheet:
-  // home has no bar and no box for them. The mock reads no network, so the walk stores the reads.
+  // The notifications: what is wrong now, behind the bell of the top bar, which is always there. Home has no box for
+  // it. The mock reads no network, so the walk stores what the reads gave.
   const scanOf = (network, status, more = {}) => ({ network, status, progress: 0, error: null, retry: true, history: null, ...more });
-  const reads = async (scans) => {
-    await writer.evaluate((scans) => localStorage.setItem('ender.mock.v13', JSON.stringify({ ...JSON.parse(localStorage.getItem('ender.mock.v13')), scans })), scans);
+  const store = async (patch) => {
+    await writer.evaluate((patch) => localStorage.setItem('ender.mock.v13', JSON.stringify({ ...JSON.parse(localStorage.getItem('ender.mock.v13')), ...patch })), patch);
     await page.bringToFront();
+  };
+  const reads = (scans = []) => store({ scans });
+  /** The RPCs of these networks do not answer. */
+  const silent = (...networks) => store({ unread: networks.map((network) => ({ network, error: 'No answer.', mixnet: false })) });
+  const dot = async (on) => {
+    await page.waitForSelector(`[data-notes="${on ? 'new' : 'none'}"]`, { visible: true, timeout: 5_000 });
+    if (!!(await page.$('[data-notes] .bell-dot')) !== on) errors.push(`the bell has ${on ? 'no dot' : 'a dot'}`);
   };
   const notes = `${sheet} [data-sheet="notifications"]`;
   const openNotes = async () => {
@@ -2124,44 +2131,97 @@ try {
     await page.locator(`${sheet} button[aria-label="Close"]`).click();
     await sheetGone();
   };
-  if (await page.$('[data-notes]')) errors.push('the notifications button shows with nothing to say');
-  // A read that runs is silent: a ring on the button, and no dot.
-  await reads([scanOf('ethereum', 'scanning', { progress: 0.58 }), scanOf('arbitrum', 'waiting')]);
-  await page.waitForSelector('[data-notes="reading"] .bell-ring', { visible: true });
-  if (await page.$('[data-notes] .bell-dot')) errors.push('a read that runs has the dot of a failure');
-  if (await page.$('[data-screen="home"] [role="progressbar"], [data-screen="home"] .notice')) errors.push('home shows the read of the private balance');
-  await shoot('home-reading');
+  await dot(false);
   await openNotes();
-  const running = await text(notes);
-  for (const part of ['Ethereum', 'Reading Railgun · 58%', 'Arbitrum', 'Updating Railgun…']) {
-    if (!running.includes(part)) errors.push(`the notifications do not say "${part}": ${running}`);
-  }
-  if (running.includes('Try now')) errors.push('a read that runs has "Try now"');
-  await shoot('notifications-reading');
-  // A read that failed, while the sheet is open: the reason, that the wallet tries again, and a way to try now. It is first.
-  await reads([scanOf('arbitrum', 'scanning', { progress: 0.2 }), scanOf('ethereum', 'failed', { error: 'The scan did not finish.' })]);
-  await page.waitForSelector(`${notes} [data-note="failed"]`);
-  if ((await page.$eval(`${notes} li`, (li) => li.dataset.note)) !== 'failed') errors.push('the read that failed is not first in the notifications');
-  const failed = await text(`${notes} [data-note="failed"]`);
-  if (!failed.includes('Railgun did not load. The scan did not finish. The wallet tries again.') || !failed.includes('Try now')) errors.push(`the read that failed says: ${failed}`);
-  await shoot('notifications-failed');
-  await click('Try now', 'button', sheet);
+  if ((await text(notes)) !== 'No notifications') errors.push(`with nothing wrong, the notifications say: ${await text(notes)}`);
+  await shoot('notifications-none');
   await closeNotes();
-  // On home: the dot on the button, and still no box.
-  await page.waitForSelector('[data-notes="failed"] .bell-dot', { visible: true });
-  if (await page.$('[data-screen="home"] .notice')) errors.push('home shows the read that failed');
-  await shoot('home-read-failed');
-  // A failure of the wallet itself: one line for all the networks, and no retry to offer.
-  await reads(['ethereum', 'arbitrum'].map((n) => scanOf(n, 'failed', { error: 'The engine did not start.', retry: false })));
+  // A read of Railgun that runs is no issue: only the "?" of the total says it.
+  await reads([scanOf('ethereum', 'scanning', { progress: 0.58 }), scanOf('arbitrum', 'waiting')]);
+  await page.waitForFunction(() => document.querySelector('.total-note .help-pop')?.textContent.endsWith('Railgun is still updating.'));
+  await dot(false);
+  if (await page.$('[data-screen="home"] [role="progressbar"], [data-screen="home"] .notice')) errors.push('home shows the read of the private balance');
+  await page.locator('.total-note .help-btn').click();
+  await page.waitForSelector('.total-note .help-pop:popover-open');
+  await shoot('home-reading');
+  await page.keyboard.press('Escape');
+  await reads();
+  // An RPC that does not answer: a dot, until the user opens the list.
+  await silent('arbitrum');
+  await dot(true);
+  if (await page.$('[data-screen="home"] .notice')) errors.push('home has a box for an RPC that does not answer');
+  await shoot('home-issue');
   await openNotes();
+  const down = await text(`${notes} li`);
+  if (down !== `Arbitrum's RPC is not answeringBalances there can be old, and a payment there stays "Pending". Wait, or use another RPC.Try againChange the RPC`) errors.push(`an RPC that does not answer says: ${down}`);
+  await shoot('notifications-rpc');
+  await closeNotes();
+  await dot(false);
+  // Another one is new.
+  await silent('arbitrum', 'ethereum');
+  await dot(true);
+  await openNotes();
+  if ((await page.$$(`${notes} li`)).length !== 2) errors.push('two issues are not two lines');
+  // One that is solved goes by itself. When it comes back, it is new again.
+  await silent();
+  await page.waitForFunction((notes) => document.querySelector(notes)?.textContent === 'No notifications', {}, notes);
+  await closeNotes();
+  await silent('arbitrum');
+  await dot(true);
+  await openNotes();
+  await click('Change the RPC', 'button', sheet);
+  await screen('add-network');
+  await sheetGone();
+  if (!(await page.$$eval('[data-screen="add-network"] input', (inputs) => inputs.some((x) => x.value === '42161')))) errors.push('"Change the RPC" does not open the form of the network');
+  await back();
+  await silent();
+  // Railgun: a read that failed has its reason. A failure of the wallet itself is one line for all the networks, with no retry to offer.
+  await reads([scanOf('arbitrum', 'scanning', { progress: 0.2 }), scanOf('ethereum', 'failed', { error: 'The scan did not finish.' })]);
+  await dot(true);
+  await openNotes();
+  const failed = await text(notes);
+  if (failed !== 'Railgun on Ethereum did not loadThe scan did not finish. The wallet tries again. Saved balances may be out of date.Try again') errors.push(`the read that failed says: ${failed}`);
+  await reads(['ethereum', 'arbitrum'].map((n) => scanOf(n, 'failed', { error: 'The engine did not start.', retry: false })));
   await page.waitForFunction((notes) => document.querySelector(notes)?.textContent.includes('The engine did not start.'), {}, notes);
   const own = await text(notes);
-  if ((await page.$$(`${notes} li`)).length !== 1 || own.includes('Try now') || own.includes('tries again')) errors.push(`the wallet's own failure says: ${own}`);
-  // The last read ends while the sheet is open: the sheet says so, and the button is gone.
-  await reads(undefined);
-  await page.waitForFunction(() => !document.querySelector('[data-notes]'));
-  if (!(await text(notes)).includes('Railgun is read on each network')) errors.push(`with nothing to say, the notifications say: ${await text(notes)}`);
+  if ((await page.$$(`${notes} li`)).length !== 1 || own.includes('Try again') || own.includes('tries again')) errors.push(`the wallet's own failure says: ${own}`);
+  await shoot('notifications-failed');
+  await reads();
   await closeNotes();
+
+  // An account that pays the network fee of a private transaction: the review warns that the fee links the two.
+  await store({ payer: '0x4f2a9c1b7e3d5a6082f1b4c7d9e0a3b5c6d7c81e' });
+  const feeCard = async (what) => {
+    await click('Review');
+    await sheetIs('review');
+    const card = await text(`${sheet} [data-notice="fee-links"]`).catch(() => null);
+    if (card !== `The fee links this ${what} to Account 1Account 1 pays the network fee. Anyone can connect this ${what} to everything that Account 1 did before.`) errors.push(`the review of a private ${what} warns: ${card}`);
+    await shoot(`fee-links-${what}`);
+    await page.keyboard.press('Escape');
+    await sheetGone();
+  };
+  await click('Send', 'button', '.acts');
+  await screen('send');
+  await click('mira.eth', 'button', '[aria-label="Recent"]');
+  await page.waitForSelector('.send-rest');
+  await page.keyboard.type('1');
+  await feeCard('payment');
+  await back();
+  await click('Swap', 'button', '.acts');
+  await screen('swap');
+  await page.locator(amountField).fill('1');
+  await feeCard('swap');
+  await back();
+  await view('Accounts', 'accounts');
+  await click('Cold');
+  await sheetIs('address');
+  await click('Top up from Railgun', 'button', 'dialog[open]');
+  await screen('move');
+  await page.locator(amountField).fill('1');
+  await feeCard('transaction');
+  await back('accounts');
+  await view('Home', 'home');
+  await store({ payer: null });
 
   // Private funds that proof of innocence refused: a section of their own below the tokens, and a
   // line in the token's sheet. No total counts them. The sample has none, so the walk stores one.

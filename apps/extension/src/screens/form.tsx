@@ -83,6 +83,27 @@ export const useLinksOwn = ({ from, to, paid = 'paid', escape }: { from?: string
   };
 };
 
+/**
+ * The warning of a private transaction whose network fee one of the user's accounts pays: that
+ * account sends it, so the chain links the two. Null: a sponsor pays. `what`: the transaction.
+ */
+export const useFeeLinks = (payer: string | null | undefined, what: string): Message | null => {
+  const wallet = useWallet();
+  const { accounts } = useStore(wallet.accounts);
+  const { sites } = useStore(wallet.sites);
+  if (!payer) return null;
+  const all = publicAddresses(accounts, sites);
+  const own = all.find((a) => sameReceiver(a.address, payer));
+  // Two with one name: the address says which one it is.
+  const name = own && !sameName(all, own) ? own.label : short(payer);
+  return {
+    id: 'fee-links',
+    tone: 'warning',
+    title: `The fee links this ${what} to ${name}`,
+    text: `${name} pays the network fee. Anyone can connect this ${what} to everything that ${name} did before.`,
+  };
+};
+
 /** A form's transaction waits: the wallet runs one of them at a time. */
 export const BUSY: Message = { id: 'busy', tone: 'warning', title: 'Another transaction runs', text: 'Wait until it ends.' };
 
@@ -515,8 +536,8 @@ export const ReviewAmount = ({ count, token, worth }: { count: string; token: To
 /**
  * The network fee of a review: the most that it can be, in dollars rounded up to the cent, or with
  * no price, in the native currency (`native`) rounded up. The exact fee on hover. Null: a sponsor
- * pays. It never names the payer: the "From" line names an account that pays, and the lines of what
- * the chain shows name an account whose fee payment the chain links.
+ * pays. It never names the payer: the "From" line names an account that pays, and `useFeeLinks`
+ * names an account whose fee payment the chain links.
  */
 export const feeText = (fee: string | null, native: TokenInfo | undefined): ReactNode =>
   fee === null ? (

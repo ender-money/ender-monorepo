@@ -111,6 +111,8 @@ type Saved = {
   scans?: PortfolioState['scans'];
   /** Networks whose public balances did not load, for the walk: the sample has none. */
   unread?: PortfolioState['unread'];
+  /** The account that pays the network fee of each private transaction, for the walk: the sample has a sponsor. */
+  payer?: string;
   /** Private funds that proof of innocence refused, for the walk: the sample has none. */
   pending?: PortfolioState['pending'];
   blocked?: PortfolioState['blocked'];
@@ -510,11 +512,13 @@ export const createMockWallet = (pace = 1): Wallet => {
   };
 
   const placed = (draft: Place) => placeOf({ network: draft.network ?? saved.network, address: draft.address ?? activeAddress() });
+  /** Who pays the network fee of a transaction from a side: its address, or for a private one the account of `payer`. Null: a sponsor. */
+  const payerOf = (side: Side, address: string): string | null => (side === 'public' ? address : (saved.payer ?? null));
   const previewSwap = (draft: SwapDraft, { network, owner }: Pick<ReturnType<typeof placeOf>, 'network' | 'owner'>) => {
     const info = tokenOf(network, draft.from);
-    const fee = draft.side === 'public' ? MOCK_FEE : null;
+    const fee = draft.side === 'public' || saved.payer ? MOCK_FEE : null;
     let units = unitsOf(info, draft.amount);
-    if (draft.max && fee !== null && draft.from === null) units -= toUnits(fee, info.decimals)!;
+    if (draft.max && draft.side === 'public' && fee !== null && draft.from === null) units -= toUnits(fee, info.decimals)!;
     if (units <= 0n) throw new Error(`There is not enough ${info.symbol} to pay the network fee.`);
     moved(network, [{ token: draft.from, owner: owner(draft.side), by: -units }]);
     const amount = fromUnits(units, info.decimals);
@@ -958,7 +962,7 @@ export const createMockWallet = (pace = 1): Wallet => {
             id,
             kind: 'swap',
             to: draft.side === 'private' ? RAILGUN : ROUTER,
-            from: draft.side === 'public' ? address : null,
+            from: payerOf(draft.side, address),
             amount,
             fee,
             railgunFee: null,
@@ -968,10 +972,11 @@ export const createMockWallet = (pace = 1): Wallet => {
         }
         const info = tokenOf(network, draft.token);
         const from: Side = draft.kind === 'send' ? draft.from : draft.to === 'private' ? 'public' : 'private';
-        const fee = from === 'public' ? MOCK_FEE : null;
+        const payer = payerOf(from, address);
+        const fee = payer ? MOCK_FEE : null;
         let units = unitsOf(info, draft.amount);
         // "Max" of the native currency from a public address: its fee comes out of the same balance.
-        if (draft.max && fee !== null && draft.token === null) units -= toUnits(fee, info.decimals)!;
+        if (draft.max && from === 'public' && fee !== null && draft.token === null) units -= toUnits(fee, info.decimals)!;
         if (units <= 0n) throw new Error(`There is not enough ${info.symbol} to pay the network fee.`);
         moved(network, [{ token: draft.token, owner: owner(from), by: -units }]);
         const amount = fromUnits(units, info.decimals);
@@ -988,7 +993,7 @@ export const createMockWallet = (pace = 1): Wallet => {
                 // A payment from the private balance: a private send to a 0zk address, else a make public to the receiver.
                 kind: from === 'public' ? 'send' : toPrivate ? 'transfer' : 'unshield',
                 to: /\.eth$/i.test(draft.to) ? fakeAddress(draft.to) : draft.to,
-                from: from === 'public' ? address : null,
+                from: payer,
                 amount,
                 fee,
                 railgunFee: null,
@@ -998,7 +1003,7 @@ export const createMockWallet = (pace = 1): Wallet => {
                 id,
                 kind: draft.to === 'private' ? 'shield' : 'unshield',
                 to: RAILGUN,
-                from: from === 'public' ? address : null,
+                from: payer,
                 amount,
                 fee,
                 railgunFee: railgunFee ? fromUnits(railgunFee, info.decimals) : null,

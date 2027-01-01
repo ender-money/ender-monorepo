@@ -411,17 +411,6 @@ export const OnChain = ({ facts }: { facts: ChainFacts }) => (
         <span>{facts.hides.join(' · ')}</span>
       </p>
     )}
-    {/* The same columns as the lines above: a mark, a word, the facts. */}
-    {facts.payer && (
-      <p className="chain-line chain-link" title="The chain links this address to the transaction">
-        <Icon name="link" size={16} />
-        <span className="chain-key" aria-hidden="true">
-          Linked
-        </span>
-        <span className="sr">The chain links this address to the transaction: </span>
-        <span>{facts.payer}, which pays the fee</span>
-      </p>
-    )}
     {facts.then && (
       <p className="chain-line">
         <Icon name="shield" size={16} />

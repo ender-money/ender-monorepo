@@ -14,7 +14,7 @@ import { Button, Card, KeyValue, Notice, Notices, Num, OnChain, Row, SectionHead
 import { NotYet, PRIVATE, hasPrivate, useWallet } from '../wallet';
 import type { Review, SendDraft } from '../wallet';
 import { assetKey, tokenAt } from '../wallet/holdings';
-import { AmountInput, AssetList, AssetPick, KindMark, NewTag, ReceiverField, ReviewAmount, SourceList, SourcePick, SourcePicture, UNFINISHED, arrivesOf, feeText, useAmount, useSources, BUSY, useLinksOwn } from './form';
+import { AmountInput, AssetList, AssetPick, KindMark, NewTag, ReceiverField, ReviewAmount, SourceList, SourcePick, SourcePicture, UNFINISHED, arrivesOf, feeText, useAmount, useSources, BUSY, useFeeLinks, useLinksOwn } from './form';
 import { RecipientReview } from './RecipientReview';
 import { Screen } from './parts';
 
@@ -29,7 +29,7 @@ export const Send = ({ token: wantToken, to: wantTo, from: wantOwner, again }: {
   const nav = useNav();
   const activity = useStore(wallet.activity);
   const { privateAddress } = useStore(wallet.accounts);
-  const { sources, addresses, addressOf, tokens, networks, networkName, busy, privateLabel } = useSources();
+  const { sources, addresses, tokens, networks, networkName, busy, privateLabel } = useSources();
 
   // The choices at the start. After that, the user's.
   const [first] = useState(() => {
@@ -134,9 +134,8 @@ export const Send = ({ token: wantToken, to: wantTo, from: wantOwner, again }: {
     wallet.transfers.send(review.id).then(() => nav.home({ name: 'transfer' }), fail);
   };
   const native = asset && tokens.find((t) => t.network === asset.token.network && t.address === null);
-  // The account that pays the network fee of a payment from the private balance: the chain links it.
   const links = useLinksOwn({ from: secret ? null : review?.from, to: review?.to, escape: !!asset && hasPrivate(networks, asset.token.network) });
-  const payer = secret && review?.from ? (addressOf(review.from)?.label ?? short(review.from)) : undefined;
+  const feeLinks = useFeeLinks(secret ? review?.from : null, 'payment');
   // A name can give a 0zk address: the review says what it pays.
   const paysTo = review?.kind === 'transfer' ? 'private' : kind;
 
@@ -264,14 +263,14 @@ export const Send = ({ token: wantToken, to: wantTo, from: wantOwner, again }: {
                   </KeyValue>
                 </>
               )}
-              {/* The account that pays: the line of what the chain shows names it, with the link. */}
+              {/* An account that pays it for Railgun has its warning below (`useFeeLinks`). */}
               <KeyValue label="Network fee">{feeText(review.fee, native)}</KeyValue>
             </div>
             <div className="part">
-              <OnChain facts={chainShowsSend(side, paysTo ?? 'public', payer)} />
+              <OnChain facts={chainShowsSend(side, paysTo ?? 'public')} />
             </div>
             <div className="sheet-pad">
-              <Notices items={[links, busy && BUSY]} />
+              <Notices items={[links, feeLinks, busy && BUSY]} />
               {/* The verb only: the amount is just above. */}
               <Button size="lg" block disabled={busy} onClick={confirm}>
                 Send

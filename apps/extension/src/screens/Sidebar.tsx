@@ -9,6 +9,7 @@ import type { Route, View } from '../nav';
 import { Amount, Help, Icon, Sigil } from '../ui';
 import { useWallet } from '../wallet';
 import { notCounted, unpriced, worthText } from '../wallet/holdings';
+import { RAILGUN_UPDATES } from './parts';
 import { NO_NAME } from './Settings';
 import type { HomeTab } from './Home';
 
@@ -120,7 +121,7 @@ export const Sidebar = ({
   const total = home ? null : worthText(holdings, tokens);
   const missing = home ? null : notCounted(unpriced(holdings, tokens));
   const unread = notRead.length ? 'Some public balances could not be read.' : scans.some((s) => s.status === 'failed') ? 'Railgun could not be read on some networks.' :
-    scans.some((s) => s.status !== 'done') ? 'Railgun is still updating.' : null;
+    scans.some((s) => s.status !== 'done') ? RAILGUN_UPDATES : null;
 
   const go = (to: Link['to']): void => ('view' in to ? onView(to.view, to.tab) : nav.home(to.screen));
   const current = (to: Link['to']): boolean => {

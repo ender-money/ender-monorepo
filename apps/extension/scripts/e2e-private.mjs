@@ -697,10 +697,10 @@ try {
       await new Promise((done) => setTimeout(done, 3_000));
     }
   };
-  /** The review shows who pays the network fee: "Sponsored", or the most fee and the account that pays it, and the chain's link to that account. */
+  /** The review shows who pays the network fee: "Sponsored", or the most fee, and the warning that it links the transaction to the account that pays it. */
   const paysRight = async (shown, account, what) => {
-    if (sponsored) return check(line(shown, 'Network fee') === null && shown.includes('Network feeSponsored') && !shown.includes('The chain links'), `the review of ${what} does not say "Sponsored": ${shown}`);
-    check(!!(await feeIn()) && chainSays(shown, 'links this address to the transaction', `${account}, which pays the fee`), `the review of ${what} does not name ${account} as the payer of the fee: ${shown}`);
+    if (sponsored) return check(line(shown, 'Network fee') === null && shown.includes('Network feeSponsored') && !shown.includes('The fee links'), `the review of ${what} does not say "Sponsored": ${shown}`);
+    check(!!(await feeIn()) && new RegExp(`The fee links this (payment|swap|transaction) to ${account}`).test(shown), `the review of ${what} does not name ${account} as the payer of the fee: ${shown}`);
   };
   /** Confirms a spend: the screen shows the proof with its progress, then the result. Gives the newest record. */
   const spendConfirm = async (label, kind, name) => {

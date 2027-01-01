@@ -212,6 +212,9 @@ export const Rename = ({ label, focus, onSave }: { label: string; focus?: boolea
   );
 };
 
+/** While a read of the private balance runs: the total can still change. */
+export const RAILGUN_UPDATES = 'Railgun is still updating.';
+
 /** The networks whose private activity did not load (`Scan.history`), each with a way to read it again: the rows of a list can be old or missing. */
 export const UnreadHistory = ({ scans }: { scans: Scan[] }) => {
   const wallet = useWallet();
