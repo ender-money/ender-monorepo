@@ -9,9 +9,11 @@ import {
   type AssetBalance,
   SendError,
   createAccounts,
+  createNetworks,
   createPublicBalances,
   createSend,
   createTokens,
+  openAppDb,
   openWalletDb,
   type NetworkInfo,
   type NetworksState,
@@ -21,6 +23,7 @@ import {
   type Store,
   type TokenInfo,
   type TokensState,
+  type HeldNetworks,
 } from '../src';
 
 const ANVIL = Bun.which('anvil');
@@ -61,11 +64,12 @@ const networksStore = (list: NetworkInfo | NetworkInfo[], phase: NetworksState['
     state = { ...state, ...p };
     for (const l of listeners) l();
   };
-  const store: Store<NetworksState> & { select(n: NetworkInfo | NetworkInfo[]): void; patch(p: Partial<NetworksState>): void } = {
+  const store: HeldNetworks & { select(n: NetworkInfo | NetworkInfo[]): void; patch(p: Partial<NetworksState>): void } = {
     getState: () => state,
     subscribe: (l) => (listeners.add(l), () => listeners.delete(l)),
     select: (n) => patch({ phase: 'ready', networks: [n].flat(), active: [n].flat()[0]! }),
     patch,
+    hold: () => () => {},
   };
   return store;
 };
@@ -402,28 +406,36 @@ it('tokens: a private balance and an add bring a removed token back; what the ol
   expect(await tokens.add(31337, other)).toMatchObject({ address: other });
 });
 
-it('send: a pending transaction that the RPC does not know when its watch ends is dropped; one whose RPC does not answer stays pending', async () => {
+it('send: a row with no nonce of the wallet fails when the RPC does not know it after its watch; one whose RPC does not answer clearly stays pending', async () => {
   const w = await wallet();
   const db = w.db as SharedSql;
-  // Two rows that a crash left pending: one on the anvil chain, whose hash no node knows, and one on a network whose RPC is dead.
-  for (const [chainId, hash] of [[31337, `0x${'ab'.repeat(32)}`], [11155111, `0x${'cd'.repeat(32)}`]] as const) {
+  // An RPC that answers with no result at all: that is not a "no".
+  const odd = Bun.serve({ port: 0, fetch: async (req) => Response.json([(await req.json()) as { id: number } | { id: number }[]].flat().map(({ id }) => ({ jsonrpc: '2.0', id }))) });
+  const ODD_NET: NetworkInfo = { ...OTHER_NET, key: 'custom-7', chainId: 7, rpcUrls: [`http://127.0.0.1:${odd.port}`] };
+  // Rows that a crash left pending, from before the wallet kept the nonces: on the anvil chain, whose hash no node knows, and on networks whose RPC is dead or odd.
+  // And one with a nonce, which nothing in a block has: it waits for good.
+  const rows = [[31337, 'ab', '{}'], [11155111, 'cd', '{}'], [7, 'ce', '{}'], [7, 'cf', '{"nonces":[0]}'], [31337, 'ba', '{"nonces":[0]}']] as const;
+  for (const [chainId, x, metadata] of rows) {
+    const hash = `0x${x.repeat(32)}`;
     await db.run(
-      `INSERT INTO transactions (id, chain_id, hash, wallet_address, kind, status, to_address, submitted_at, source, metadata) VALUES (?, ?, ?, ?, 'transfer', 'pending', NULL, ?, 'local', '{}')`,
-      [`${chainId}:${hash}`, chainId, hash, w.address, Date.now()],
+      `INSERT INTO transactions (id, chain_id, hash, wallet_address, kind, status, to_address, submitted_at, source, metadata) VALUES (?, ?, ?, ?, 'transfer', 'pending', NULL, ?, 'local', ?)`,
+      [`${chainId}:${hash}`, chainId, hash, w.address, Date.now(), metadata],
     );
   }
-  const send = createSend({ networks: networksStore([ANVIL_NET, OTHER_NET]), accounts: w.accounts, tokens: tokensStore(), pollMs: 20, watchMs: 300 });
-  await send.open(w.db, w.words);
-  const statusOf = (chainId: number) => send.getState().transactions.find((t) => t.chainId === chainId);
-  await until(() => statusOf(31337)?.status === 'failed', 5_000);
-  expect(statusOf(31337)).toMatchObject({ status: 'failed', blockNumber: null });
-  await Bun.sleep(500);
-  expect(statusOf(11155111)?.status).toBe('pending');
-  await send.close();
-  expect(await db.all('SELECT chain_id, status, block_number FROM transactions ORDER BY chain_id')).toEqual([
-    { chain_id: 31337, status: 'failed', block_number: null },
-    { chain_id: 11155111, status: 'pending', block_number: null },
-  ]);
+  const send = createSend({ networks: networksStore([ANVIL_NET, OTHER_NET, ODD_NET]), accounts: w.accounts, tokens: tokensStore(), pollMs: 20, watchMs: 300 });
+  try {
+    await send.open(w.db, w.words);
+    const statusOf = (x: string) => send.getState().transactions.find((t) => t.hash === `0x${x.repeat(32)}`);
+    await until(() => statusOf('ab')?.status === 'failed', 5_000);
+    expect(statusOf('ab')).toMatchObject({ status: 'failed', blockNumber: null });
+    await Bun.sleep(700);
+    expect(['cd', 'ce', 'cf', 'ba'].map((x) => statusOf(x)?.status)).toEqual(['pending', 'pending', 'pending', 'pending']);
+    await send.close();
+    expect((await db.all<{ hash: string }>("SELECT hash FROM transactions WHERE status = 'failed' AND block_number IS NULL")).map((r) => r.hash)).toEqual([`0x${'ab'.repeat(32)}`]);
+  } finally {
+    await send.close();
+    odd.stop(true);
+  }
 });
 
 it('send: a pending transaction that the RPC still knows is not dropped', async () => {
@@ -688,12 +700,18 @@ it('send: an RPC that does not answer leaves a payment pending, also past its wi
     await until(() => status() === 'confirmed');
     expect(await chain.getBalance(to)).toBe(parseEther('0.2'));
 
-    // An RPC that answers, and does not know it: dropped.
+    // An RPC that answers, and does not know it: it still waits, also past its window, and a later block has it.
     down = false;
     networks.select(network([`http://127.0.0.1:${proxy.port}`]));
     gone = true;
     await send.send(preview);
-    await until(() => status() === 'failed');
+    await Bun.sleep(700);
+    expect(status()).toBe('pending');
+    await expect(send.send(preview)).rejects.toThrow('is still waiting');
+    gone = false;
+    await chain.send('evm_mine', []);
+    await until(() => status() === 'confirmed');
+    expect(await chain.getTransactionCount(w.address)).toBe(3);
   } finally {
     await chain.send('evm_setAutomine', [true]);
     await send.close();
@@ -703,7 +721,7 @@ it('send: an RPC that does not answer leaves a payment pending, also past its wi
 
 it('send: the 256 blocks count only on a network whose RPC has no final block', async () => {
   // What the RPC says of `finalized`: no answer now, the block before the payment's, or that it has no such block.
-  let says: 'limited' | 'early' | 'none' = 'limited';
+  let says: 'limited' | 'syncing' | 'temporary' | 'empty' | 'early' | 'none' = 'limited';
   let asked = 0;
   let block = 0;
   const proxy = rpcProxy(async (b) => {
@@ -711,6 +729,9 @@ it('send: the 256 blocks count only on a network whose RPC has no final block', 
     if (b.method !== 'eth_getBlockByNumber' || b.params[0] !== 'finalized') return null;
     asked++;
     if (says === 'limited') return rpcError(b, -32005, 'finalized: rate limit exceeded');
+    if (says === 'syncing') return rpcError(b, -32000, 'finalized block not found: the node is syncing');
+    if (says === 'temporary') return rpcError(b, -32601, 'finalized is temporarily unavailable');
+    if (says === 'empty') return { jsonrpc: '2.0', id: b.id };
     if (says === 'none') return rpcError(b, -32000, 'finalized block not found');
     return { jsonrpc: '2.0', id: b.id, result: await chain.send('eth_getBlockByNumber', [`0x${(block - 1).toString(16)}`, false]) };
   });
@@ -722,8 +743,11 @@ it('send: the 256 blocks count only on a network whose RPC has no final block', 
   try {
     await send.send(await send.preview({ network: 'custom-31337', from: 0, to: Wallet.createRandom().address, token: null, amount: '0.1' }));
     await until(() => send.getState().transactions[0]?.status === 'confirmed');
-    for (const next of ['limited', 'early'] as const) {
+    for (const next of ['limited', 'syncing', 'temporary', 'empty', 'early'] as const) {
       says = next;
+      // A new unlock: its looks come soon again.
+      await send.close();
+      await send.open(w.db, w.words);
       const before = asked;
       await until(() => asked > before + 1);
       expect([next, send.getState().transactions[0]!.final]).toEqual([next, false]);
@@ -788,6 +812,72 @@ it('send: a network that is removed or hidden is asked nothing and gets nothing;
     proxy.stop(true);
   }
 }, 20_000);
+
+it('send: nothing is asked before the network list is read: the RPC of a built-in network is not the one that the user chose', async () => {
+  let calls = 0;
+  const proxy = rpcProxy(async () => (calls++, null));
+  const w = await wallet();
+  await fund(w.address, '1');
+  const networks = networksStore(ANVIL_NET);
+  const send = createSend({ networks, accounts: w.accounts, tokens: tokensStore(), pollMs: 20 });
+  await send.open(w.db, w.words);
+  await chain.send('evm_setAutomine', [false]);
+  try {
+    await send.send(await send.preview({ network: 'custom-31337', from: 0, to: Wallet.createRandom().address, token: null, amount: '0.1' }));
+    await send.close();
+    networks.patch({ phase: 'opening', networks: [network([`http://127.0.0.1:${proxy.port}`])] });
+    await send.open(w.db, w.words);
+    for (const phase of ['opening', 'error', 'closed'] as const) {
+      networks.patch({ phase });
+      await Bun.sleep(150);
+    }
+    expect(calls).toBe(0);
+    networks.patch({ phase: 'ready' });
+    await until(() => calls > 0);
+  } finally {
+    await chain.send('evm_setAutomine', [true]);
+    await send.close();
+    proxy.stop(true);
+  }
+});
+
+it('send: a network stays as it is from the send until the transaction is out, and can change while it waits for its block', async () => {
+  const w = await wallet();
+  await fund(w.address, '1');
+  const networks = createNetworks({ showTestnets: true, probe: async () => {} });
+  await networks.open(await openAppDb(memorySql(), 'ab'.repeat(32)));
+  let hold: Promise<void> | null = null;
+  const proxy = rpcProxy(async (b) => (b.method === 'eth_sendRawTransaction' ? (await hold, null) : null));
+  const draft = { chainId: 31337, name: 'Anvil', nativeCurrency: { symbol: 'ETH', name: 'Ether', decimals: 18 }, rpcUrls: [`http://127.0.0.1:${proxy.port}`], blockExplorer: '', isTestnet: true };
+  const { key } = await networks.add(draft);
+  const send = createSend({ networks, accounts: w.accounts, tokens: tokensStore(), pollMs: 20 });
+  await send.open(w.db, w.words);
+  await chain.send('evm_setAutomine', [false]);
+  let release = () => {};
+  const ON = 'A payment on Anvil is being sent. You can change this network after that.';
+  try {
+    hold = new Promise((ok) => (release = ok));
+    const sending = send.send(await send.preview({ network: key, from: 0, to: Wallet.createRandom().address, token: null, amount: '0.1' }));
+    expect(networks.getState().busy).toEqual([31337]);
+    for (const change of [() => networks.remove(key), () => networks.update(key, { ...draft, name: 'Other' }), () => networks.setShowTestnets(false)]) await expect(change()).rejects.toThrow(ON);
+    expect(networks.getState().networks.find((n) => n.key === key)?.name).toBe('Anvil');
+    // Other networks are free, also a built-in one.
+    await networks.remove('polygon');
+    await networks.restore('polygon');
+    release();
+    await sending;
+    // It waits for its block: the user can take another RPC for it.
+    expect([networks.getState().busy, send.getState().transactions[0]?.status]).toEqual([undefined, 'pending']);
+    await networks.update(key, { ...draft, rpcUrls: [RPC] });
+    await chain.send('evm_mine', []);
+    await until(() => send.getState().transactions[0]?.status === 'confirmed');
+  } finally {
+    release();
+    await chain.send('evm_setAutomine', [true]);
+    await send.close();
+    proxy.stop(true);
+  }
+});
 
 it('send: nothing is sent when the record fails; a send that the RPC refuses leaves no record', async () => {
   const w = await wallet();

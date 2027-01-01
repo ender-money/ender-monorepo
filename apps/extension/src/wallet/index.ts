@@ -68,7 +68,9 @@ export type Network = NetworkInfo & { rpcHost: string | null };
 
 /** `active`: the network of a transaction that names none. No screen changes it: a form chooses the network with the token. */
 /** `networks`: the networks that show; the test networks only while `showTestnets` is on. */
-export type NetworksState = { networks: Network[]; active: Network; showTestnets: boolean; removedDefaults?: string[]; hiddenTestnetIds?: number[]; hiddenSavedTestnets?: number };
+export type NetworksState = { networks: Network[]; active: Network; showTestnets: boolean; removedDefaults?: string[]; hiddenTestnetIds?: number[]; hiddenSavedTestnets?: number;
+  /** The chain IDs of the networks where a payment goes out now: they cannot change until it is out. Not given: none. */
+  busy?: number[] };
 
 /** Directory entries supply decimals and testnet status. Manual entries use the original defaults. */
 export type NetworkForm = { name: string; shortName?: string; chainId: number; rpcUrl: string; symbol: string; currencyName?: string; explorer: string; decimals?: number; isTestnet?: boolean };
@@ -450,7 +452,7 @@ export type Activity = {
   at: number | null;
   /** The transaction's hash. Null: a spend that a sponsor or a broadcaster sends, until a scan of the private balance finds it. */
   hash: string | null;
-  /** `pending`: the network has it, and no block has it yet. `failed`: it failed on the chain, or the network dropped it. */
+  /** `pending`: the network has it, and no block has it yet. `failed`: it failed on the chain, or another transaction has its nonce. */
   status: 'pending' | 'confirmed' | 'failed';
 };
 

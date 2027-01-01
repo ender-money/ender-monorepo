@@ -3,7 +3,7 @@ import { type JsonRpcProvider, TypedDataEncoder, VoidSigner, getAddress, getByte
 import { SIMPLE_7702_ACCOUNT, delegationOf, priceBatch, type PricedBatch } from './batch';
 
 import type { SharedSql } from './db';
-import { BUILT_IN_NETWORKS, shownNetworks, type NetworkInfo, type NetworksState } from './networks';
+import { BUILT_IN_NETWORKS, shownNetworks, type HeldNetworks, type NetworkInfo } from './networks';
 import type { Store } from './ports';
 import { providerFor, rpcErrorOf } from './rpc';
 import { SendError, type SendService, type TrackEntry } from './send';
@@ -279,7 +279,7 @@ export const createSiteRequests = ({
   send,
 }: {
   sites: Pick<SitesService, 'getState' | 'preview' | 'connect' | 'disconnect' | 'signer'>;
-  networks: Store<NetworksState>;
+  networks: HeldNetworks;
   send: Pick<SendService, 'submit' | 'getState' | 'nonces'>;
 }): SiteRequestsService => {
   let state: SiteRequestsState = { phase: 'locked', requests: [], sending: 0 };
@@ -426,6 +426,13 @@ export const createSiteRequests = ({
       if (!origin) throw new ProviderError(-32602, 'That is not a site.');
       const params = Array.isArray(call.params) ? call.params : [];
       const since = generation;
+      // Just after an unlock the list is still read: until then it has the built-in networks with their
+      // own RPCs, and not the user's. A site's page often asks at once.
+      while (state.phase === 'ready' && ['closed', 'opening'].includes(networks.getState().phase)) {
+        await new Promise((ok) => setTimeout(ok, 50));
+        if (generation !== since) throw new ProviderError(4100, 'Ender locked.');
+      }
+      if (state.phase === 'ready' && networks.getState().phase === 'error') throw new ProviderError(-32603, 'The network list did not open.');
       const chainId = meta.chainId ?? chainFor(origin);
       if (chainId == null) throw new ProviderError(4902, 'Add a network in Ender first.');
       // A network that the request names (WalletConnect) must show too: a session from before the
@@ -580,7 +587,7 @@ export const createSiteRequests = ({
           if (!n) throw new ProviderError(4902, 'Ender does not have the network of those calls.');
           // No hash yet: the approval is still signing or sending it.
           const r = b.hash ? ((await read(n, 'eth_getTransactionReceipt', [b.hash])) as RpcReceipt | null) : null;
-          // The history's watch found that the RPC does not know the transaction: it will not be mined.
+          // The history's watch found another transaction with its nonce in a block: it will not be mined.
           const dropped = !r && !!b.hash && send.getState().transactions.some((t) => t.chainId === b.chainId && t.hash === b.hash && t.status === 'failed' && t.blockNumber === null);
           // 100: pending; 200: confirmed; 400: not on the chain, and not sent again; 500: the transaction reverted, and with it every call.
           return {
@@ -645,6 +652,8 @@ export const createSiteRequests = ({
         };
         here();
         set({ sending: state.sending + 1 });
+        // The network stays as the user saw it until the transaction is out.
+        const release = networks.hold(request.chainId);
         try {
           const batch = request.kind === 'calls' ? (p.payload as { id: string; priced: PricedBatch }) : null;
           // This unlock's list, and this approval's own entry in it: a later unlock's is not this one's to change.
@@ -706,6 +715,7 @@ export const createSiteRequests = ({
           p.resolve(batch ? { id: batch.id } : sent);
           return null;
         } finally {
+          release();
           // A lock set it to 0, and a later unlock counts its own.
           if (generation === mine) set({ sending: state.sending - 1 });
         }

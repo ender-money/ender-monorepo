@@ -281,6 +281,14 @@ const hidden = <T>(p: Promise<T>): Promise<T> => p.catch((e: unknown) => Promise
  * One use each. A lock forgets them: a preview is for the keys of one unlock.
  */
 const previews = new Map<string, Kept>();
+/** Moves at each lock: a preview that started before it is thrown away when it ends. */
+let locks = 0;
+const beforeLock = async <T>(made: Promise<T>): Promise<T> => {
+  const at = locks;
+  const got = await made;
+  if (at !== locks) throw new Error('The wallet was locked. Check it again.');
+  return got;
+};
 
 /**
  * The transaction that runs, or the last one. It is the core's: a page can close while it runs (a
@@ -310,6 +318,7 @@ send.subscribe(() => {
     if ((running.phase === 'sending' || running.phase === 'waiting') && running.phase !== onItsWay()) setRunning({ ...running, phase: onItsWay() });
     return;
   }
+  locks++;
   previews.clear();
   sent = null;
   if (running !== IDLE) setRunning(IDLE);
@@ -322,6 +331,8 @@ const forPage = (n: NetworkInfo) => ({ ...n, rpcUrls: [], scanRpcUrls: undefined
 
 /** The networks list, with its RPCs: only the core reads it. */
 const networkOf = (key: string) => {
+  // Just after an unlock it has the built-in networks with their own RPCs, not the user's.
+  if (networks.getState().phase !== 'ready') throw new Error('The network list is not open yet.');
   const n = networks.getState().networks.find((x) => x.key === key);
   if (!n) throw new Error('That network is not in the list.');
   return n;
@@ -339,7 +350,7 @@ const keep = (p: SendPreview & Partial<PayPreview>) => {
  * page gives the HD index of an account, as for a payment, or the address of a site; the core signs
  * only what it kept. No site gets here: only the wallet's own pages have a port to the core.
  */
-const previewNft = async (draft: NftSendDraft) => keep(await nfts.preview(draft));
+const previewNft = async (draft: NftSendDraft) => keep(await beforeLock(nfts.preview(draft)));
 
 /**
  * The NFTs as a page gets them: with no image URL. The URL is the contract's choice, and the page
@@ -597,8 +608,8 @@ const registry = (page: Port) => ({
     resolve: (name: string, network: string) => hidden(Promise.resolve().then(() => resolveName(networks.getState(), name, networkOf(network).chainId))),
     /** A payment, a make private, a make public or a swap: the SDK chooses the transaction, and who pays its network fee. */
     // An estimate has no confirmation ID and never enters the previews map.
-    estimateSwap: (request: PayRequest) => hidden(pay.preview(request).then((p) => swapReviewOf(p) ?? null)),
-    preview: (request: PayRequest) => hidden(pay.preview(request).then(keep)),
+    estimateSwap: (request: PayRequest) => hidden(beforeLock(pay.preview(request)).then((p) => swapReviewOf(p) ?? null)),
+    preview: (request: PayRequest) => hidden(beforeLock(pay.preview(request)).then(keep)),
     /** The send of an NFT from the address that holds it, which pays the network fee. */
     previewNft: (draft: NftSendDraft) => hidden(previewNft(draft)),
     confirm: (id: string) => confirm(id),
