@@ -239,7 +239,7 @@ button { cursor: pointer; }
 .notice-info { --tone: var(--fg-3); }
 .notice > .icon, .notice-folds > button > .icon:first-child { color: var(--tone); }
 .notice > div { flex: 1; min-width: 0; }
-.notice b { display: block; font: 600 var(--size-body)/20px var(--font-ui); }
+.notice b { display: block; font: 600 var(--size-body)/20px var(--font-ui); text-wrap: balance; }
 .notice b + .notice-text { margin-top: 2px; color: var(--fg-2); }
 /* One line with no heading sits beside the middle of the icon. */
 .notice-text:first-child { padding-block: 1px; }
