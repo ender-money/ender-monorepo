@@ -1029,7 +1029,9 @@ try {
   await unlock(PASSWORD);
   await screen('home', 180_000);
   log(`home ${((Date.now() - unlockedAt) / 1000).toFixed(1)} s after the unlock`);
-  const after = await book();
+  // Home can show before the core sends the book: it is busy with the engine's start.
+  let after = await book();
+  for (let i = 0; i < 20 && !after.length; i++) after = await book();
   // The payments are still there, from the wallet database.
   const records = (await fromCore([], 300)).states.send?.transactions ?? [];
   check(records.length === 3 && records.every((r) => r.status === 'confirmed'), `the records after the lock: ${JSON.stringify(records.map((r) => [r.kind, r.status]))}`);

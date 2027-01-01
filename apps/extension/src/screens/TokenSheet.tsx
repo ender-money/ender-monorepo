@@ -136,13 +136,13 @@ export const TokenSheet = ({ asset, onClose }: { asset: string | null; onClose: 
         </AssetBody>
       </div>
       {removing ? (
-        <div className="part stack" data-part="remove">
+        <div className="sheet-foot" data-part="remove">
           <p className="caption">The funds stay on the chain. To see them again, add the token by its contract.</p>
-          <div className="sheet-acts">
-            <Button variant="secondary" disabled={removing === 'busy'} onClick={() => setRemoving(null)}>
+          <div className="trio">
+            <Button variant="secondary" size="lg" disabled={removing === 'busy'} onClick={() => setRemoving(null)}>
               Keep it
             </Button>
-            <Button variant="danger" busy={removing === 'busy'} onClick={remove}>
+            <Button variant="danger" size="lg" busy={removing === 'busy'} onClick={remove}>
               Remove it
             </Button>
           </div>

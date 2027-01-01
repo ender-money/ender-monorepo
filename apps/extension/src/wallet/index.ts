@@ -167,6 +167,8 @@ export type SitesState = {
   held: string[];
   /** The approved transactions that were not sent, each with the network's words, the oldest first. Each one stays until `dismiss` or a lock. */
   failed: { request: SiteRequest; error: string }[];
+  /** The addresses (lower case) whose next transaction waits until their last one is in a block. */
+  waiting: { network: string; address: string }[];
 };
 
 export type Sites = Store<SitesState> & {
@@ -558,11 +560,12 @@ export type TransferState = {
    */
   draft: (Transfer & Required<Place>) | null;
   /**
-   * `proving`: the private proof, on this device. `sending`: signed and on its way to the network.
+   * `proving`: the private proof, on this device. `waiting`: the last transaction from the address
+   * that pays is not in a block yet, and this one goes out after it (a minute at most). `sending`: signed and on its way to the network.
    * `pending`: the network has it, and waits to put it in a block. `done`: in a block. A second
    * transaction can start only after `sending`.
    */
-  phase: 'idle' | 'proving' | 'sending' | 'pending' | 'done' | 'failed';
+  phase: 'idle' | 'proving' | 'waiting' | 'sending' | 'pending' | 'done' | 'failed';
   /** 0 to 1 while the proof is made. */
   progress: number | null;
   error: string | null;

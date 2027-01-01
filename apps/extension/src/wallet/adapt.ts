@@ -129,12 +129,13 @@ export const tokenInfoOf = (t: ListedToken, network: string, price: number | nul
 const asUrl = (key: string): string => (key.includes('://') ? key : `https://${key}`);
 export const siteOrigin = (url: string): string => url.replace(/^https:\/\//, '');
 
-/** Each site with its address, connected or not, and the questions that wait (`requestOf`). */
-export const sitesOf = (s: SdkSites | null, q: SiteQuestions | null = null, networks: SdkNetworks | null = null): SitesState => ({
+/** Each site with its address, connected or not, and the questions that wait (`requestOf`). `sends`: which addresses wait for their last transaction. */
+export const sitesOf = (s: SdkSites | null, q: SiteQuestions | null = null, networks: SdkNetworks | null = null, sends: Pick<SendState, 'waiting'> | null = null): SitesState => ({
   sites: s && s.phase !== 'locked' ? s.sites.map((x) => ({ origin: asUrl(x.origin), address: x.address, since: x.firstSeenAt, connected: x.connected })) : [],
   requests: q?.phase === 'ready' ? q.requests.map((r) => requestOf(r, networks)) : [],
   held: (q?.held ?? []).map(asUrl),
   failed: q?.phase === 'ready' ? q.failed.map((f) => ({ request: requestOf(f.request, networks), error: f.error })) : [],
+  waiting: (sends?.waiting ?? []).flatMap((w) => networks?.networks.filter((n) => n.chainId === w.chainId).map((n) => ({ network: n.key, address: w.account })) ?? []),
 });
 
 const pretty = (value: unknown): string => JSON.stringify(value ?? {}, null, 2);

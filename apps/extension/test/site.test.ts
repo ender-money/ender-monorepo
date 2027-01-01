@@ -198,7 +198,7 @@ test("site: the SDK's questions as the screens show them", () => {
   expect(requestOf({ ...base, kind: 'sign', method: 'eth_signTypedData_v4', message: JSON.stringify({ ...nested, primaryType: 'Person' }) })).toMatchObject({ typed: { primaryType: 'Person' } });
 
   // A locked wallet shows no question; the sites that wait for the unlock are URLs.
-  expect(sitesOf(null, { phase: 'locked', requests: [connect], held: ['app.example.org'], failed: [] })).toEqual({ sites: [], requests: [], held: ['https://app.example.org'], failed: [] });
+  expect(sitesOf(null, { phase: 'locked', requests: [connect], held: ['app.example.org'], failed: [] })).toEqual({ sites: [], requests: [], held: ['https://app.example.org'], failed: [], waiting: [] });
   expect(sitesOf(null, { phase: 'ready', requests: [connect], held: [], failed: [] }).requests).toHaveLength(1);
 });
 
@@ -247,4 +247,6 @@ test("site: a transaction and a batch as the screens show them: whole ETH, the n
   // A second batch of the same address delegates no more.
   expect(requestOf({ ...calls, delegates: false }, networks)).toMatchObject({ delegates: false });
   expect(sitesOf(null, { phase: 'ready', requests: [tx, calls], held: [], failed: [] }, networks).requests.map((r) => r.kind)).toEqual(['transaction', 'calls']);
+  // Which address waits for its last transaction, by the network's key.
+  expect(sitesOf(null, null, networks, { waiting: [{ chainId: 11155111, account: '0xabc' }, { chainId: 999999, account: '0xabc' }] }).waiting).toEqual([{ network: 'sepolia', address: '0xabc' }]);
 });

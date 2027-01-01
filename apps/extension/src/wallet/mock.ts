@@ -28,6 +28,9 @@ export const SAMPLE_PHRASE = 'orbit lamp cradle visa harbor empty jelly raven sk
 /** The password that the mock refuses. */
 export const WRONG_PASSWORD = 'wrong';
 /** A payment to this address fails, to show the error path. */
+/** A payment to it stays `STUCK_MS` with no block: the next one from the same address waits for it. */
+export const SLOW_ADDRESS = '0x000000000000000000000000000000000000510e';
+const STUCK_MS = 8000;
 export const FAILING_ADDRESS = '0x000000000000000000000000000000000000dead';
 /** The most network fee of a public transaction, in the native currency: a fixed value. The mock takes no fee from a balance. */
 export const MOCK_FEE = '0.000123';
@@ -353,7 +356,7 @@ export const createMockWallet = (pace = 1): Wallet => {
   const shown = <T extends { network: string }>(list: T[]): T[] => list.filter((x) => allNetworks().some((n) => n.key === x.network));
   const portfolioOf = (): PortfolioState => ({ tokens: allTokens(), allTokens: allTokens(true), holdings: shown(saved.holdings), pending: shown(saved.pending ?? []), blocked: shown(saved.blocked ?? []), loading: false, unread: shown(saved.unread ?? []), scans: shown(saved.scans ?? []) });
   const networks = cell<NetworksState>(networkState());
-  const sites = cell<SitesState>({ sites: saved.sites, requests: saved.requests, held: [], failed: [] });
+  const sites = cell<SitesState>({ sites: saved.sites, requests: saved.requests, held: [], failed: [], waiting: [] });
   const portfolio = cell<PortfolioState>(portfolioOf());
   const shownActivity = () => shown(saved.activity).sort((a, b) => (b.at ?? -1) - (a.at ?? -1));
   const activity = cell<Activity[]>(shownActivity());
@@ -363,10 +366,26 @@ export const createMockWallet = (pace = 1): Wallet => {
   const transfers = cell<TransferState>(IDLE);
   /** The sites' transactions that the user approved and that are on their way. */
   const siteSends = cell({ sending: 0 });
+  /** The places whose next transaction waits for their last one, as the SDK's state has them. */
+  const sends = cell<{ waiting: SitesState['waiting'] }>({ waiting: [] });
+  /** Waits until no transaction from that address on that network waits for a block. */
+  const turnOf = async (network: string, address: string, onWait: () => void): Promise<void> => {
+    const last = (): boolean => (reread(), saved.activity.some((a) => a.status === 'pending' && (a.at ?? 0) > Date.now() - 2 * STUCK_MS && a.network === network && a.address?.toLowerCase() === address.toLowerCase()));
+    if (!last()) return;
+    const mine = { network, address: address.toLowerCase() };
+    const show = (waiting: SitesState['waiting']): void => {
+      sends.set({ waiting });
+      sites.set({ ...sites.getState(), waiting });
+    };
+    show([...sends.getState().waiting, mine]);
+    onWait();
+    while (last()) await sleep(200);
+    show(sends.getState().waiting.filter((w) => w !== mine));
+  };
   const lock = (): void => {
     if (saved.status === 'unlocked') save({ status: 'locked' });
   };
-  const locker = createLocker({ own: transfers, sites: siteSends, vault: { ...vault, lock } });
+  const locker = createLocker({ own: transfers, sites: siteSends, sends, vault: { ...vault, lock } });
 
   const setVault = (patch: Partial<VaultState>): void => vault.set({ ...vault.getState(), ...patch });
   /** Shows `saved` in every store. */
@@ -380,7 +399,7 @@ export const createMockWallet = (pace = 1): Wallet => {
     portfolio.set(portfolioOf());
     activity.set(shownActivity());
     nfts.set(nftsOf());
-    sites.set({ sites: saved.sites, requests: saved.requests, held: [], failed: [] });
+    sites.set({ sites: saved.sites, requests: saved.requests, held: [], failed: [], waiting: sites.getState().waiting });
   };
   // The payments that this page made. Their receivers were typed: they stay in this page's memory,
   // and the stored copy has the payment without its receiver.
@@ -503,7 +522,7 @@ export const createMockWallet = (pace = 1): Wallet => {
    */
   const perform = async (proof: boolean, asked: Transfer, apply: (at: ReturnType<typeof placeOf>) => { holdings: Holding[]; activity: Omit<Activity, 'id' | 'at' | 'hash' | 'status'> }): Promise<void> => {
     const { phase } = transfers.getState();
-    if (phase === 'proving' || phase === 'sending') return;
+    if (phase === 'proving' || phase === 'waiting' || phase === 'sending') return;
     // The place as it is at the start: the network and the address in use can change while it runs.
     // The screens show this place, so the balances change there and in no other place.
     const draft = { ...asked, network: asked.network ?? saved.network, address: asked.address ?? activeAddress() };
@@ -514,6 +533,12 @@ export const createMockWallet = (pace = 1): Wallet => {
         transfers.set({ ...transfers.getState(), progress: step / 10 });
       }
       transfers.set({ ...transfers.getState(), phase: 'sending', progress: null });
+    }
+    // The private balance has no address that pays here.
+    if (!proof) {
+      await turnOf(draft.network, draft.address, () => transfers.set({ ...transfers.getState(), phase: 'waiting' }));
+      if (transfers.getState().draft !== draft) return;
+      transfers.set({ ...transfers.getState(), phase: 'sending' });
     }
     await sleep(1100);
     let sent: Activity;
@@ -531,7 +556,7 @@ export const createMockWallet = (pace = 1): Wallet => {
       return;
     }
     // A block: another transaction can start while this one waits for it.
-    await sleep(900);
+    await sleep(sent.counterparty?.toLowerCase() === SLOW_ADDRESS ? STUCK_MS : 900);
     reread();
     const done: Activity = { ...sent, status: 'confirmed' };
     save({ activity: saved.activity.map((a) => (a.id === sent.id ? done : a)) });
@@ -747,6 +772,7 @@ export const createMockWallet = (pace = 1): Wallet => {
           // address paid: no balance of the sample changes.
           save({ requests: saved.requests.filter((r) => r.id !== id) });
           siteSends.set({ sending: siteSends.getState().sending + 1 });
+          await turnOf(request.network, request.address, () => {});
           await sleep(1000);
           reread();
           const value = request.kind === 'transaction' ? request.value : sumAmounts(request.calls.map((c) => c.value));
@@ -970,7 +996,7 @@ export const createMockWallet = (pace = 1): Wallet => {
         const draft = reviews.get(id);
         const { phase } = transfers.getState();
         if (!draft) throw new Error('This review is not valid any more. Check it again.');
-        if (phase === 'proving' || phase === 'sending') throw new Error('Another transaction is on its way. Wait until it is over.');
+        if (phase === 'proving' || phase === 'waiting' || phase === 'sending') throw new Error('Another transaction is on its way. Wait until it is over.');
         reviews.delete(id);
         if (draft.kind === 'nft') {
           const { railgunFee: _, ...nft } = draft;

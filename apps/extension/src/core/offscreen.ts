@@ -20,7 +20,7 @@ import type { RpcMode, RpcState } from '../wallet/index';
 import { nftImageSrc } from '../wallet/nfts';
 import { createLocker } from './lock';
 import { draftError, hideQuestions, hostOf, keyHider, serveSites, words } from './site';
-import { IDLE, clearable, outcomeOf, recordOf, reviewOf, runningOf, swapReviewOf, type Kept, type Running } from './payment';
+import { IDLE, clearable, outcomeOf, recordOf, reviewOf, runningOf, swapReviewOf, waitsOf, type Kept, type Running } from './payment';
 
 /**
  * ethers' async scrypt pauses on a timer every few milliseconds to report progress, and Chrome
@@ -174,7 +174,7 @@ const SPONSOR = process.env.SPONSOR_URL ? { url: process.env.SPONSOR_URL, chainI
 const wallet = createWallet({
   beforeScanRestart: () => new Promise<void>((resolve) => {
     const check = () => {
-      if (running.phase === 'proving' || running.phase === 'sending') return;
+      if (running.phase === 'proving' || running.phase === 'waiting' || running.phase === 'sending') return;
       unsubscribe();
       resolve();
     };
@@ -301,13 +301,20 @@ const setRunning = (next: Running): void => {
   running = next;
   for (const l of runningListeners) l();
 };
+/** The preview of the transaction that `confirm` sends now. */
+let sent: SendPreview | null = null;
+/** Past its proof, a transaction is on its way, or it waits for the last one of the address that pays. */
+const onItsWay = (): 'waiting' | 'sending' => (sent && waitsOf(sent, send.getState()) ? 'waiting' : 'sending');
 send.subscribe(() => {
-  if (send.getState().phase !== 'locked') return;
+  if (send.getState().phase !== 'locked') {
+    if ((running.phase === 'sending' || running.phase === 'waiting') && running.phase !== onItsWay()) setRunning({ ...running, phase: onItsWay() });
+    return;
+  }
   previews.clear();
   if (running !== IDLE) setRunning(IDLE);
 });
 
-const locker = createLocker({ own: runningStore, sites: siteRequests, vault });
+const locker = createLocker({ own: runningStore, sites: siteRequests, sends: send, vault });
 
 /** Existing RPC URLs never leave the core, including during an edit. */
 const forPage = (n: NetworkInfo) => ({ ...n, rpcUrls: [], scanRpcUrls: undefined, rpcHost: hostOf(n.rpcUrls[0] ?? '') });
@@ -402,6 +409,7 @@ const confirm = (id: string): void => {
   const mine: Running = { ...IDLE, ...runningOf(kept, ownAddresses()), phase: proves ? 'proving' : 'sending', progress: proves ? 0 : null };
   previews.delete(id);
   sending = true;
+  sent = kept.preview;
   setRunning(mine);
   pay
     .send(kept.preview)
@@ -425,6 +433,7 @@ const confirm = (id: string): void => {
     })
     .finally(() => {
       sending = false;
+      sent = null;
       // The balances change: the screen does not wait for this read.
       void publicBalances.refresh().catch(() => {});
     });
@@ -434,7 +443,7 @@ const confirm = (id: string): void => {
 spend.subscribe(() => {
   if (running.phase !== 'proving') return;
   const proving = spend.getState().proving;
-  setRunning(proving ? { ...running, progress: proving.progress } : { ...running, phase: 'sending', progress: null });
+  setRunning(proving ? { ...running, progress: proving.progress } : { ...running, phase: onItsWay(), progress: null });
 });
 
 /** Back to `idle` when the result has been seen: a transaction that failed, or one that a block has. */
@@ -444,13 +453,15 @@ const clearRunning = (): void => {
 
 // A transaction's end changes the balances: read them again, also when no page is open. A make
 // private and a spend change the private balance too. No screen waits for these reads.
-// A bridge ends two times: where the money leaves, and where it arrives.
+// A bridge ends two times: where the money leaves, and where it arrives. A reorg can also take a
+// transaction out of its block: it waits again, and the balances are as before it.
 const stage = (t: TxRecord): number => (t.status === 'pending' ? 2 : t.status === 'confirmed' && t.toChainId && !t.arrival ? 1 : 0);
 let waiting = new Map<string, number>();
 send.subscribe(() => {
   const all = send.getState().transactions;
   const ended = all.filter((t) => stage(t) < (waiting.get(t.id) ?? 0));
-  if (ended.length) void publicBalances.refresh().catch(() => {});
+  const back = all.some((t) => stage(t) > (waiting.get(t.id) ?? 2));
+  if (ended.length || back) void publicBalances.refresh().catch(() => {});
   // A spend also lets the next one start: the SDK waits for the engine's next balances after it.
   if (ended.some((t) => (['shield', 'unshield', 'transfer', 'swap', 'recover'].includes(t.kind) || t.receiver === 'private') && t.status === 'confirmed')) void balances.refresh().catch(() => {});
   waiting = new Map(all.map((t) => [t.id, stage(t)]));

@@ -1,9 +1,9 @@
 /** What a site asks for, and the user's answer: in a sheet over the side panel, or in the request's own window. */
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { short } from '@ender/design';
 import { useStore } from '@ender/react';
 
-import { Button, Card, Caution, Checkbox, Disclosure, Help, Icon, IconButton, KeyValue, Notice, Num, Sigil, Usd } from '../ui';
+import { Button, Card, Caution, Checkbox, Disclosure, Help, Icon, IconButton, KeyValue, LinkButton, Notice, Num, Sigil, Usd, lessMotion } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
 import { dappName } from '../registry';
 import { useWallet } from '../wallet';
@@ -39,7 +39,7 @@ const sends = (r: SiteRequest): r is Transaction => r.kind === 'transaction' || 
  */
 export const useQuestion = () => {
   const wallet = useWallet();
-  const { requests, failed } = useStore(wallet.sites);
+  const { requests, failed, waiting } = useStore(wallet.sites);
   const [sent, setSent] = useState<Transaction | null>(null);
   const refusal = sent ? undefined : failed[0];
   const request = sent ?? refusal?.request ?? requests[0];
@@ -55,6 +55,8 @@ export const useQuestion = () => {
   return {
     request,
     sending: !!sent,
+    /** The last transaction from its address is not in a block yet: this one goes out after it. */
+    waiting: !!sent && waiting.some((w) => w.network === sent.network && w.address === sent.address.toLowerCase()),
     error: refusal?.error ?? null,
     answer,
     /** Closes the network's refusal. */
@@ -65,6 +67,8 @@ export const useQuestion = () => {
 };
 export type Question = ReturnType<typeof useQuestion>;
 
+/** A refusal in the wallet's own words, and not the network's: nothing went out (`STILL_WAITS` in the SDK). */
+const OWN_WORDS = /^Your last transaction /;
 const AGREE_PENDING = 'Send it before the check ends';
 const AGREE_DANGER = 'I read the warnings, and I want to send it';
 
@@ -97,14 +101,52 @@ export const SiteRequestHead = ({ request, onClose }: { request: SiteRequest; on
   );
 };
 
+/** How much of a warning must be in view to count as seen, in pixels: more than a line of it. */
+const SEEN = 24;
+/**
+ * The first warning with danger, while none of them is in view: the check ends after some seconds,
+ * and the user can be down in the details by then. Nothing scrolls by itself. `box`: where the
+ * warnings are. `texts`: theirs, and a new list starts a new look.
+ */
+const useUnseen = (box: RefObject<HTMLElement | null>, texts: string): boolean => {
+  const [unseen, setUnseen] = useState(false);
+  useEffect(() => {
+    setUnseen(false);
+    const notices = [...(box.current?.querySelectorAll('[data-warning=danger]') ?? [])].map((w) => w.closest('.notice') ?? w);
+    if (!notices.length) return;
+    const seen = new Map<Element, boolean>();
+    const look = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) seen.set(e.target, e.intersectionRect.height >= Math.min(SEEN, e.boundingClientRect.height));
+        setUnseen(![...seen.values()].includes(true));
+      },
+      { threshold: Array.from({ length: 21 }, (_, i) => i / 20) },
+    );
+    for (const n of notices) look.observe(n);
+    return () => look.disconnect();
+  }, [box, texts]);
+  return unseen;
+};
+
 /** What the site asks for, and the two answers. "It calls itself" has the site's own words, where the registry does not know its host. */
 export const SiteRequestBody = ({ question }: { question: Question & { request: SiteRequest } }) => {
-  const { request, sending, error, answer, dismiss, leave } = question;
+  const { request, sending, waiting, error, answer, dismiss, leave } = question;
   // A transaction whose check runs, or that has a warning with danger, takes a second step: the box.
-  const care = sends(request) ? (request.preview.status === 'pending' ? AGREE_PENDING : request.preview.warnings.some((w) => w.danger) ? AGREE_DANGER : null) : null;
+  const dangers = sends(request) && request.preview.status === 'done' ? request.preview.warnings.filter((w) => w.danger) : [];
+  const care = sends(request) ? (request.preview.status === 'pending' ? AGREE_PENDING : dangers.length ? AGREE_DANGER : null) : null;
   const [agreed, setAgreed] = useState<string | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const unseen = useUnseen(root, JSON.stringify([request.id, ...dangers.map((w) => w.text)]));
+  const show = (): void => {
+    const first = root.current?.querySelector('[data-warning=danger]')?.closest<HTMLElement>('.notice');
+    if (!first) return;
+    first.scrollIntoView({ block: 'center', behavior: lessMotion() ? 'auto' : 'smooth' });
+    // The button goes away: a reader goes on at the warning.
+    first.tabIndex = -1;
+    first.focus({ preventScroll: true });
+  };
   return (
-    <div className="request" data-request={request.kind}>
+    <div ref={root} className="request" data-request={request.kind}>
       <RequestDetails request={request} error={error} />
       <div className="request-actions">
         {error !== null ? (
@@ -113,7 +155,20 @@ export const SiteRequestBody = ({ question }: { question: Question & { request: 
           </Button>
         ) : (
           <>
-            {sending && <p className="caption center">You can close this: it goes on.</p>}
+            {sending && (
+              <p className="caption center" role="status">
+                {waiting && 'Waiting for your last transaction… '}You can close this: it goes on.
+              </p>
+            )}
+            {unseen && !sending && (
+              <div className="request-danger" data-part="danger-line">
+                <span>
+                  {dangers[0]?.text}
+                  {dangers.length > 1 && ` (and ${dangers.length - 1} more)`}
+                </span>
+                <LinkButton onClick={show}>Show</LinkButton>
+              </div>
+            )}
             {care && !sending && (
               <Checkbox checked={agreed === care} onChange={(on) => setAgreed(on ? care : null)}>
                 {care}
@@ -124,7 +179,7 @@ export const SiteRequestBody = ({ question }: { question: Question & { request: 
                 {sending ? 'Close' : 'Reject'}
               </Button>
               <Button size="lg" busy={sending} disabled={!!care && agreed !== care} onClick={() => answer(true)}>
-                {request.kind === 'connect' ? 'Connect' : request.kind === 'sign' ? 'Sign' : sending ? 'Sending…' : 'Send'}
+                {request.kind === 'connect' ? 'Connect' : request.kind === 'sign' ? 'Sign' : waiting ? 'Waiting…' : sending ? 'Sending…' : 'Send'}
               </Button>
             </div>
           </>
@@ -157,7 +212,7 @@ const RequestDetails = ({ request, error }: { request: SiteRequest; error: strin
       {error !== null && (
         <>
           <Notice tone="negative">
-            <span data-part="refused">Ender could not send it. The network said: {error}</span>
+            <span data-part="refused">Ender could not send it. {OWN_WORDS.test(error) ? error : `The network said: ${error}`}</span>
           </Notice>
           {/insufficient funds|not enough/i.test(error) && <p className="caption">{fundsHint(request)}</p>}
         </>

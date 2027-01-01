@@ -11,10 +11,10 @@ import { useNav } from '../nav';
 import { assetOf, paidTo, receiversOf, sameAsset, sameReceiver, sourceFor, wantOf } from '../send';
 import type { Asset, Source, Want } from '../send';
 import { Button, Card, Caution, KeyValue, Notice, Num, OnChain, Row, SectionHeader, Sheet, Sigil, useFail } from '../ui';
-import { NotYet, PRIVATE, useWallet } from '../wallet';
+import { NotYet, PRIVATE, hasPrivate, useWallet } from '../wallet';
 import type { Review, SendDraft } from '../wallet';
 import { assetKey, tokenAt } from '../wallet/holdings';
-import { AmountInput, AssetList, AssetPick, KindMark, NewTag, ReceiverField, ReviewAmount, SourceList, SourcePick, SourcePicture, UNFINISHED, arrivesOf, feeText, useAmount, useSources } from './form';
+import { AmountInput, AssetList, AssetPick, KindMark, LinksOwn, NewTag, ReceiverField, ReviewAmount, SourceList, SourcePick, SourcePicture, UNFINISHED, arrivesOf, feeText, useAmount, useSources } from './form';
 import { RecipientReview } from './RecipientReview';
 import { Screen } from './parts';
 
@@ -29,7 +29,7 @@ export const Send = ({ token: wantToken, to: wantTo, from: wantOwner, again }: {
   const nav = useNav();
   const activity = useStore(wallet.activity);
   const { privateAddress } = useStore(wallet.accounts);
-  const { sources, addresses, addressOf, tokens, networkName, busy, privateLabel } = useSources();
+  const { sources, addresses, addressOf, tokens, networks, networkName, busy, privateLabel } = useSources();
 
   // The choices at the start. After that, the user's.
   const [first] = useState(() => {
@@ -266,6 +266,7 @@ export const Send = ({ token: wantToken, to: wantTo, from: wantOwner, again }: {
             </div>
             <div className="part">
               <OnChain facts={chainShowsSend(side, paysTo ?? 'public', payer)} />
+              {review.from && !secret && <LinksOwn from={review.from} to={review.to} escape={hasPrivate(networks, asset.token.network)} />}
             </div>
             <div className="sheet-pad">
               {busy && <Caution>Another transaction runs. Wait until it ends.</Caution>}

@@ -586,9 +586,13 @@ it("site requests: an RPC whose pending count is late does not give a nonce that
   const late = Bun.serve({
     port: 0,
     fetch: async (req) => {
-      const call = (await req.json()) as { id: number; method: string };
-      if (call.method === 'eth_getTransactionCount') return Response.json({ jsonrpc: '2.0', id: call.id, result: count });
-      return fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(call) });
+      type Call = { id: number; method: string };
+      const body = (await req.json()) as Call | Call[];
+      const one = async (call: Call): Promise<unknown> =>
+        call.method === 'eth_getTransactionCount'
+          ? { jsonrpc: '2.0', id: call.id, result: count }
+          : (await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(call) })).json();
+      return Response.json(await (Array.isArray(body) ? Promise.all(body.map(one)) : one(body)));
     },
   });
   try {
@@ -667,19 +671,24 @@ it("site requests: an approval of calls that fails after a lock does not remove 
     await w.requests.open(w.db, w.words);
     const fresh = calls();
     await until(() => w.requests.getState().requests.length === 1);
-    await w.requests.approve(w.requests.getState().requests[0]!.id);
-    expect(await fresh).toEqual({ id: 'same' });
+    // The new one waits for the old one, which is still on its way.
+    const second = w.requests.approve(w.requests.getState().requests[0]!.id);
+    await until(() => w.send.getState().waiting?.length === 1);
+    expect(w.send.getState().waiting).toEqual([{ chainId: 31337, account: site.address.toLowerCase() }]);
     // The old one fails now: the new unlock still knows its own calls.
     release();
     await approving;
     const failed = await refused(old);
     expect(failed?.code).toBe(-32603);
     expect(failed?.message).toContain('underpriced');
-    // The new one took the nonce 2, as the old one (0, its authorization 1) was still on its way: it waits in anvil's pool.
-    expect(await chain.getTransactionCount(site.address)).toBe(0);
-    expect(await chain.getBalance(to)).toBe(0n);
+    await second;
+    expect(await fresh).toEqual({ id: 'same' });
+    expect(w.send.getState().waiting).toBeUndefined();
+    // The new one took the nonces that the old one gave back: 0, and its authorization's 1.
+    expect(await chain.getTransactionCount(site.address)).toBe(2);
+    expect(await chain.getBalance(to)).toBe(1n);
     const status = (await w.requests.request(SITE, { method: 'wallet_getCallsStatus', params: ['same'] })) as { status: number };
-    expect(status.status).toBe(100);
+    expect(status.status).toBe(200);
   } finally {
     release();
     proxy.stop(true);
@@ -881,8 +890,8 @@ it('site requests: a broadcast that an RPC lost takes no nonce, and the status o
     // Its nonces are free when its watch ends; until then nothing else goes out.
     const early = w.requests.request(SITE, { method: 'eth_sendTransaction', params: [{ to, value: '0x1' }] });
     await until(() => w.requests.getState().requests.length === 1);
-    expect((await w.requests.approve(w.requests.getState().requests[0]!.id))?.message).toContain('still waits for the network');
-    expect((await refused(early))?.message).toContain('still waits for the network');
+    expect((await w.requests.approve(w.requests.getState().requests[0]!.id))?.message).toContain('is still waiting');
+    expect((await refused(early))?.message).toContain('is still waiting');
     const ended = () => w.send.getState().transactions.every((t) => t.status === 'failed');
     await until(ended);
     await approved('eth_sendTransaction', { to, value: '0x1' });
