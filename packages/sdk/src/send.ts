@@ -552,7 +552,7 @@ export const createSend = ({
    * asks. The pause to its next look comes from `looks` (since it woke), `often` (until then it looks
    * often), `silent` (looks with no clear answer) and `calm` (looks at blocks where nothing changed).
    * `missed`: the rows whose block did not have them at the last look. `era`: it moves when the network
-   * goes, comes back or has another RPC; a look from before that does nothing more.
+   * goes, comes back or has another RPC; a step from before that, also one that still waits for its turn, does nothing more.
    */
   type Lane = { chainId: number; account: string; rpc: string | null; steps: Promise<unknown>; timer?: ReturnType<typeof setTimeout>; looks: number; often: number; silent: number; calm: number; missed: Set<string>; era: number };
   /** `rows`: the history of this unlock, by row ID. It stays after a lock for what still runs. */
@@ -655,7 +655,7 @@ export const createSend = ({
     const account = address.toLowerCase();
     const key = `${chainId}:${account}`;
     let lane = s.lanes.get(key);
-    if (!lane) s.lanes.set(key, (lane = { chainId, account, rpc: null, steps: Promise.resolve(), looks: 0, often: 0, silent: 0, calm: 0, missed: new Set(), era: 0 }));
+    if (!lane) s.lanes.set(key, (lane = { chainId, account, rpc: rpcNow(chainId), steps: Promise.resolve(), looks: 0, often: 0, silent: 0, calm: 0, missed: new Set(), era: 0 }));
     return lane;
   };
   const rowsIn = (s: Session, lane: Lane): Row[] => [...s.rows.values()].filter((x) => x.r.chainId === lane.chainId && x.r.account === lane.account);
@@ -682,7 +682,8 @@ export const createSend = ({
     const most = !waits ? FINAL_LOOK_MS : often ? rare : Math.min(watchMs, FINAL_LOOK_MS);
     lane.timer = setTimeout(
       () => {
-        step(lane, () => look(s, lane))
+        const { era } = lane;
+        step(lane, () => look(s, lane, era))
           // A write failed: the row stays as it was, and the next look finds the same.
           .catch(() => {})
           .finally(() => plan(s, lane));
@@ -700,13 +701,12 @@ export const createSend = ({
    * One look at each open row of the lane, and what comes of it: its end, its wait, or the same signed
    * transaction once more. Only in a `step`. An answer that is not clear changes nothing.
    */
-  const look = async (s: Session, lane: Lane): Promise<void> => {
+  const look = async (s: Session, lane: Lane, era: number): Promise<void> => {
     const n = networkOf(lane.chainId);
     const rows = openIn(s, lane);
-    if (session !== s || !n || !rows.length) return;
+    if (session !== s || lane.era !== era || !n || !rows.length) return;
     const rpc = rpcOf(n);
     /** Not after a lock, and not with the answers of an RPC that the user replaced. */
-    const { era } = lane;
     const live = (): boolean => session === s && lane.era === era && rpcNow(lane.chainId) === rpc;
     const provider = providerFor(n, 3, false);
     /** Undefined: no clear answer. */
@@ -750,7 +750,7 @@ export const createSend = ({
           else await change(s, x, { r: { ...withShown(r, versions.at(-1)!), status: 'pending', blockNumber: null, confirmedAt: null, final: undefined }, versions });
         } else if (nonce === undefined) {
           // Another sent it, or it is from before the wallet kept the nonces: the chain shows no end of one that is lost.
-          const isUnknown = async (): Promise<boolean> => live() && (await knownBy(n, r.hash!)) === 'unknown';
+          const isUnknown = async (): Promise<boolean> => live() && (await knownBy(n, r.hash!)) === 'unknown' && live();
           if (Date.now() < lane.often || !(await isUnknown())) continue;
           await sleep(pollMs);
           if (await isUnknown()) await change(s, x, { r: { ...r, status: 'failed', confirmedAt: Date.now() }, versions });
@@ -859,17 +859,15 @@ export const createSend = ({
   };
   /**
    * The first nonce that is free. Null while the last transaction is not in a block, and while that is
-   * not clear. `count`: that many in a row.
+   * not clear, or the RPC changed meanwhile. `count`: that many in a row.
    */
-  const freeNonce = async (chainId: number, address: string, count: number, n: NetworkInfo): Promise<number | null> => {
+  const freeNonce = async (chainId: number, address: string, count: number, n: NetworkInfo, era: number): Promise<number | null> => {
     const { s, lane, runs } = takenOf(chainId, address);
     if (runs.length) return null;
-    await look(s, lane);
+    await look(s, lane, era);
     const provider = providerFor(n);
     try {
       const [latest, counted] = await Promise.all([provider.getTransactionCount(address, 'latest'), provider.getTransactionCount(address, 'pending')]);
-      // The counts of an RPC that the user replaced: the next round asks the new one.
-      if (rpcNow(chainId) !== rpcOf(n)) return null;
       const rows = rowsIn(s, lane);
       // A row from before the wallet kept the nonces: nobody knows its nonce.
       if (rows.some(({ r }) => r.status === 'pending' && r.hash && !r.nonces)) return null;
@@ -885,7 +883,8 @@ export const createSend = ({
       // A pending one waits for its block. Not one whose nonce another transaction has, and not one
       // behind a gap (a site can choose any nonce): that one waits for the ones before it.
       const waits = ({ r }: Row): boolean => r.status === 'pending' && !!r.nonces && r.nonces[0]! >= latest && r.nonces[0]! < free + count;
-      return rows.some(waits) ? null : free;
+      // The answers of an RPC that the user replaced: the next round asks the new one.
+      return rows.some(waits) || lane.era !== era || rpcNow(chainId) !== rpcOf(n) ? null : free;
     } finally {
       provider.destroy();
     }
@@ -917,7 +916,8 @@ export const createSend = ({
           const n = here();
           const { lane, runs } = takenOf(chainId, address);
           // Not in line behind one that is on its way out: that one waits for its RPC.
-          const free = runs.length ? null : await Promise.race([step(lane, () => freeNonce(chainId, address, count, n)), late]);
+          const { era } = lane;
+          const free = runs.length ? null : await Promise.race([step(lane, () => freeNonce(chainId, address, count, n, era)), late]);
           here();
           if (Date.now() > until) throw expired();
           if (free !== null) return free;

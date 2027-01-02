@@ -1321,6 +1321,119 @@ it('send: the nonce is not from the count of an RPC that the user replaced meanw
   }
 });
 
+it('send: the nonce is not from a replaced RPC, also when that one changes during its last question', async () => {
+  let stale = false;
+  let asked = false;
+  let letGo = () => {};
+  const gate = new Promise<void>((ok) => (letGo = ok));
+  const w = await sender(async (b) => {
+    if (!stale) return null;
+    if (b.method === 'eth_getTransactionCount') return { jsonrpc: '2.0', id: b.id, result: b.params[1] === 'pending' ? '0x2' : '0x0' };
+    if (b.method === 'eth_getTransactionByHash') {
+      asked = true;
+      await gate;
+    }
+    return null;
+  });
+  try {
+    await w.send.send(w.preview);
+    await until(() => w.row()?.status === 'confirmed');
+    stale = true;
+    const sending = w.send.send(w.preview);
+    await until(() => asked);
+    w.networks.select(ANVIL_NET);
+    letGo();
+    await sending;
+    expect(w.row()?.nonces).toEqual([1]);
+  } finally {
+    letGo();
+    await w.stop();
+  }
+});
+
+it('send: the late answer of a replaced RPC does not fail one that the sponsor sent', async () => {
+  let asked = 0;
+  let letGo = () => {};
+  const gate = new Promise<void>((ok) => (letGo = ok));
+  const w = await sender(
+    async (b) => {
+      if (b.method !== 'eth_getTransactionReceipt' && b.method !== 'eth_getTransactionByHash') return null;
+      if (b.method === 'eth_getTransactionByHash' && ++asked === 2) await gate;
+      return { jsonrpc: '2.0', id: b.id, result: null };
+    },
+    { watchMs: 150 },
+  );
+  try {
+    const tx = await w.accounts.signer(0).connect(chain).sendTransaction({ to: w.to, value: 1n });
+    await tx.wait();
+    const id = await w.send.expect(w.preview, { nullifiers: [], commitments: [] }, '0zk', 'sponsor');
+    await w.send.settle(id, { hash: tx.hash });
+    await until(() => asked === 2);
+    w.networks.select(ANVIL_NET);
+    letGo();
+    await until(() => w.row()?.status !== 'pending');
+    await Bun.sleep(100);
+    expect(w.row()?.status).toBe('confirmed');
+  } finally {
+    letGo();
+    await w.stop();
+  }
+});
+
+it('send: a step that waited behind a stuck look at the old RPC does nothing with the new one', async () => {
+  let letOld = () => {};
+  let letNew = () => {};
+  const oldGate = new Promise<void>((ok) => (letOld = ok));
+  const newGate = new Promise<void>((ok) => (letNew = ok));
+  let stuck = false;
+  const sent: string[] = [];
+  const take = (b: Call) => {
+    sent.push(Transaction.from(b.params[0] as string).hash!);
+    return { jsonrpc: '2.0', id: b.id, result: sent.at(-1) };
+  };
+  const w = await sender(
+    async (b) => {
+      if (b.method === 'eth_sendRawTransaction') return take(b);
+      if (b.method === 'eth_getTransactionReceipt' && !stuck) {
+        stuck = true;
+        await oldGate;
+      }
+      return null;
+    },
+    { waitMs: 700 },
+  );
+  let looks = 0;
+  const other = rpcProxy(async (b) => {
+    if (b.method === 'eth_sendRawTransaction') return take(b);
+    if (b.method !== 'eth_getTransactionByHash') return null;
+    if (++looks !== 2) return { jsonrpc: '2.0', id: b.id, result: { hash: b.params[0] } };
+    await newGate;
+    return { jsonrpc: '2.0', id: b.id, result: null };
+  });
+  try {
+    const old = await w.submit(0, 2n);
+    const waits = w.send.send(w.preview).catch((e: Error) => e.message);
+    await until(() => stuck);
+    await Bun.sleep(90);
+    w.networks.select(network([`http://127.0.0.1:${other.port}`]));
+    await until(() => looks === 1);
+    letOld();
+    await until(() => looks === 2);
+    expect(await waits).toContain('still waiting');
+    // The look that is stuck started before it: it must not send the old one again after this.
+    const launched = w.submit(0, 1n, 2n * 10n ** 10n);
+    letNew();
+    const next = await launched;
+    await Bun.sleep(150);
+    expect(sent.lastIndexOf(old)).toBeLessThan(sent.indexOf(next));
+  } finally {
+    letOld();
+    letNew();
+    await w.stop();
+    other.stop(true);
+  }
+});
+
 it('send: only the primary RPC gets the payment, and its refusal leaves no record', async () => {
   // One refuses every broadcast at once; the other passes it on 300 ms later.
   const refuses = rpcProxy(async (b) => (b.method === 'eth_sendRawTransaction' ? rpcError(b, -32000, 'insufficient funds for gas * price + value') : null));
