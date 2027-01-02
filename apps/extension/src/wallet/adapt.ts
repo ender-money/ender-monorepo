@@ -134,7 +134,7 @@ export const siteOrigin = (url: string): string => url.replace(/^https:\/\//, ''
 export const sitesOf = (s: SdkSites | null, q: SiteQuestions | null = null, networks: SdkNetworks | null = null, sends: Pick<SendState, 'waiting'> | null = null): SitesState => ({
   sites: s && s.phase !== 'locked' ? s.sites.map((x) => ({ origin: asUrl(x.origin), address: x.address, since: x.firstSeenAt, connected: x.connected })) : [],
   requests: q?.phase === 'ready' ? q.requests.map((r) => requestOf(r, networks)) : [],
-  held: (q?.held ?? []).map(asUrl),
+  held: (q?.held ?? []).map((h) => ({ site: asUrl(h.site), connect: h.connect })),
   failed: q?.phase === 'ready' ? q.failed.map((f) => ({ request: requestOf(f.request, networks), error: f.error })) : [],
   waiting: (sends?.waiting ?? []).flatMap((w) => networks?.networks.filter((n) => n.chainId === w.chainId).map((n) => ({ network: n.key, address: w.account })) ?? []),
 });

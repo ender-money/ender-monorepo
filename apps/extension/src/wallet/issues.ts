@@ -31,7 +31,7 @@ export const issuesOf = ({ unread, scans }: Pick<PortfolioState, 'unread' | 'sca
         id: `rpc ${u.network}`,
         network: u.network,
         title: `${nameOf(u.network)}'s RPC is not answering`,
-        text: 'Balances there can be old, and a payment there stays "Pending". Wait, or use another RPC.',
+        text: 'Balances there can be old, and a transaction there stays "Pending". Wait, or use another RPC.',
         retry: true,
         rpc: true,
       })),

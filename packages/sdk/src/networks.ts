@@ -253,7 +253,7 @@ export type NetworksState = {
    */
   showTestnets: boolean;
   error: string | null;
-  /** The chain IDs of the networks where a payment goes out now (`hold`): they cannot change. Not given: none. */
+  /** The chain IDs of the networks where a transaction goes out now (`hold`): they stay in the list. Not given: none. */
   busy?: number[];
 };
 
@@ -274,10 +274,11 @@ export type NetworksService = Store<NetworksState> & {
   restore(key: string): Promise<void>;
   remove(key: string): Promise<void>;
   /**
-   * Keeps a network as it is while a payment goes out on it, from the user's "Send" until its broadcast
-   * ends: until `release`, `update`, `restore`, `remove` and the testnet setting refuse to change it
-   * (`busy` in the state). A payment that is out and waits for its block holds nothing: another RPC
-   * is how the user helps one that an RPC does not answer for.
+   * Keeps a network in the list while a transaction goes out on it, from the user's "Send" until its
+   * broadcast ends: until `release`, `remove`, the testnet setting and another chain ID are refused
+   * (`busy` in the state). Its RPC can change at any time: that is how the user helps a transaction
+   * that an RPC does not answer for. One that is out and waits for its block holds nothing. Throws
+   * when the network is on its way out of the list: nothing may be sent there.
    */
   hold(chainId: number): () => void;
 };
@@ -479,11 +480,24 @@ export const createNetworks = ({
   let picked = DEFAULT_NETWORK_KEY;
 
   let state = closed();
-  /** By chain ID: how many payments go out now. Kept across a lock: a signed payment still goes out after it. */
+  /** By chain ID: how many transactions go out now. Kept across a lock: a signed one still goes out after it. */
   const holds = new Map<number, number>();
   const busy = (): number[] | undefined => (holds.size ? [...holds.keys()] : undefined);
-  const free = (n: NetworkInfo | undefined): void => {
-    if (n && holds.has(n.chainId)) throw new Error(`A payment on ${n.shortName} is being sent. You can change this network after that.`);
+  /** The networks on their way out of the list: the write takes a moment, and no transaction may start in it. */
+  const leaving = new Set<number>();
+  /** The network, when this change takes it out of the list that shows: another chain, or a testnet while they are hidden. */
+  const gone = (was: NetworkInfo | undefined, now: NetworkInfo): NetworkInfo[] =>
+    was && (was.chainId !== now.chainId || (!was.isTestnet && now.isTestnet && !state.showTestnets)) ? [was] : [];
+  /** Runs a change that takes these networks out of the list. Refused while a transaction goes out on one of them. */
+  const without = async <T>(out: NetworkInfo[], job: () => Promise<T>): Promise<T> => {
+    const held = out.find((n) => holds.has(n.chainId));
+    if (held) throw new Error(`A transaction on ${held.shortName} is being sent. You can remove this network after that.`);
+    for (const n of out) leaving.add(n.chainId);
+    try {
+      return await job();
+    } finally {
+      for (const n of out) leaving.delete(n.chainId);
+    }
   };
   const listeners = new Set<() => void>();
   const set = (patch: Partial<NetworksState>): void => {
@@ -559,7 +573,6 @@ export const createNetworks = ({
       n.scanRpcUrls = previous.scanRpcUrls;
     }
     const checkList = () => {
-      free(previous);
       if (previous && !state.networks.includes(previous)) throw new Error('The network changed. Open it again.');
       const taken = state.networks.find((m) => m !== previous && m.chainId === n.chainId);
       if (taken) throw new Error(`Chain ID ${n.chainId} is already in the list: ${taken.shortName}.`);
@@ -568,7 +581,7 @@ export const createNetworks = ({
     if (!keep) for (const url of n.rpcUrls) await probe(url, n.chainId);
     return change(async (s) => {
       checkList();
-      await persist(s, previous, n);
+      await without(gone(previous, n), () => persist(s, previous, n));
       return n;
     }, at);
   };
@@ -643,9 +656,10 @@ export const createNetworks = ({
       }),
     setShowTestnets: (on) =>
       change(async (s) => {
-        if (!on) for (const n of state.networks) if (n.isTestnet) free(n);
-        await writeSetting(s.db, SETTING.showTestnets, on ? '1' : '0');
-        if (session === s) set({ showTestnets: on, active: activeOf(state.networks, picked, on) });
+        await without(on ? [] : state.networks.filter((n) => n.isTestnet), async () => {
+          await writeSetting(s.db, SETTING.showTestnets, on ? '1' : '0');
+          if (session === s) set({ showTestnets: on, active: activeOf(state.networks, picked, on) });
+        });
       }),
     add: (draft) => save(draft),
     update: (key, draft) => save(draft, key),
@@ -654,17 +668,16 @@ export const createNetworks = ({
         const original = builtIns.find((n) => n.key === key);
         if (!original) throw new Error('That network has no default settings.');
         const now = state.networks.find((n) => n.key === key);
-        free(now);
-        await persist(s, now, original);
+        await without(gone(now, original), () => persist(s, now, original));
       }),
     remove: (key) =>
       change(async (s) => {
         const n = state.networks.find((m) => m.key === key);
         if (!n) throw new Error('That network is not in the list.');
-        free(n);
-        await persist(s, n, undefined);
+        await without([n], () => persist(s, n, undefined));
       }),
     hold: (chainId) => {
+      if (leaving.has(chainId)) throw new Error('That network is not in the list any more. Nothing was sent.');
       holds.set(chainId, (holds.get(chainId) ?? 0) + 1);
       set({ busy: busy() });
       let held = true;

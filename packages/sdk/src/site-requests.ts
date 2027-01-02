@@ -6,7 +6,7 @@ import type { SharedSql } from './db';
 import { BUILT_IN_NETWORKS, shownNetworks, type HeldNetworks, type NetworkInfo } from './networks';
 import type { Store } from './ports';
 import { providerFor, rpcErrorOf } from './rpc';
-import { SendError, type SendService, type TrackEntry } from './send';
+import { SendError, inTime, receiptStatus, type SendService, type TrackEntry } from './send';
 import type { WalletService } from './session';
 import { siteKey, type SitesService, type Verification } from './sites';
 import { notSimulated, previewCalls, type TxPreview } from './tx-preview';
@@ -109,7 +109,7 @@ export type SiteRequestsService = Store<SiteRequestsState> &
   };
 
 /** Reads that go to the site's network as they are (Canon's list). */
-const READ_METHODS = new Set([
+export const READ_METHODS: ReadonlySet<string> = new Set([
   'eth_blockNumber', 'eth_call', 'eth_estimateGas', 'eth_feeHistory', 'eth_gasPrice', 'eth_getBalance',
   'eth_getBlockByHash', 'eth_getBlockByNumber', 'eth_getCode', 'eth_getLogs', 'eth_getStorageAt',
   'eth_getTransactionByHash', 'eth_getTransactionCount', 'eth_getTransactionReceipt', 'eth_maxPriorityFeePerGas',
@@ -313,16 +313,16 @@ export const createSiteRequests = ({
   /**
    * The site's network: the active one when the site first asks, kept when the active one changes.
    * A network that no longer shows (the user turned test networks off): the active one again, and
-   * the host tells the site `chainChanged`.
+   * the host tells the site `chainChanged`. Not kept before the list is read: it then has the
+   * built-in networks only, and the first of them is not the one that the user chose.
    */
   const chainFor = (origin: string): number | null => {
-    let c = chains.get(origin);
-    if (c == null || !network(c)) {
-      const active = networks.getState().active;
-      if (!active) return null;
-      chains.set(origin, (c = active.chainId));
-    }
-    return c;
+    const c = chains.get(origin);
+    if (c != null && network(c)) return c;
+    const { active, phase } = networks.getState();
+    if (!active) return null;
+    if (state.phase === 'ready' && phase === 'ready') chains.set(origin, active.chainId);
+    return active.chainId;
   };
   const connected = (origin: string) => sites.getState().sites.find((x) => x.origin === origin && x.connected) ?? null;
 
@@ -587,20 +587,30 @@ export const createSiteRequests = ({
           if (!n) throw new ProviderError(4902, 'Ender does not have the network of those calls.');
           // No hash yet: the approval is still signing or sending it.
           const r = b.hash ? ((await read(n, 'eth_getTransactionReceipt', [b.hash])) as RpcReceipt | null) : null;
-          // The history's watch found another transaction with its nonce in a block: it will not be mined.
-          const dropped = !r && !!b.hash && send.getState().transactions.some((t) => t.chainId === b.chainId && t.hash === b.hash && t.status === 'failed' && t.blockNumber === null);
+          // Not as it must be: no answer.
+          const ok = r && (r.transactionHash === b.hash ? receiptStatus(r) : undefined);
+          if (ok === undefined) throw new ProviderError(-32603, 'The network did not answer.');
+          // Another transaction has its nonce, in a final block: it will not be mined.
+          const dropped =
+            !r &&
+            !!b.hash &&
+            send.getState().transactions.some(
+              (t) => t.chainId === b.chainId && t.status !== 'pending' && t.final === undefined && (t.hash === b.hash ? t.blockNumber === null : !!t.others?.includes(b.hash!)),
+            );
           // 100: pending; 200: confirmed; 400: not on the chain, and not sent again; 500: the transaction reverted, and with it every call.
           return {
             version: '2.0.0',
             id,
             chainId: `0x${b.chainId.toString(16)}`,
             atomic: true,
-            status: dropped ? 400 : !r ? 100 : r.status === '0x1' ? 200 : 500,
+            status: dropped ? 400 : !r ? 100 : ok ? 200 : 500,
             ...(r ? { receipts: [{ logs: r.logs.map((l) => ({ address: l.address, data: l.data, topics: l.topics })), status: r.status, blockHash: r.blockHash, blockNumber: r.blockNumber, gasUsed: r.gasUsed, transactionHash: r.transactionHash }] } : {}),
           };
         }
       }
       if (READ_METHODS.has(call.method)) {
+        // Locked, the list does not have the user's RPCs: a host that can wait holds the read until the unlock.
+        if (state.phase !== 'ready') throw new ProviderError(4100, 'Unlock Ender first.');
         const n = network(chainId);
         if (!n) throw new ProviderError(4902, 'Ender does not have the site’s network.');
         return read(n, call.method, params);
@@ -651,9 +661,11 @@ export const createSiteRequests = ({
           return run(provider).finally(() => provider.destroy());
         };
         here();
-        set({ sending: state.sending + 1 });
-        // The network stays as the user saw it until the transaction is out.
+        // The network stays in the list until the transaction is out.
         const release = networks.hold(request.chainId);
+        set({ sending: state.sending + 1 });
+        // The minute starts at the user's yes.
+        const until = send.nonces.until();
         try {
           const batch = request.kind === 'calls' ? (p.payload as { id: string; priced: PricedBatch }) : null;
           // This unlock's list, and this approval's own entry in it: a later unlock's is not this one's to change.
@@ -677,7 +689,7 @@ export const createSiteRequests = ({
               if (await send.nonces.holdsBack(request.chainId, request.address, nonce)) throw new ProviderError(-32603, `Another transaction of this address still uses the nonce ${nonce} or a later one. Nothing was sent.`);
             }
             // A batch takes two nonces: its own, and its authorization's (the next one).
-            const nonce = given.nonce ?? (await send.nonces.next(request.chainId, request.address, batch ? 2 : 1));
+            const nonce = given.nonce ?? (await send.nonces.next(request.chainId, request.address, batch ? 2 : 1, until));
             live();
             // The nonce only: the gas and the fees are the ones that the user saw.
             const tx = await ask((p) => signer.connect(p).populateTransaction({ ...given, nonce }));
@@ -693,6 +705,7 @@ export const createSiteRequests = ({
             live();
             // Signed, it goes out: this is the last moment to stop it.
             const n = here();
+            inTime(until);
             const signed = await signer.signTransaction(tx);
             live();
             // `submit` takes them before the broadcast, with no wait after the check: a lock now cannot let another unlock take them.
@@ -701,7 +714,7 @@ export const createSiteRequests = ({
             const entry: TrackEntry = { chainId: request.chainId, kind: 'site', to: batch ? request.address : (request as { to: string | null }).to, token: null, symbol: n.nativeCurrency.symbol, decimals: n.nativeCurrency.decimals, amount: batch ? batch.priced.value.toString() : (request as { value: string }).value, nonces };
             // No clear answer: it can still arrive. The site gets its hash, and the history shows it as
             // pending, so that nobody sends it again after an error.
-            return (await send.submit(n, signed, entry, request.address, 'site')).hash;
+            return (await send.submit(n, signed, entry, request.address, 'site', until)).hash;
           });
           let sent: string;
           try {

@@ -14,15 +14,16 @@ export type Nonces = {
    * Waits until the last transaction of the address is in a block, then gives the next nonce: after the
    * last one that the history has, or the network's count when that is higher (the same address in
    * another wallet). `count`: that many in a row. Rejects while the history is not open, at a lock, and
-   * after a minute in which an earlier transaction did not get into a block, or in which the RPC could not say
-   * what became of it: with its nonce, the new one could replace it; with the next one, the new one could
+   * at `until` while an earlier transaction did not get into a block, or the RPC could not say what
+   * became of it: with its nonce, the new one could replace it; with the next one, the new one could
    * wait for a lost one for good.
    */
-  next(chainId: number, address: string, count?: number): Promise<number>;
+  next(chainId: number, address: string, count?: number, until?: number): Promise<number>;
+  /** The end of the minute that a transaction may take from now, the user's yes, to its signature (`inTime`). */
+  until(): number;
   /**
    * Whether a transaction with this `nonce`, which a site chose, could replace one that the user sent, or
-   * leave it waiting for good: the user's own has this nonce or a later one. Also a dropped one, which
-   * can come back, and one that a reorg took out of its block. Only for a nonce that is in no block yet. Rejects while the history is not open.
+   * leave it waiting for good: the user's own has this nonce or a later one. Only for a nonce that is in no block yet. Rejects while the history is not open.
    */
   holdsBack(chainId: number, address: string, nonce: number): Promise<boolean>;
   /** A lock or an unlock: what is stuck on an RPC does not hold the next unlock's. */

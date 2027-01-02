@@ -15,7 +15,7 @@ test('a read that runs is no issue', () => {
 test('each thing that is wrong has one line, with what can solve it', () => {
   const dead = { network: 'arbitrum', error: 'No answer.', mixnet: false };
   expect(of({ unread: [dead] })).toEqual([
-    { id: 'rpc arbitrum', network: 'arbitrum', title: "Arbitrum's RPC is not answering", text: 'Balances there can be old, and a payment there stays "Pending". Wait, or use another RPC.', retry: true, rpc: true },
+    { id: 'rpc arbitrum', network: 'arbitrum', title: "Arbitrum's RPC is not answering", text: 'Balances there can be old, and a transaction there stays "Pending". Wait, or use another RPC.', retry: true, rpc: true },
   ]);
   // The mixnet: one line for all the networks, and no other RPC solves it.
   const offline = ['ethereum', 'arbitrum'].map((network) => ({ network, error: 'Off.', mixnet: true }));

@@ -88,8 +88,8 @@ export const Networks = () => {
   );
 };
 
-/** Why a network cannot change now. */
-const whileSending = (n: Network): string => `A payment on ${n.shortName} is being sent. You can change this network after that.`;
+/** Why a network cannot go now. */
+const whileSending = (n: Network): string => `A transaction on ${n.shortName} is being sent. You can remove this network after that.`;
 
 const PAGE = 30;
 
@@ -190,9 +190,9 @@ const NetworkDetails = ({ network: n, onClose }: { network: Network; onClose: ()
         <KeyValue label="Explorer">{n.blockExplorer ? hostOf(n.blockExplorer) : 'None'}</KeyValue>
         <p className="caption net-privacy">{rpcPrivacy(mode, n.rpcHost ? `https://${n.rpcHost}` : '')}</p>
       </div>
+      <Button size="lg" block disabled={busy} onClick={() => { onClose(); nav.go({ name: 'add-network', edit: n }); }}>Edit network</Button>
+      {n.builtIn && <Button variant="secondary" block disabled={busy} onClick={() => setConfirm('restore')}>Reset to defaults</Button>}
       {sending && <p className="caption" role="status">{whileSending(n)}</p>}
-      <Button size="lg" block disabled={busy || sending} onClick={() => { onClose(); nav.go({ name: 'add-network', edit: n }); }}>Edit network</Button>
-      {n.builtIn && <Button variant="secondary" block disabled={busy || sending} onClick={() => setConfirm('restore')}>Reset to defaults</Button>}
       <Button variant="danger" block disabled={busy || sending} onClick={() => setConfirm('remove')}>
         Remove the network
       </Button>
