@@ -17,13 +17,14 @@ const cell = <S>(value: S) => {
 const setup = () => {
   const own = cell({ phase: 'idle' });
   const sites = cell({ sending: 0 });
+  const sends = cell<{ waiting?: unknown[] }>({});
   const status = cell({ status: 'unlocked' });
   let locks = 0;
   const lock = (): void => {
     locks++;
     status.set({ status: 'locked' });
   };
-  return { own, sites, status, lock, locks: () => locks, locker: createLocker({ own, sites, vault: { ...status, lock } }) };
+  return { own, sites, sends, status, lock, locks: () => locks, locker: createLocker({ own, sites, sends, vault: { ...status, lock } }) };
 };
 
 test('with nothing that runs, it locks at once', () => {
@@ -74,4 +75,25 @@ test('a failure ends the wait with a lock too; "keep it open" and a direct lock 
   direct.status.set({ status: 'unlocked' });
   direct.own.set({ phase: 'idle' });
   expect(direct.locks()).toBe(1);
+});
+
+test('a transaction that waits for the last one is not sent yet: a lock stops it', () => {
+  const t = setup();
+  t.own.set({ phase: 'sending' });
+  t.sends.set({ waiting: ['a'] });
+  t.own.set({ phase: 'waiting' });
+  expect(t.locker.getState().running).toBe('proving');
+  // Another one is on its way, and can still go through.
+  t.sites.set({ sending: 1 });
+  expect(t.locker.getState().running).toBe('sending');
+  t.sends.set({ waiting: ['a', 'b'] });
+  expect(t.locker.getState().running).toBe('proving');
+  t.locker.whenDone();
+  t.sites.set({ sending: 0 });
+  t.sends.set({});
+  t.own.set({ phase: 'sending' });
+  expect(t.locker.getState()).toEqual({ running: 'sending', waits: true });
+  expect(t.locks()).toBe(0);
+  t.own.set({ phase: 'sent' });
+  expect(t.locks()).toBe(1);
 });

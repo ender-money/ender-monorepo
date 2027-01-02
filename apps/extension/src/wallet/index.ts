@@ -68,7 +68,9 @@ export type Network = NetworkInfo & { rpcHost: string | null };
 
 /** `active`: the network of a transaction that names none. No screen changes it: a form chooses the network with the token. */
 /** `networks`: the networks that show; the test networks only while `showTestnets` is on. */
-export type NetworksState = { networks: Network[]; active: Network; showTestnets: boolean; removedDefaults?: string[]; hiddenTestnetIds?: number[]; hiddenSavedTestnets?: number };
+export type NetworksState = { networks: Network[]; active: Network; showTestnets: boolean; removedDefaults?: string[]; hiddenTestnetIds?: number[]; hiddenSavedTestnets?: number;
+  /** The chain IDs of the networks where a payment goes out now: they cannot change until it is out. Not given: none. */
+  busy?: number[] };
 
 /** Directory entries supply decimals and testnet status. Manual entries use the original defaults. */
 export type NetworkForm = { name: string; shortName?: string; chainId: number; rpcUrl: string; symbol: string; currencyName?: string; explorer: string; decimals?: number; isTestnet?: boolean };
@@ -163,10 +165,12 @@ export type SitesState = {
   sites: Site[];
   /** The oldest first: the wallet shows one at a time. */
   requests: SiteRequest[];
-  /** The sites whose connect waits for an unlock: each one's question comes after it. */
-  held: string[];
+  /** The sites whose request waits for an unlock: each one's question comes after it. `connect`: it asks to connect. */
+  held: { site: string; connect: boolean }[];
   /** The approved transactions that were not sent, each with the network's words, the oldest first. Each one stays until `dismiss` or a lock. */
   failed: { request: SiteRequest; error: string }[];
+  /** The addresses (lower case) whose next transaction waits until their last one is in a block. */
+  waiting: { network: string; address: string }[];
 };
 
 export type Sites = Store<SitesState> & {
@@ -448,7 +452,7 @@ export type Activity = {
   at: number | null;
   /** The transaction's hash. Null: a spend that a sponsor or a broadcaster sends, until a scan of the private balance finds it. */
   hash: string | null;
-  /** `pending`: the network has it, and no block has it yet. `failed`: it failed on the chain, or the network dropped it. */
+  /** `pending`: the network has it, and no block has it yet. `failed`: it failed on the chain, or another transaction has its nonce. */
   status: 'pending' | 'confirmed' | 'failed';
 };
 
@@ -558,11 +562,12 @@ export type TransferState = {
    */
   draft: (Transfer & Required<Place>) | null;
   /**
-   * `proving`: the private proof, on this device. `sending`: signed and on its way to the network.
+   * `proving`: the private proof, on this device. `waiting`: the last transaction from the address
+   * that pays is not in a block yet, and this one goes out after it (a minute at most). `sending`: signed and on its way to the network.
    * `pending`: the network has it, and waits to put it in a block. `done`: in a block. A second
    * transaction can start only after `sending`.
    */
-  phase: 'idle' | 'proving' | 'sending' | 'pending' | 'done' | 'failed';
+  phase: 'idle' | 'proving' | 'waiting' | 'sending' | 'pending' | 'done' | 'failed';
   /** 0 to 1 while the proof is made. */
   progress: number | null;
   error: string | null;

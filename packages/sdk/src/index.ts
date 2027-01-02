@@ -19,7 +19,7 @@ export { createPay } from './pay';
 export type { PayPreview, PayRequest, PayService, Place } from './pay';
 export { createShield } from './shield';
 export { createSites, siteKey } from './sites';
-export { ProviderError, SITE_METHODS, createSiteRequests } from './site-requests';
+export { ProviderError, READ_METHODS, SITE_METHODS, createSiteRequests } from './site-requests';
 export type { SiteRequest, SiteRequestsService, SiteRequestsState } from './site-requests';
 export type { Site, SitesService, SitesState, Verification } from './sites';
 export { createRefunds } from './refunds';
@@ -46,7 +46,7 @@ export { accountPath, appDbKeyFromPhrase, deriveAccount, generateMnemonic, norma
 export * from './db';
 export type * from './engine/protocol';
 export { BUILT_IN_NETWORKS, BUILT_IN_TOKENS, DEFAULT_NETWORK_KEY, RAILGUN_NETWORKS, RAILGUN_WRAPPED, SAME_ASSETS, colorForChainId, createNetworks, nativeAsset, nativeUnitPrice, probeRpc, supportsScanRpc, shownNetworks } from './networks';
-export type { NetworkDraft, NetworkInfo, NetworksService, NetworksState, TokenInfo } from './networks';
+export type { HeldNetworks, NetworkDraft, NetworkInfo, NetworksService, NetworksState, TokenInfo } from './networks';
 export { unclosedOf, withUnclosed } from './ports';
 export type { Closable, DeleteSql, Engine, OpenSql, PasswordGate, SecretStore, Sql, SqlValue, Store, WalletKey, WalletKeyRefusal, WalletPasskey } from './ports';
 export { createWalletConnect } from './walletconnect';

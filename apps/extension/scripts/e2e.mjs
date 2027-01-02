@@ -1029,7 +1029,9 @@ try {
   await unlock(PASSWORD);
   await screen('home', 180_000);
   log(`home ${((Date.now() - unlockedAt) / 1000).toFixed(1)} s after the unlock`);
-  const after = await book();
+  // Home can show before the core sends the book: it is busy with the engine's start.
+  let after = await book();
+  for (let i = 0; i < 20 && !after.length; i++) after = await book();
   // The payments are still there, from the wallet database.
   const records = (await fromCore([], 300)).states.send?.transactions ?? [];
   check(records.length === 3 && records.every((r) => r.status === 'confirmed'), `the records after the lock: ${JSON.stringify(records.map((r) => [r.kind, r.status]))}`);
@@ -1399,10 +1401,16 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
   // 10, 13. A lock: a connected page gets an empty list. A connect while locked waits: the request
   // window has the lock screen, and the question comes after the unlock. After it the connected
   // site has the same address, and the site that connects again gets its address of before.
+  await callOn(siteB, 'wallet_switchEthereumChain', [{ chainId: '0x7a69' }]);
   await siteB.evaluate(() => (window.events = []));
   await lock();
   await siteB.waitForFunction(() => window.events.some(([e, v]) => e === 'accounts' && v.length === 0), { timeout: 10_000, polling: 100 }).catch(() => check(false, 'a connected page did not get an empty accountsChanged at the lock'));
   await closePanels();
+  // A read waits for the unlock too, with no window: a page reads with no click. It is for the network that the site had.
+  const lockedRead = await ask(siteB, 'eth_blockNumber');
+  await new Promise((done) => setTimeout(done, 1_500));
+  check(!(await browser.pages()).some((p) => p.url().includes('/request.html')), 'a read of a page while locked opened the request window');
+  check(!(await eventsOf(siteB)).some(([e]) => e === 'chain') && (await callOn(siteB, 'eth_chainId')).result === '0x7a69', 'a lock changed the network of a page');
   const lockedConnect = await ask(siteA2, 'eth_requestAccounts');
   popup = await nextWindow();
   await popup.waitForSelector('[data-screen="unlock"]', { visible: true, timeout: 30_000 });
@@ -1414,6 +1422,8 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
   check(((await popup.$eval('.request', (el) => el.textContent)) ?? '').includes('Its address, as before'), 'the connect after the unlock does not say that the site had the address before');
   await popup.locator('.request .btn-primary').click();
   check(JSON.stringify((await answerOf(siteA2, lockedConnect)).result) === JSON.stringify([A]), 'the site that connected after the unlock did not get its address of before');
+  const heldRead = await answerOf(siteB, lockedRead);
+  check(heldRead.result === (await rpc('eth_blockNumber')), `a read that waited for the unlock got ${JSON.stringify(heldRead)}, not the local chain's`);
   check(JSON.stringify((await callOn(siteB, 'eth_accounts')).result) === JSON.stringify([B]), 'the connected site does not have its address after the unlock');
   await siteB.waitForFunction((b) => window.events.some(([e, v]) => e === 'accounts' && v[0] === b), { timeout: 10_000, polling: 100 }, B).catch(() => check(false, 'the connected page did not get its address again after the unlock'));
   log('a lock, a connect while locked, an unlock');
@@ -1642,7 +1652,7 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
   log('an address with no funds');
 
   // 9. The activity has the site's transactions, with the site's name and their state, also after a
-  // lock and an unlock. A locked wallet refuses a site's transaction with no question. The Send form
+  // lock and an unlock. While the wallet is locked a site's transaction waits, and its review comes after the unlock. The Send form
   // offers no contract and no receiver of a site's transaction.
   const activityRows = async () => {
     await view('Home', 'home');
@@ -1662,9 +1672,15 @@ window.dispatchEvent(new Event('eip6963:requestProvider'));
   await page.keyboard.press('Escape');
   await sheetGone();
   await lock();
-  const lockedTx = await callOn(siteT, 'eth_sendTransaction', [{ to: R, value: '0x1' }], 10_000);
-  check(lockedTx.code === 4100 && requestWindows().length === 0, `a locked wallet gave a site's transaction ${JSON.stringify(lockedTx)}`);
+  // The side panel has the lock screen already: no request window opens.
+  const lockedTx = await ask(siteT, 'eth_sendTransaction', [{ to: R, value: '0x1' }]);
+  const early = await answerOf(siteT, lockedTx, 1_500);
+  check(early.timeout && requestWindows().length === 0, `a locked wallet gave a site's transaction ${JSON.stringify(early)}`);
   await unlock(PASSWORD);
+  await questionIn('transaction');
+  await click('Reject', 'button', sheet);
+  await sheetGone();
+  check((await answerOf(siteT, lockedTx)).code === 4001, "the refusal of a transaction that waited for the unlock is not the site's answer");
   await screen('home', 180_000);
   const siteRowsAfter = await activityRows();
   check(siteRowsAfter.length === 4 && siteRowsAfter.every((r) => r.includes('site-a.test')), `after the unlock, the activity has the site's transactions as ${JSON.stringify(siteRowsAfter)}`);

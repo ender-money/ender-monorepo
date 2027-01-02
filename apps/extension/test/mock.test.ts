@@ -32,7 +32,7 @@ const use = (network?: string, index?: number): void => {
 const hear = (): boolean => dispatchEvent(Object.assign(new Event('storage'), { key: KEY }));
 const THEIRS = { status: 'locked', quickUnlock: true, accounts: [{ index: 0, address: '0xabc', label: 'Theirs', autoShield: false, createdAt: 0, archived: false }], active: 0, network: 'sepolia', networks: [], tokens: [], holdings: [], activity: [], sites: [], requests: [], nfts: [], hiddenNfts: [] };
 
-const { createMockWallet, FAILING_ADDRESS, MOCK_FEE, UNLISTED_USDC, WRONG_PASSWORD } = await import('../src/wallet/mock');
+const { createMockWallet, FAILING_ADDRESS, MOCK_FEE, SLOW_ADDRESS, UNLISTED_USDC, WRONG_PASSWORD } = await import('../src/wallet/mock');
 
 /** A payment as a screen makes it: the review, then the send of that review. */
 const pay = async (wallet: Wallet, draft: SendDraft): Promise<void> => wallet.transfers.send((await wallet.transfers.review({ kind: 'send', ...draft })).id);
@@ -114,9 +114,9 @@ const has = (wallet: ReturnType<typeof createMockWallet>, asset: string, network
 };
 
 /** An open wallet with the sample balances, and a wait for its one transaction to end. */
-const openWallet = async () => {
+const openWallet = async (pace = 0) => {
   stored.clear();
-  const wallet = createMockWallet(0);
+  const wallet = createMockWallet(pace);
   await wallet.vault.create('phrase', 'password');
   const settled = async () => {
     while (!['done', 'failed'].includes(wallet.transfers.getState().phase)) await new Promise((next) => setTimeout(next, 1));
@@ -297,7 +297,7 @@ test('a site connects only when the user says yes, with its own address, and onc
   expect(sample).toMatchObject([{ origin: 'https://app.uniswap.org', connected: true }]);
   const refused = ask('connect');
   wallet.sites.answer(refused.id, false);
-  expect(wallet.sites.getState()).toEqual({ sites: sample, requests: [], held: [], failed: [] });
+  expect(wallet.sites.getState()).toEqual({ sites: sample, requests: [], held: [], failed: [], waiting: [] });
 
   const signature = ask('sign');
   expect(signature).toMatchObject({ kind: 'sign', origin: 'https://app.example.org' });
@@ -495,6 +495,49 @@ test('a refused payment and a payment of too much change nothing', async () => {
   );
   expect(JSON.stringify(wallet.portfolio.getState())).toBe(before);
   expect(wallet.activity.getState().length).toBe(8);
+});
+
+test('the next transaction from an address goes out after its last one; another address does not wait', async () => {
+  const { wallet, settled } = await openWallet(0.02);
+  const phases: string[] = [];
+  wallet.transfers.subscribe(() => phases.push(wallet.transfers.getState().phase));
+  await pay(wallet, { from: 'public', to: SLOW_ADDRESS, token: null, amount: '0.01' });
+  while (wallet.transfers.getState().phase !== 'pending') await new Promise((r) => setTimeout(r));
+  await pay(wallet, { from: 'public', to: FAILING_ADDRESS, token: null, amount: '0.01' });
+  expect(wallet.transfers.getState().phase).toBe('waiting');
+  expect(wallet.sites.getState().waiting).toHaveLength(1);
+  expect(wallet.locker.getState().running).toBe('proving');
+  await expect(wallet.transfers.send((await wallet.transfers.review({ kind: 'send', from: 'public', to: FAILING_ADDRESS, token: null, amount: '0.01' })).id)).rejects.toThrow('Another transaction');
+  expect(await settled()).toMatchObject({ phase: 'failed' });
+  expect(wallet.sites.getState().waiting).toEqual([]);
+  expect(phases.slice(phases.indexOf('waiting')).includes('sending')).toBe(true);
+
+  // Another address, while the last one of the first still waits for its block.
+  wallet.transfers.clear();
+  const [first, second] = wallet.accounts.getState().accounts.map((a) => a.address) as [string, string];
+  await pay(wallet, { from: 'public', address: first, to: second, token: null, amount: '0.03' });
+  expect(await settled()).toMatchObject({ phase: 'done' });
+  wallet.transfers.clear();
+  await pay(wallet, { from: 'public', address: first, to: SLOW_ADDRESS, token: null, amount: '0.01' });
+  while (wallet.transfers.getState().phase !== 'pending') await new Promise((r) => setTimeout(r));
+  phases.length = 0;
+  await pay(wallet, { from: 'public', address: second, to: FAILING_ADDRESS, token: null, amount: '0.01' });
+  await settled();
+  expect(phases).not.toContain('waiting');
+  expect(wallet.activity.getState().some((a) => a.status === 'pending' && a.address === first)).toBe(true);
+
+  // A lock ends the one that waits: an unlock does not send it.
+  wallet.transfers.clear();
+  await pay(wallet, { from: 'public', address: first, to: '0x000000000000000000000000000000000000bEEF', token: null, amount: '0.01' });
+  expect(wallet.transfers.getState().phase).toBe('waiting');
+  const out = wallet.activity.getState().length;
+  wallet.vault.lock();
+  expect(wallet.transfers.getState()).toMatchObject({ phase: 'idle', draft: null });
+  await wallet.vault.unlock('correct horse');
+  while (wallet.activity.getState().some((a) => a.status === 'pending')) await new Promise((r) => setTimeout(r));
+  await new Promise((r) => setTimeout(r, 100));
+  expect(wallet.activity.getState()).toHaveLength(out);
+  expect(wallet.sites.getState().waiting).toEqual([]);
 });
 
 test("a move takes from one balance and gives to the other, less RAILGUN's fee into the private balance", async () => {

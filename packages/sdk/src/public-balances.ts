@@ -143,13 +143,11 @@ export const readAll = (provider: Reader, assets: Array<{ token: string | null; 
 
 /** How long a network's read can take, by where the requests go: a mixnet is slower. In ms. */
 export type ReadLimits = {
-  /** After this time with no answer, the next RPC of the network is asked too. */
-  stall: number;
   /** After this time, the network's read failed. An answer that comes later still counts. */
   read: number;
 };
-const DIRECT: ReadLimits = { stall: 3_000, read: 15_000 };
-const MIXNET: ReadLimits = { stall: 10_000, read: 30_000 };
+const DIRECT: ReadLimits = { read: 15_000 };
+const MIXNET: ReadLimits = { read: 30_000 };
 /** The time for a mixnet to connect does not count in `read`, up to this limit. */
 const CONNECT_MS = 120_000;
 /** A network that failed is read again after this time, which doubles at each failure in a row. */
@@ -379,7 +377,7 @@ export const createPublicBalances = ({
       late = true;
       publish(error);
     };
-    readers = addresses.map(() => readerFor(n, limit().stall));
+    readers = addresses.map(() => readerFor(n));
     // The limit is asked at each step: the user can change the mode, and the mixnet can still connect.
     const watch = (last: number, waited: number, connected: number): void => {
       const step = Math.max(10, Math.min(500, limit().read / 10));

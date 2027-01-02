@@ -4,7 +4,7 @@
  * here, so that tests can prove them.
  */
 import { fromUnits } from '@ender/design';
-import { PERMIT2, SendError, mayStillArrive, type PayPreview, type SendPreview, type TxRecord } from '@ender/sdk';
+import { PERMIT2, SendError, mayStillArrive, type PayPreview, type SendPreview, type SendState, type TxRecord } from '@ender/sdk';
 import { CONTRACTS } from '@ender/swap';
 
 import type { Place, Review, Transfer } from '../wallet';
@@ -75,8 +75,11 @@ export type Running = {
   draft: (Transfer & Required<Place>) | null;
   /** An approve before a make private: the allowance, in whole tokens. */
   approve: string | null;
-  /** `proving`: a private spend's proof, on this device, with its `progress` from 0 to 1. */
-  phase: 'idle' | 'proving' | 'sending' | 'sent' | 'failed';
+  /**
+   * `proving`: a private spend's proof, on this device, with its `progress` from 0 to 1. `waiting`:
+   * the last transaction of the address that pays is not in a block yet (`SendState.waiting`).
+   */
+  phase: 'idle' | 'proving' | 'waiting' | 'sending' | 'sent' | 'failed';
   progress: number | null;
   error: string | null;
   /** A failure after which the spend can still arrive (`outcomeOf`). */
@@ -86,6 +89,10 @@ export type Running = {
   id: string | null;
 };
 export const IDLE: Running = { draft: null, approve: null, phase: 'idle', progress: null, error: null, unclear: false, hash: null, id: null };
+
+/** True when the next transaction from the address that pays this one waits for that address's last one. */
+export const waitsOf = (p: Pick<SendPreview, 'chainId' | 'fromAddress'>, state: Pick<SendState, 'waiting'>): boolean =>
+  !!state.waiting?.some((w) => w.chainId === p.chainId && w.account === p.fromAddress?.toLowerCase());
 
 /** The record of a transaction that the network has: by its ID, or by its hash when the history did not have it at the send. */
 export const recordOf = <T extends { id: string; hash: string | null }>(r: Pick<Running, 'id' | 'hash'>, records: T[]): T | undefined =>

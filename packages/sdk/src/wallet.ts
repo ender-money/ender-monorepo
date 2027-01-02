@@ -50,7 +50,7 @@ export type WalletOptions = {
   deleteSql: DeleteSql;
   /** The app database's key from the phrase (`appDbKeyFromPhrase`): the session opens it at each unlock. None: the host opens it (`openApp`). */
   appKey?: (phrase: string) => string;
-  /** Keyed RPCs from the build, by network key: first for their network. */
+  /** Keyed RPCs from the build, by network key, in place of the network's own. */
   rpcOverrides?: Record<string, string[]>;
   /** The testnets show at first (a test host); the user's setting then holds. */
   showTestnets?: boolean;

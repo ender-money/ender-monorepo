@@ -1154,6 +1154,12 @@ html .app > .layer.over, .layer.over .receive-in { background: none; }
 .request { flex: 1 1 auto; min-height: 0; }
 .request-details { overflow-y: auto; scrollbar-width: none; padding: 4px 20px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .request-actions { flex: none; margin-top: auto; display: grid; gap: 12px; border-top: 1px solid var(--line); padding: 14px 20px 18px; }
+/* A warning with danger that is out of view: one more line on the bar, which grows up. The buttons keep their place. */
+.request-danger { display: flex; align-items: center; gap: 10px; font: 500 var(--size-body)/20px var(--font-ui); color: var(--negative); animation: fade var(--time-state); }
+.request-danger::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--negative); flex: none; }
+.request-danger > span { flex: 1; min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.request-danger > .link { flex: none; }
+.notice:focus { outline: none; }
 /* The host always shows whole. It breaks after a dot; a part longer than the line breaks anywhere. A very
    long one is one small block of text, with no empty line ends, so that the question below keeps its place. */
 .request-host { position: relative; display: block; flex: none; padding: 14px 20px 16px; }
@@ -1265,6 +1271,7 @@ html .app > .layer.over, .layer.over .receive-in { background: none; }
 .caution::before { content: ''; align-self: flex-start; width: 6px; height: 6px; margin-top: 6px; border-radius: 50%; background: var(--warning); flex: none; }
 .caution > span:first-of-type { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 .chain { display: grid; gap: 6px; }
+.chain + [data-links] { margin-top: 12px; }
 .chain-line { display: flex; align-items: center; gap: 8px; font: 500 var(--size-body)/18px var(--font-ui); }
 .chain-line > .icon { flex: none; color: var(--fg-2); }
 .chain-line > span:not(.sr) { min-width: 0; }

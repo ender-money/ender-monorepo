@@ -8,13 +8,13 @@ import { addressKindText, feeUsd, fromUnits, rounded, short, toUnits } from '@en
 import type { AddressKind } from '@ender/design';
 import { useStore } from '@ender/react';
 
-import { accountFor, choiceOf, countOf, findAccounts, sameToken, sourcesOf } from '../send';
+import { accountFor, choiceOf, countOf, findAccounts, sameReceiver, sameToken, sourcesOf } from '../send';
 import type { Asset, Choice, Source } from '../send';
-import { Card, Field, Icon, IconButton, Num, Row, Sigil, Signed, TokenMark, Usd, lessMotion } from '../ui';
+import { Card, Caution, Field, Icon, IconButton, Num, Row, Sigil, Signed, TokenMark, Usd, lessMotion } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
 import { PRIVATE, useWallet } from '../wallet';
 import type { TokenInfo } from '../wallet';
-import { listedAddresses, publicAddresses } from '../wallet/addresses';
+import { listedAddresses, publicAddresses, sameName } from '../wallet/addresses';
 import type { PublicAddress } from '../wallet/addresses';
 import { AccountLine, PrivateMark, TokenNote } from './parts';
 
@@ -54,8 +54,32 @@ export const useSources = () => {
     /** The address in use: the first choice where a form needs one public address. */
     inUse: accounts.find((a) => a.index === active)?.address,
     /** One transaction is signed and sent at a time: the user can leave the screen of one that runs. */
-    busy: phase === 'proving' || phase === 'sending',
+    busy: phase === 'proving' || phase === 'waiting' || phase === 'sending',
   };
+};
+
+/**
+ * The warning that a payment links two of the wallet's own public addresses: accounts and addresses
+ * of sites, and also one that the lists do not show now. Only a warning: the user can still send.
+ * `paid`: what it did, for the sentence. `escape`: Railgun can carry it, and keeps the two apart.
+ */
+export const LinksOwn = ({ from, to, paid = 'paid', escape }: { from: string; to: string; paid?: string; escape: boolean }) => {
+  const wallet = useWallet();
+  const { accounts } = useStore(wallet.accounts);
+  const { sites } = useStore(wallet.sites);
+  const all = publicAddresses(accounts, sites);
+  const payer = all.find((a) => sameReceiver(a.address, from));
+  const receiver = all.find((a) => sameReceiver(a.address, to));
+  if (!payer || !receiver) return null;
+  // Two with one name: the addresses say which one is which.
+  const nameOf = (a: PublicAddress): string => (sameName(all, a) ? short(a.address) : a.label);
+  return (
+    <div data-links>
+      <Caution>
+        This links two of your accounts. Anyone can see that {nameOf(payer)} {paid} {nameOf(receiver)}.{escape && ' To keep them apart, send through Railgun.'}
+      </Caution>
+    </div>
+  );
 };
 
 /** A text that can still become an address or a name: the user is typing it. */

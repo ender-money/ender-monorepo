@@ -44,7 +44,8 @@ const ADDED: NetworkInfo = { ...SEPOLIA, key: 'custom-31337', chainId: 31337, bu
 /** The RAILGUN contract of the fake engine's call: an address with no code, so any call to it succeeds. */
 const PROXY = Wallet.createRandom().address;
 
-const store = <S>(state: S): Store<S> => ({ getState: () => state, subscribe: () => () => {} });
+/** `hold`: what the network list has too. */
+const store = <S>(state: S): Store<S> & { hold(): () => void } => ({ getState: () => state, subscribe: () => () => {}, hold: () => () => {} });
 
 const memorySql = (): OpenSql => {
   const files = new Map<string, Database>();

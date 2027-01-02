@@ -1,12 +1,12 @@
-import { JsonRpcProvider, TypedDataEncoder, VoidSigner, getAddress, getBytes, hexlify, isHexString, randomBytes, toUtf8String, type TransactionRequest } from 'ethers';
+import { type JsonRpcProvider, TypedDataEncoder, VoidSigner, getAddress, getBytes, hexlify, isHexString, randomBytes, toUtf8String, type TransactionRequest } from 'ethers';
 
 import { SIMPLE_7702_ACCOUNT, delegationOf, priceBatch, type PricedBatch } from './batch';
 
 import type { SharedSql } from './db';
-import { BUILT_IN_NETWORKS, shownNetworks, type NetworkInfo, type NetworksState } from './networks';
+import { BUILT_IN_NETWORKS, shownNetworks, type HeldNetworks, type NetworkInfo } from './networks';
 import type { Store } from './ports';
-import { providerFor } from './rpc';
-import { SendError, type SendService, type TrackEntry } from './send';
+import { providerFor, rpcErrorOf } from './rpc';
+import { SendError, inTime, receiptStatus, type SendService, type TrackEntry } from './send';
 import type { WalletService } from './session';
 import { siteKey, type SitesService, type Verification } from './sites';
 import { previewCalls, type TxPreview } from './tx-preview';
@@ -109,7 +109,7 @@ export type SiteRequestsService = Store<SiteRequestsState> &
   };
 
 /** Reads that go to the site's network as they are (Canon's list). */
-const READ_METHODS = new Set([
+export const READ_METHODS: ReadonlySet<string> = new Set([
   'eth_blockNumber', 'eth_call', 'eth_estimateGas', 'eth_feeHistory', 'eth_gasPrice', 'eth_getBalance',
   'eth_getBlockByHash', 'eth_getBlockByNumber', 'eth_getCode', 'eth_getLogs', 'eth_getStorageAt',
   'eth_getTransactionByHash', 'eth_getTransactionCount', 'eth_getTransactionReceipt', 'eth_maxPriorityFeePerGas',
@@ -239,33 +239,22 @@ const signedTypes = (d: TypedData): TypedData['types'] => {
   return Object.fromEntries(kept);
 };
 
-type RpcErrorBody = { code?: unknown; message?: unknown; data?: unknown };
-/** The RPC's own JSON-RPC error in an ethers error (ethers puts it in one of three places), or null when the RPC did not answer. */
+/** The RPC's own JSON-RPC error, as the site gets it, or null when the RPC did not answer. */
 const rpcError = (e: unknown): ProviderError | null => {
-  const x = e as { error?: RpcErrorBody; info?: { error?: RpcErrorBody; info?: { error?: RpcErrorBody } } };
-  const r = x?.info?.error ?? x?.error ?? x?.info?.info?.error;
-  return r && typeof r.code === 'number' ? new ProviderError(r.code, String(r.message ?? 'The RPC refused the request.'), r.data) : null;
+  const r = rpcErrorOf(e);
+  return r && new ProviderError(r.code, r.message, r.data);
 };
 
-/**
- * A read on the network's RPCs, in order: the next one only when one does not answer. An RPC's own
- * error (a revert, with its data) goes back to the site as it is.
- */
+/** A read on the network's RPC. Its own error (a revert, with its data) goes back to the site as it is. */
 const read = async (n: NetworkInfo, method: string, params: unknown[]): Promise<unknown> => {
-  let last: unknown;
-  for (const url of n.rpcUrls) {
-    const provider = new JsonRpcProvider(url, n.chainId, { staticNetwork: true, batchMaxCount: 1 });
-    try {
-      return await provider.send(method, params);
-    } catch (e) {
-      const rpc = rpcError(e);
-      if (rpc) throw rpc;
-      last = e;
-    } finally {
-      provider.destroy();
-    }
+  const provider = providerFor(n, 1);
+  try {
+    return await provider.send(method, params);
+  } catch (e) {
+    throw rpcError(e) ?? new ProviderError(-32603, `The network did not answer: ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}`);
+  } finally {
+    provider.destroy();
   }
-  throw new ProviderError(-32603, `The network did not answer: ${(last instanceof Error ? last.message : String(last)).slice(0, 120)}`);
 };
 
 /** The site's transaction with its gas limit and fees (the site's, else the network's); its nonce only when the site gave one. An RPC's refusal (a revert in the estimate) goes back to the site. */
@@ -290,7 +279,7 @@ export const createSiteRequests = ({
   send,
 }: {
   sites: Pick<SitesService, 'getState' | 'preview' | 'connect' | 'disconnect' | 'signer'>;
-  networks: Store<NetworksState>;
+  networks: HeldNetworks;
   send: Pick<SendService, 'submit' | 'getState' | 'nonces'>;
 }): SiteRequestsService => {
   let state: SiteRequestsState = { phase: 'locked', requests: [], sending: 0 };
@@ -324,16 +313,16 @@ export const createSiteRequests = ({
   /**
    * The site's network: the active one when the site first asks, kept when the active one changes.
    * A network that no longer shows (the user turned test networks off): the active one again, and
-   * the host tells the site `chainChanged`.
+   * the host tells the site `chainChanged`. Not kept before the list is read: it then has the
+   * built-in networks only, and the first of them is not the one that the user chose.
    */
   const chainFor = (origin: string): number | null => {
-    let c = chains.get(origin);
-    if (c == null || !network(c)) {
-      const active = networks.getState().active;
-      if (!active) return null;
-      chains.set(origin, (c = active.chainId));
-    }
-    return c;
+    const c = chains.get(origin);
+    if (c != null && network(c)) return c;
+    const { active, phase } = networks.getState();
+    if (!active) return null;
+    if (state.phase === 'ready' && phase === 'ready') chains.set(origin, active.chainId);
+    return active.chainId;
   };
   const connected = (origin: string) => sites.getState().sites.find((x) => x.origin === origin && x.connected) ?? null;
 
@@ -421,7 +410,7 @@ export const createSiteRequests = ({
       generation++;
       for (const p of pending.values()) p.reject(new ProviderError(4100, 'Ender locked.'));
       pending.clear();
-      // An old approval that is stuck on an RPC does not hold the next unlock's.
+      // An old approval that is stuck on its RPC does not hold the next unlock's.
       send.nonces.reset();
       chains = new Map();
       bundles = new Map();
@@ -437,6 +426,13 @@ export const createSiteRequests = ({
       if (!origin) throw new ProviderError(-32602, 'That is not a site.');
       const params = Array.isArray(call.params) ? call.params : [];
       const since = generation;
+      // Just after an unlock the list is still read: until then it has the built-in networks with their
+      // own RPCs, and not the user's. A site's page often asks at once.
+      while (state.phase === 'ready' && ['closed', 'opening'].includes(networks.getState().phase)) {
+        await new Promise((ok) => setTimeout(ok, 50));
+        if (generation !== since) throw new ProviderError(4100, 'Ender locked.');
+      }
+      if (state.phase === 'ready' && networks.getState().phase === 'error') throw new ProviderError(-32603, 'The network list did not open.');
       const chainId = meta.chainId ?? chainFor(origin);
       if (chainId == null) throw new ProviderError(4902, 'Add a network in Ender first.');
       // A network that the request names (WalletConnect) must show too: a session from before the
@@ -591,20 +587,30 @@ export const createSiteRequests = ({
           if (!n) throw new ProviderError(4902, 'Ender does not have the network of those calls.');
           // No hash yet: the approval is still signing or sending it.
           const r = b.hash ? ((await read(n, 'eth_getTransactionReceipt', [b.hash])) as RpcReceipt | null) : null;
-          // The history's watch found that no RPC knows the transaction: it will not be mined.
-          const dropped = !r && !!b.hash && send.getState().transactions.some((t) => t.chainId === b.chainId && t.hash === b.hash && t.status === 'failed' && t.blockNumber === null);
+          // Not as it must be: no answer.
+          const ok = r && (r.transactionHash === b.hash ? receiptStatus(r) : undefined);
+          if (ok === undefined) throw new ProviderError(-32603, 'The network did not answer.');
+          // Another transaction has its nonce, in a final block: it will not be mined.
+          const dropped =
+            !r &&
+            !!b.hash &&
+            send.getState().transactions.some(
+              (t) => t.chainId === b.chainId && t.status !== 'pending' && t.final === undefined && (t.hash === b.hash ? t.blockNumber === null : !!t.others?.includes(b.hash!)),
+            );
           // 100: pending; 200: confirmed; 400: not on the chain, and not sent again; 500: the transaction reverted, and with it every call.
           return {
             version: '2.0.0',
             id,
             chainId: `0x${b.chainId.toString(16)}`,
             atomic: true,
-            status: dropped ? 400 : !r ? 100 : r.status === '0x1' ? 200 : 500,
+            status: dropped ? 400 : !r ? 100 : ok ? 200 : 500,
             ...(r ? { receipts: [{ logs: r.logs.map((l) => ({ address: l.address, data: l.data, topics: l.topics })), status: r.status, blockHash: r.blockHash, blockNumber: r.blockNumber, gasUsed: r.gasUsed, transactionHash: r.transactionHash }] } : {}),
           };
         }
       }
       if (READ_METHODS.has(call.method)) {
+        // Locked, the list does not have the user's RPCs: a host that can wait holds the read until the unlock.
+        if (state.phase !== 'ready') throw new ProviderError(4100, 'Unlock Ender first.');
         const n = network(chainId);
         if (!n) throw new ProviderError(4902, 'Ender does not have the site’s network.');
         return read(n, call.method, params);
@@ -644,12 +650,23 @@ export const createSiteRequests = ({
           p.resolve(signature);
           return null;
         }
-        const n = network(request.chainId);
-        if (!n) throw new ProviderError(4902, 'Ender does not have the site’s network.');
-        const provider = providerFor(n);
+        /** The network as it is now: the user can remove it, or change its RPC, while the transaction waits. */
+        const here = (): NetworkInfo => {
+          const n = network(request.chainId);
+          if (!n) throw new ProviderError(4902, 'Ender does not have the site’s network. Nothing was sent.');
+          return n;
+        };
+        const ask = async <T>(run: (p: JsonRpcProvider) => Promise<T>): Promise<T> => {
+          const provider = providerFor(here());
+          return run(provider).finally(() => provider.destroy());
+        };
+        here();
+        // The network stays in the list until the transaction is out.
+        const release = networks.hold(request.chainId);
         set({ sending: state.sending + 1 });
+        // The minute starts at the user's yes.
+        const until = send.nonces.until();
         try {
-          const wallet = signer.connect(provider);
           const batch = request.kind === 'calls' ? (p.payload as { id: string; priced: PricedBatch }) : null;
           // This unlock's list, and this approval's own entry in it: a later unlock's is not this one's to change.
           const book = bundles;
@@ -664,29 +681,32 @@ export const createSiteRequests = ({
           // In turn with what else goes out from this address: the site's other approvals, and the user's own sends.
           const run = send.nonces.turn(request.chainId, request.address, async () => {
             live();
-            // The nonce only: the gas and the fees are the ones that the user saw.
-            const tx = await wallet.populateTransaction(given);
             // A nonce that the site chose is for its own transactions, never for one that the user sent: the question does not say that.
-            const latest = await provider.getTransactionCount(request.address, 'latest');
             if (given.nonce != null) {
               const nonce = Number(given.nonce);
               // In a block already: the network would refuse it, and a count that is wrong must not let it by.
-              if (nonce < latest) throw new ProviderError(-32603, `The nonce ${nonce} is used already. Nothing was sent.`);
+              if (nonce < (await ask((p) => p.getTransactionCount(request.address, 'latest')))) throw new ProviderError(-32603, `The nonce ${nonce} is used already. Nothing was sent.`);
               if (await send.nonces.holdsBack(request.chainId, request.address, nonce)) throw new ProviderError(-32603, `Another transaction of this address still uses the nonce ${nonce} or a later one. Nothing was sent.`);
             }
             // A batch takes two nonces: its own, and its authorization's (the next one).
-            if (given.nonce == null) tx.nonce = await send.nonces.next(request.chainId, request.address, { latest, pending: Number(tx.nonce) }, batch ? 2 : 1);
+            const nonce = given.nonce ?? (await send.nonces.next(request.chainId, request.address, batch ? 2 : 1, until));
+            live();
+            // The nonce only: the gas and the fees are the ones that the user saw.
+            const tx = await ask((p) => signer.connect(p).populateTransaction({ ...given, nonce }));
             if (batch) {
               // The address's code now: an authorization would replace a delegation that other software set after the question.
-              const now = delegationOf(await provider.getCode(request.address));
+              const now = delegationOf(await ask((p) => p.getCode(request.address)));
               if (now !== 'none' && now !== 'ours') throw new ProviderError(5760, 'The site address’s code changed (another delegation, or a contract). Nothing was sent.');
               // A delegation that the question did not show (it was cleared since): not without a new question.
               if (now === 'none' && request.kind === 'calls' && !request.delegates) throw new ProviderError(5760, 'The site address’s delegation was cleared since the question, and this batch would set it again. Nothing was sent: ask again.');
               // The address is the authority and the sender: the chain takes the transaction's nonce first.
-              tx.authorizationList = [await wallet.authorize({ address: SIMPLE_7702_ACCOUNT, nonce: BigInt(tx.nonce!) + 1n, chainId: BigInt(request.chainId) })];
+              tx.authorizationList = [await signer.authorize({ address: SIMPLE_7702_ACCOUNT, nonce: BigInt(tx.nonce!) + 1n, chainId: BigInt(request.chainId) })];
             }
             live();
-            const signed = await wallet.signTransaction(tx);
+            // Signed, it goes out: this is the last moment to stop it.
+            const n = here();
+            inTime(until);
+            const signed = await signer.signTransaction(tx);
             live();
             // `submit` takes them before the broadcast, with no wait after the check: a lock now cannot let another unlock take them.
             const nonces = batch ? [Number(tx.nonce), Number(tx.nonce) + 1] : [Number(tx.nonce)];
@@ -694,7 +714,7 @@ export const createSiteRequests = ({
             const entry: TrackEntry = { chainId: request.chainId, kind: 'site', to: batch ? request.address : (request as { to: string | null }).to, token: null, symbol: n.nativeCurrency.symbol, decimals: n.nativeCurrency.decimals, amount: batch ? batch.priced.value.toString() : (request as { value: string }).value, nonces };
             // No clear answer: it can still arrive. The site gets its hash, and the history shows it as
             // pending, so that nobody sends it again after an error.
-            return (await send.submit(n, signed, entry, request.address, 'site')).hash;
+            return (await send.submit(n, signed, entry, request.address, 'site', until)).hash;
           });
           let sent: string;
           try {
@@ -708,7 +728,7 @@ export const createSiteRequests = ({
           p.resolve(batch ? { id: batch.id } : sent);
           return null;
         } finally {
-          provider.destroy();
+          release();
           // A lock set it to 0, and a later unlock counts its own.
           if (generation === mine) set({ sending: state.sending - 1 });
         }

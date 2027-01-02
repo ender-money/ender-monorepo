@@ -1,4 +1,4 @@
-import { AbiCoder, Interface, JsonRpcProvider, getAddress, hexlify, keccak256, randomBytes, toQuantity, type Authorization } from 'ethers';
+import { AbiCoder, Interface, getAddress, hexlify, keccak256, randomBytes, toQuantity, type Authorization } from 'ethers';
 
 import type { AccountsService } from './accounts';
 import { ENTRY_POINT_V09, SIMPLE_7702_ACCOUNT, SIMPLE_7702_ACCOUNT_CODE_HASH, delegationOf, designator, type Delegation } from './eip7702';
@@ -50,7 +50,7 @@ const UNREACHABLE_NONCE = 1n << 62n;
 export type Authorizer = { address: string; authorize(auth: { address: string; nonce: bigint; chainId: bigint }): Promise<Authorization> };
 
 /**
- * The batch's gas, on the network's RPCs in turn: `eth_estimateGas` with the address's code set to
+ * The batch's gas, on the network's RPC: `eth_estimateGas` with the address's code set to
  * the delegation (a state override), and the authorization's gas. An RPC must show first that it
  * applies the override, for a call (`entryPoint()` on the address answers EntryPoint v0.9 only on the
  * account's code) and for an estimate (code that reverts makes it fail). One that ignores it would
@@ -63,56 +63,49 @@ export type Authorizer = { address: string; authorize(auth: { address: string; n
  * a small estimate ran out of gas. That estimate counts only when the RPC shows that it runs the
  * authorization (the same estimate of a call to code that reverts must fail), and when it is above
  * the one with the override: an RPC that drops the nonce override does not apply the
- * authorization, and estimates a call to an address with no code. An RPC whose type 4 estimate
- * fails or does not count gives way to the next one; with none, no batch (a fixed price of the
- * authorization is what ran out of gas). The gas is at least the estimate with the override and 25,000.
+ * authorization, and estimates a call to an address with no code. With an RPC whose type 4
+ * estimate fails or does not count there is no batch (a fixed price of the authorization is what ran
+ * out of gas). The gas is at least the estimate with the override and 25,000.
  */
 const estimateAsDelegated = async (n: NetworkInfo, tx: { from: string; to: string; data: string; value: string }, signer: Authorizer): Promise<bigint> => {
   const override = { [tx.from]: { code: designator(SIMPLE_7702_ACCOUNT) } };
-  let last: unknown = new Error('No RPC of this network takes a state override, which a batch needs for its estimate.');
-  const noAuthorization = new Error('No RPC of this network estimates a batch with its authorization (type 4), which its gas needs.');
-  for (const url of n.rpcUrls) {
-    const p = new JsonRpcProvider(url, n.chainId, { staticNetwork: true, batchMaxCount: 1 });
-    try {
-      const probe = (await p.send('eth_call', [{ from: tx.from, to: tx.from, data: ACCOUNT.encodeFunctionData('entryPoint') }, 'latest', override])) as string;
-      const entry = probe.length === 66 ? (AbiCoder.defaultAbiCoder().decode(['address'], probe)[0] as string) : null;
-      if (entry !== ENTRY_POINT_V09) continue;
-      // And for an estimate (an RPC can take the override for a call and not for an estimate): with
-      // code that always reverts, the estimate must fail.
-      const ignores = await p.send('eth_estimateGas', [{ from: tx.from, to: tx.from, data: '0x' }, 'latest', { [tx.from]: { code: REVERTS } }]).then(
-        () => true,
-        () => false,
+  const noOverride = new Error('The RPC of this network takes no state override, which a batch needs for its estimate.');
+  const noAuthorization = new Error('The RPC of this network does not estimate a batch with its authorization (type 4), which its gas needs.');
+  const p = providerFor(n, 1);
+  try {
+    const probe = (await p.send('eth_call', [{ from: tx.from, to: tx.from, data: ACCOUNT.encodeFunctionData('entryPoint') }, 'latest', override])) as string;
+    const entry = probe.length === 66 ? (AbiCoder.defaultAbiCoder().decode(['address'], probe)[0] as string) : null;
+    if (entry !== ENTRY_POINT_V09) throw noOverride;
+    // And for an estimate (an RPC can take the override for a call and not for an estimate): with
+    // code that always reverts, the estimate must fail.
+    const ignores = await p.send('eth_estimateGas', [{ from: tx.from, to: tx.from, data: '0x' }, 'latest', { [tx.from]: { code: REVERTS } }]).then(
+      () => true,
+      () => false,
+    );
+    if (ignores) throw noOverride;
+    const delegated = BigInt((await p.send('eth_estimateGas', [tx, 'latest', override])) as string);
+    /** A type 4 estimate of `data`, with an authorization at a nonce that the override makes valid; null when it fails. */
+    const asSent = async (data: string, more: Record<string, { code: string }> = {}): Promise<bigint | null> => {
+      const nonce = UNREACHABLE_NONCE + BigInt(hexlify(randomBytes(7)));
+      // The sender takes its nonce first: the authorization's is the next one.
+      const a = await signer.authorize({ address: SIMPLE_7702_ACCOUNT, nonce: nonce + 1n, chainId: BigInt(n.chainId) });
+      // Numbers with no leading zeros, `r` and `s` too: geth refuses others, which is one signature in eight.
+      const authorization = { chainId: toQuantity(a.chainId), address: a.address, nonce: toQuantity(a.nonce), yParity: toQuantity(a.signature.yParity), r: toQuantity(a.signature.r), s: toQuantity(a.signature.s) };
+      return p.send('eth_estimateGas', [{ ...tx, data, type: '0x4', authorizationList: [authorization] }, 'latest', { [tx.from]: { nonce: toQuantity(nonce) }, ...more }]).then(
+        (v: string) => BigInt(v),
+        () => null,
       );
-      if (ignores) continue;
-      const delegated = BigInt((await p.send('eth_estimateGas', [tx, 'latest', override])) as string);
-      /** A type 4 estimate of `data`, with an authorization at a nonce that the override makes valid; null when it fails. */
-      const asSent = async (data: string, more: Record<string, { code: string }> = {}): Promise<bigint | null> => {
-        const nonce = UNREACHABLE_NONCE + BigInt(hexlify(randomBytes(7)));
-        // The sender takes its nonce first: the authorization's is the next one.
-        const a = await signer.authorize({ address: SIMPLE_7702_ACCOUNT, nonce: nonce + 1n, chainId: BigInt(n.chainId) });
-        const authorization = { chainId: toQuantity(a.chainId), address: a.address, nonce: toQuantity(a.nonce), yParity: toQuantity(a.signature.yParity), r: a.signature.r, s: a.signature.s };
-        return p.send('eth_estimateGas', [{ ...tx, data, type: '0x4', authorizationList: [authorization] }, 'latest', { [tx.from]: { nonce: toQuantity(nonce) }, ...more }]).then(
-          (v: string) => BigInt(v),
-          () => null,
-        );
-      };
-      // The RPC must show that it runs the authorization: a call to code that reverts fails only on
-      // the account's code (with no code at the address, the transaction does nothing, and succeeds).
-      const reverter = getAddress(hexlify(randomBytes(20)));
-      const runs = (await asSent(ACCOUNT.encodeFunctionData('executeBatch', [[[reverter, 0n, '0x']]]), { [reverter]: { code: REVERTS } })) === null;
-      const sent = runs ? await asSent(tx.data) : null;
-      if (sent === null || sent <= delegated) {
-        last = noAuthorization;
-        continue;
-      }
-      return sent > delegated + AUTHORIZATION_GAS ? sent : delegated + AUTHORIZATION_GAS;
-    } catch (e) {
-      last = e;
-    } finally {
-      p.destroy();
-    }
+    };
+    // The RPC must show that it runs the authorization: a call to code that reverts fails only on
+    // the account's code (with no code at the address, the transaction does nothing, and succeeds).
+    const reverter = getAddress(hexlify(randomBytes(20)));
+    const runs = (await asSent(ACCOUNT.encodeFunctionData('executeBatch', [[[reverter, 0n, '0x']]]), { [reverter]: { code: REVERTS } })) === null;
+    const sent = runs ? await asSent(tx.data) : null;
+    if (sent === null || sent <= delegated) throw noAuthorization;
+    return sent > delegated + AUTHORIZATION_GAS ? sent : delegated + AUTHORIZATION_GAS;
+  } finally {
+    p.destroy();
   }
-  throw last;
 };
 
 /** A batch as one transaction to the address itself, priced: what the preview shows and the send signs. */

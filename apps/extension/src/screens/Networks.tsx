@@ -18,11 +18,12 @@ export const Networks = () => {
   const wallet = useWallet();
   const nav = useNav();
   const fail = useFail();
-  const { networks, showTestnets, removedDefaults, hiddenTestnetIds = [], hiddenSavedTestnets = 0 } = useStore(wallet.networks);
+  const { networks, showTestnets, busy, removedDefaults, hiddenTestnetIds = [], hiddenSavedTestnets = 0 } = useStore(wallet.networks);
   const removed = BUILT_IN_NETWORKS.filter((n) => removedDefaults?.includes(n.key) && (showTestnets || !n.isTestnet));
   const { tokens, holdings, loading } = useStore(wallet.portfolio);
   const [open, setOpen] = useState<string | null>(null);
   const [browse, setBrowse] = useState(false);
+  const sending = showTestnets ? networks.find((n) => n.isTestnet && busy?.includes(n.chainId)) : undefined;
   const chosen = networks.find((n) => n.key === open);
   const close = () => setOpen(null);
 
@@ -32,8 +33,9 @@ export const Networks = () => {
         <div className="net-page">
           <SectionHeader
             title="My networks"
-            action={<span className="sec-switch">Testnets <Switch label="Show testnets" checked={showTestnets} onChange={(on) => void wallet.networks.setShowTestnets(on).catch(fail)} /></span>}
+            action={<span className="sec-switch">Testnets <Switch label="Show testnets" checked={showTestnets} disabled={!!sending} onChange={(on) => void wallet.networks.setShowTestnets(on).catch(fail)} /></span>}
           />
+          {sending && <p className="caption" role="status">{whileSending(sending)}</p>}
           {!!hiddenSavedTestnets && (
             <p className="caption" role="status">
               {hiddenSavedTestnets} {hiddenSavedTestnets === 1 ? 'testnet' : 'testnets'} hidden.{' '}
@@ -84,6 +86,9 @@ export const Networks = () => {
     </>
   );
 };
+
+/** Why a network cannot go now. */
+const whileSending = (n: Network): string => `A transaction on ${n.shortName} is being sent. You can remove this network after that.`;
 
 const PAGE = 30;
 
@@ -164,6 +169,7 @@ const NetworkDetails = ({ network: n, onClose }: { network: Network; onClose: ()
   const [confirm, setConfirm] = useState<'remove' | 'restore' | null>(null);
   const { mode } = useStore(wallet.rpc);
   const defaults = BUILT_IN_NETWORKS.find((d) => d.chainId === n.chainId);
+  const sending = !!useStore(wallet.networks).busy?.includes(n.chainId);
   const pending = useStore(wallet.activity).some((a) => a.network === n.key && a.status === 'pending');
   const change = (action: 'restore' | 'remove'): void => {
     setBusy(true);
@@ -183,7 +189,8 @@ const NetworkDetails = ({ network: n, onClose }: { network: Network; onClose: ()
       </div>
       <Button size="lg" block disabled={busy} onClick={() => { onClose(); nav.go({ name: 'add-network', edit: n }); }}>Edit network</Button>
       {n.builtIn && <Button variant="secondary" block disabled={busy} onClick={() => setConfirm('restore')}>Reset to defaults</Button>}
-      <Button variant="danger" block disabled={busy} onClick={() => setConfirm('remove')}>
+      {sending && <p className="caption" role="status">{whileSending(n)}</p>}
+      <Button variant="danger" block disabled={busy || sending} onClick={() => setConfirm('remove')}>
         Remove the network
       </Button>
       {confirm && (

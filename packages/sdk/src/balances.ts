@@ -5,6 +5,7 @@ import type { BalancesEvent, PendingNote, TxidStatus, WalletInfo } from './engin
 import { engineKey, engineStoreKey, normaliseMnemonic } from './keys';
 import { RAILGUN_NETWORKS, shownNetworks, type NetworkInfo, type NetworksState } from './networks';
 import type { Engine, Store } from './ports';
+import { rpcOf } from './rpc';
 import type { WalletService } from './session';
 import type { TokensService } from './tokens';
 
@@ -153,18 +154,15 @@ const COMPLETE_MS = 60_000;
 const RETRY_MAX_MS = 5 * 60_000;
 
 
-/**
- * RAILGUN's fallback provider config. The ethers quorum is half the total weight: with one or two
- * RPCs, one answer is enough; with three or more, most of them must agree. The next RPC is asked
- * only when one stalls for 2.5 s: ethers counts an error as an answer, so an RPC that refuses a
- * call (many free ones refuse the scan's 500-block `eth_getLogs`) fails it: such a network has RPCs
- * for the scan alone (`scanRpcUrls`).
- */
+/** The RPC of a network's scan: its own where the network has one (many free RPCs refuse the scan's 500-block `eth_getLogs`), else the primary one. */
+const scanUrls = (n: NetworkInfo): string[] => n.scanRpcUrls ?? [rpcOf(n)];
+
+/** RAILGUN's fallback provider config, with one RPC. */
 // ponytail: no failover on an error. RAILGUN builds the provider from this config; a keyed RPC for
 // each network is the fix, or a provider of our own if free RPCs must work.
 const providerConfig = (n: NetworkInfo) => ({
   chainId: n.chainId,
-  providers: (n.scanRpcUrls ?? n.rpcUrls).map((provider, i, all) => ({
+  providers: scanUrls(n).map((provider, i, all) => ({
     provider,
     priority: i + 1,
     weight: all.length === 1 ? 2 : 1,
@@ -547,7 +545,7 @@ export const createBalances = ({ engine, networks, tokens, unlockPhrase, beforeR
     let p = providers.get(n.key);
     if (!p) {
       const load = engine.send({ type: 'loadProvider', networkName: RAILGUN_NETWORKS[n.key]!, providerConfig: providerConfig(n), pollingInterval: POLL_MS }).then(() => {});
-      p = { urls: n.scanRpcUrls ?? n.rpcUrls, load };
+      p = { urls: scanUrls(n), load };
       providers.set(n.key, p);
       load.catch(() => {
         if (providers.get(n.key)?.load === load) providers.delete(n.key);
@@ -699,7 +697,7 @@ export const createBalances = ({ engine, networks, tokens, unlockPhrase, beforeR
   const changedProvider = (list: NetworkInfo[]) => [...providers].some(([key, loaded]) => {
     const n = list.find((item) => item.key === key);
     if (!n) return true;
-    const urls = n.scanRpcUrls ?? n.rpcUrls;
+    const urls = scanUrls(n);
     return urls.length !== loaded.urls.length || urls.some((url, i) => url !== loaded.urls[i]);
   });
   let pendingRestart: number | null = null;

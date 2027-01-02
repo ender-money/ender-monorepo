@@ -35,9 +35,9 @@ export type NetworkInfo = {
   shortName: string;
   /** Not an ERC-20: its balance comes from `getBalance`. */
   nativeCurrency: { symbol: string; name: string; decimals: number };
-  /** In failover order. */
+  /** The first is the primary RPC, the only one that the wallet asks (`rpcOf` in `rpc.ts`). */
   rpcUrls: string[];
-  /** The RPCs of RAILGUN's engine, when `rpcUrls` cannot serve its scan (a built-in's only). */
+  /** The RPC of RAILGUN's engine, when the primary one cannot serve its scan (a built-in's only). */
   scanRpcUrls?: string[];
   /** '' means no explorer. */
   blockExplorer: string;
@@ -51,8 +51,9 @@ export type NetworkInfo = {
 };
 
 /**
- * Ender's built-in networks: the five RAILGUN chains. Each RPC was checked by Ender's
- * `scripts/check-networks.ts`. The RAILGUN scan asks for 500 blocks in one `eth_getLogs`, which many
+ * Ender's built-in networks: the five RAILGUN chains, each with its primary RPC. Checked on 2027-01-01:
+ * balances, old receipts, a hash that nobody has, `finalized`, `eth_simulateV1`, the estimate of a batch
+ * with its authorization, and 30 requests at once. The RAILGUN scan asks for 500 blocks in one `eth_getLogs`, which many
  * free RPCs refuse. A host can replace a network's RPCs, the scan's too (`rpcOverrides`).
  */
 export const BUILT_IN_NETWORKS: readonly NetworkInfo[] = [
@@ -62,8 +63,9 @@ export const BUILT_IN_NETWORKS: readonly NetworkInfo[] = [
     name: 'Ethereum Mainnet',
     shortName: 'Ethereum',
     nativeCurrency: { symbol: 'ETH', name: 'Ether', decimals: 18 },
-    rpcUrls: ['https://eth.drpc.org', 'https://ethereum-rpc.publicnode.com'],
-    // Those two refuse the scan's `eth_getLogs` (100 blocks at most, and no old blocks). Tenderly's serves it, but
+    // Not dRPC's: its estimate drops the authorization of a batch (EIP-7702), so no batch runs there.
+    rpcUrls: ['https://ethereum-rpc.publicnode.com'],
+    // It refuses the scan's `eth_getLogs` of old blocks. Tenderly's serves it, but
     // refuses `eth_simulateV1`, which the preview of a site's transaction needs: so it is the scan's only.
     scanRpcUrls: ['https://mainnet.gateway.tenderly.co'],
     blockExplorer: 'https://etherscan.io',
@@ -78,9 +80,8 @@ export const BUILT_IN_NETWORKS: readonly NetworkInfo[] = [
     shortName: 'Arbitrum',
     nativeCurrency: { symbol: 'ETH', name: 'Ether', decimals: 18 },
     // Not arbitrum.drpc.org: it fails eth_call with HTTP 500 and so reads every token balance as 0.
-    rpcUrls: ['https://arb1.arbitrum.io/rpc', 'https://arbitrum-one-rpc.publicnode.com'],
-    // PublicNode refuses the scan's old blocks, and an endpoint that fails can still meet the fallback quorum.
-    scanRpcUrls: ['https://arb1.arbitrum.io/rpc'],
+    // Nor PublicNode's: for a hash that it does not know, it answers with an error, so a lost transaction would stay pending.
+    rpcUrls: ['https://arb1.arbitrum.io/rpc'],
     blockExplorer: 'https://arbiscan.io',
     color: '#28A0F0',
     isTestnet: false,
@@ -92,10 +93,10 @@ export const BUILT_IN_NETWORKS: readonly NetworkInfo[] = [
     name: 'Polygon',
     shortName: 'Polygon',
     nativeCurrency: { symbol: 'POL', name: 'Polygon Ecosystem Token', decimals: 18 },
-    // As Ethereum: dRPC serves `eth_simulateV1` and not the scan's `eth_getLogs`, Tenderly's the other
-    // way round. Tenderly's is in this list too, as the second one. The scan has it alone, on purpose:
-    // an endpoint that always fails can still meet the fallback quorum.
-    rpcUrls: ['https://polygon.drpc.org', 'https://polygon.gateway.tenderly.co'],
+    // QuickNode's public one, 20 requests in a second at most. Not dRPC's, as on Ethereum. Not PublicNode's: for a
+    // hash that it does not know, it answers with an error, so a lost transaction would stay pending. Tenderly's
+    // serves the scan, and refuses `eth_simulateV1`.
+    rpcUrls: ['https://rpc-mainnet.matic.quiknode.pro'],
     scanRpcUrls: ['https://polygon.gateway.tenderly.co'],
     blockExplorer: 'https://polygonscan.com',
     color: '#8247E5',
@@ -108,10 +109,11 @@ export const BUILT_IN_NETWORKS: readonly NetworkInfo[] = [
     name: 'BNB Smart Chain',
     shortName: 'BSC',
     nativeCurrency: { symbol: 'BNB', name: 'BNB', decimals: 18 },
-    // Checked on 2026-12-22. PublicNode keeps the logs of about the last 75 minutes. That is enough for the
-    // scan, which starts after the QuickSync copy (some minutes old). thirdweb's is last here, and not
-    // in the scan, because it refuses more than about one request in 2 s (HTTP 429).
-    rpcUrls: ['https://bsc-rpc.publicnode.com', 'https://bsc-dataseed.bnbchain.org', 'https://56.rpc.thirdweb.com'],
+    // Checked on 2027-01-01. Not PublicNode's: for a hash that it does not know, it answers with an error, so a
+    // lost transaction would stay pending. Not thirdweb's: it refuses more than about one request in 2 s (HTTP 429).
+    rpcUrls: ['https://bsc-dataseed.bnbchain.org'],
+    // PublicNode keeps the logs of about the last 75 minutes. That is enough for the scan, which starts
+    // after the QuickSync copy (some minutes old).
     scanRpcUrls: ['https://bsc-rpc.publicnode.com'],
     blockExplorer: 'https://bscscan.com',
     color: '#F0B90B',
@@ -251,6 +253,8 @@ export type NetworksState = {
    */
   showTestnets: boolean;
   error: string | null;
+  /** The chain IDs of the networks where a transaction goes out now (`hold`): they stay in the list. Not given: none. */
+  busy?: number[];
 };
 
 /** The networks that the wallet reads and lists: the testnets only when the setting is on. */
@@ -269,7 +273,18 @@ export type NetworksService = Store<NetworksState> & {
   update(key: string, draft: NetworkDraft): Promise<NetworkInfo>;
   restore(key: string): Promise<void>;
   remove(key: string): Promise<void>;
+  /**
+   * Keeps a network in the list while a transaction goes out on it, from the user's "Send" until its
+   * broadcast ends: until `release`, `remove`, the testnet setting and another chain ID are refused
+   * (`busy` in the state). Its RPC can change at any time: that is how the user helps a transaction
+   * that an RPC does not answer for. One that is out and waits for its block holds nothing. Throws
+   * when the network is on its way out of the list: nothing may be sent there.
+   */
+  hold(chainId: number): () => void;
 };
+
+/** The network list, for a service that sends: it holds the network of what it sends. */
+export type HeldNetworks = Store<NetworksState> & Pick<NetworksService, 'hold'>;
 
 /** The most of a probe's answer that is read: an `eth_chainId` answer is under 100 bytes. */
 const PROBE_MAX_BYTES = 4_096;
@@ -465,6 +480,25 @@ export const createNetworks = ({
   let picked = DEFAULT_NETWORK_KEY;
 
   let state = closed();
+  /** By chain ID: how many transactions go out now. Kept across a lock: a signed one still goes out after it. */
+  const holds = new Map<number, number>();
+  const busy = (): number[] | undefined => (holds.size ? [...holds.keys()] : undefined);
+  /** The networks on their way out of the list: the write takes a moment, and no transaction may start in it. */
+  const leaving = new Set<number>();
+  /** The network, when this change takes it out of the list that shows: another chain, or a testnet while they are hidden. */
+  const gone = (was: NetworkInfo | undefined, now: NetworkInfo): NetworkInfo[] =>
+    was && (was.chainId !== now.chainId || (!was.isTestnet && now.isTestnet && !state.showTestnets)) ? [was] : [];
+  /** Runs a change that takes these networks out of the list. Refused while a transaction goes out on one of them. */
+  const without = async <T>(out: NetworkInfo[], job: () => Promise<T>): Promise<T> => {
+    const held = out.find((n) => holds.has(n.chainId));
+    if (held) throw new Error(`A transaction on ${held.shortName} is being sent. You can remove this network after that.`);
+    for (const n of out) leaving.add(n.chainId);
+    try {
+      return await job();
+    } finally {
+      for (const n of out) leaving.delete(n.chainId);
+    }
+  };
   const listeners = new Set<() => void>();
   const set = (patch: Partial<NetworksState>): void => {
     state = { ...state, ...patch };
@@ -547,7 +581,7 @@ export const createNetworks = ({
     if (!keep) for (const url of n.rpcUrls) await probe(url, n.chainId);
     return change(async (s) => {
       checkList();
-      await persist(s, previous, n);
+      await without(gone(previous, n), () => persist(s, previous, n));
       return n;
     }, at);
   };
@@ -610,7 +644,7 @@ export const createNetworks = ({
     close: () => {
       session = null;
       picked = DEFAULT_NETWORK_KEY;
-      state = closed();
+      state = { ...closed(), busy: busy() };
       for (const l of listeners) l();
       return queue.then(() => {});
     },
@@ -622,8 +656,10 @@ export const createNetworks = ({
       }),
     setShowTestnets: (on) =>
       change(async (s) => {
-        await writeSetting(s.db, SETTING.showTestnets, on ? '1' : '0');
-        if (session === s) set({ showTestnets: on, active: activeOf(state.networks, picked, on) });
+        await without(on ? [] : state.networks.filter((n) => n.isTestnet), async () => {
+          await writeSetting(s.db, SETTING.showTestnets, on ? '1' : '0');
+          if (session === s) set({ showTestnets: on, active: activeOf(state.networks, picked, on) });
+        });
       }),
     add: (draft) => save(draft),
     update: (key, draft) => save(draft, key),
@@ -631,13 +667,28 @@ export const createNetworks = ({
       change(async (s) => {
         const original = builtIns.find((n) => n.key === key);
         if (!original) throw new Error('That network has no default settings.');
-        await persist(s, state.networks.find((n) => n.key === key), original);
+        const now = state.networks.find((n) => n.key === key);
+        await without(gone(now, original), () => persist(s, now, original));
       }),
     remove: (key) =>
       change(async (s) => {
         const n = state.networks.find((m) => m.key === key);
         if (!n) throw new Error('That network is not in the list.');
-        await persist(s, n, undefined);
+        await without([n], () => persist(s, n, undefined));
       }),
+    hold: (chainId) => {
+      if (leaving.has(chainId)) throw new Error('That network is not in the list any more. Nothing was sent.');
+      holds.set(chainId, (holds.get(chainId) ?? 0) + 1);
+      set({ busy: busy() });
+      let held = true;
+      return () => {
+        if (!held) return;
+        held = false;
+        const left = holds.get(chainId)! - 1;
+        if (left) holds.set(chainId, left);
+        else holds.delete(chainId);
+        set({ busy: busy() });
+      };
+    },
   };
 };
