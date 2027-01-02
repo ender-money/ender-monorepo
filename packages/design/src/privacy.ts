@@ -13,30 +13,25 @@ export type ChainFacts = {
   shows: string[];
   /** What the chain does not show. */
   hides: string[];
-  /**
-   * One of the user's public addresses (its name) pays the network fee of a private transaction:
-   * that address sends it, so the chain links the address to the transaction.
-   */
-  payer?: string;
   /** What is true after it, such as "Private": the app draws it after the word "Then". */
   then?: string;
 };
 
-const facts = (shows: string[], hides: string[] = [], payer?: string): ChainFacts => (payer ? { shows, hides, payer } : { shows, hides });
+const facts = (shows: string[], hides: string[] = []): ChainFacts => ({ shows, hides });
 
-/** A payment. A name stands for a public address. `payer`: the address that pays the network fee of a private payment, when no sponsor pays it. */
-export const chainShowsSend = (from: Side, to: AddressKind, payer?: string): ChainFacts => {
-  if (from === 'private') return to === 'private' ? facts(['RAILGUN transaction'], ['Sender', 'Receiver', 'Amount'], payer) : facts(['Receiver', 'Token', 'Amount'], ['Sender'], payer);
+/** A payment. A name stands for a public address. */
+export const chainShowsSend = (from: Side, to: AddressKind): ChainFacts => {
+  if (from === 'private') return to === 'private' ? facts(['RAILGUN transaction'], ['Sender', 'Receiver', 'Amount']) : facts(['Receiver', 'Token', 'Amount'], ['Sender']);
   return to === 'private' ? facts(['Your address', 'Token', 'Amount'], ['Receiver']) : facts(['Your address', 'Receiver', 'Amount']);
 };
 
-/** A move of the user's own funds into the other balance. `payer`: as for a payment, for a make public. */
-export const chainShowsMove = (to: Side, payer?: string): ChainFacts =>
-  to === 'private' ? { shows: ['Your address', 'Token', 'Amount'], hides: [], then: 'Private' } : facts(['Receiving address', 'Token', 'Amount'], ['Railgun account that paid'], payer);
+/** A move of the user's own funds into the other balance. */
+export const chainShowsMove = (to: Side): ChainFacts =>
+  to === 'private' ? { shows: ['Your address', 'Token', 'Amount'], hides: [], then: 'Private' } : facts(['Receiving address', 'Token', 'Amount'], ['Railgun account that paid']);
 
-/** A swap. `payer`: the address that pays the network fee of a private swap, when no sponsor pays it. */
-export const chainShowsSwap = (side: Side, payer?: string): ChainFacts =>
-  side === 'private' ? facts(['RAILGUN swap', 'Tokens', 'Amounts'], ['Who swapped'], payer) : facts(['Your address', 'Swap', 'Tokens', 'Amounts']);
+/** A swap. */
+export const chainShowsSwap = (side: Side): ChainFacts =>
+  side === 'private' ? facts(['RAILGUN swap', 'Tokens', 'Amounts'], ['Who swapped']) : facts(['Your address', 'Swap', 'Tokens', 'Amounts']);
 
 /**
  * What came to the wallet. `private`: a payment into the private balance (a RAILGUN transfer).

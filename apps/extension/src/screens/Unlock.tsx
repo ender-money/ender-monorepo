@@ -76,7 +76,7 @@ export const Unlock = ({ palette, opening = false }: { palette?: WalletPalette; 
         <p className="lead center">Unlock your wallet to continue</p>
         {vault.passkey ? (
           <div className="page-actions">
-            {error && <Notice tone="negative">{error}</Notice>}
+            {error && <Notice tone="negative" title="It did not open">{error}</Notice>}
             <Button size="lg" block busy={busy} onClick={() => withPasskey()}>
               {busy ? 'Unlocking…' : 'Unlock with your passkey'}
             </Button>

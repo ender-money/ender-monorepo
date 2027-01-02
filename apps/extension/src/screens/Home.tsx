@@ -7,7 +7,7 @@ import { useStore } from '@ender/react';
 import { keepPublic, useKeepPublic } from '../keep-public';
 import { useNav } from '../nav';
 import { WebEndy } from './WebEndy';
-import { Amount, Button, Card, Disc, FADE, Help, Icon, LinkButton, Menu, Notice, Num, Ring, Row, SectionHeader, Segmented, Stages, TokenMark, Trace, Usd, Veiled, lessMotion, useCount, useFail, useLandscape, useWide, wide } from '../ui';
+import { Amount, Button, Card, Disc, FADE, Help, Icon, Menu, Num, Ring, Row, SectionHeader, Segmented, Stages, TokenMark, Trace, Usd, Veiled, lessMotion, useCount, useLandscape, useWide, wide } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
 import { PRIVATE, useWallet } from '../wallet';
 import type { Activity, Holding, TokenInfo, TransferState } from '../wallet';
@@ -15,7 +15,7 @@ import { publicAddresses } from '../wallet/addresses';
 import { amountOf, assetKey, firstPublic, holdingsOf, networksUsed, notCounted, privatePart, rowsOf, tokenAt, unpriced, worthOf, worthText } from '../wallet/holdings';
 import { entryKey } from '../wallet/nfts';
 import { NftRow } from './Nfts';
-import { HoldingKind, OldMark, TokenNote, Unspendable, UnreadHistory, labelIn, stagesOf, transferParts } from './parts';
+import { HoldingKind, OldMark, RAILGUN_UPDATES, TokenNote, Unspendable, labelIn, stagesOf, transferParts } from './parts';
 import { LockLandscape, takeEndy } from './Unlock';
 import { Way } from './Receive';
 import { ActivityRow, claimed, dayOf } from './rows';
@@ -28,7 +28,6 @@ const TABS = [
 export type HomeTab = (typeof TABS)[number]['value'];
 
 /** "BSC", "BSC and Polygon", "Ethereum, BSC, and Polygon". */
-const AND = new Intl.ListFormat('en');
 
 /** The network selector's value for every network. */
 const ALL = '';
@@ -173,7 +172,6 @@ export const Home = ({
   const wallet = useWallet();
   const nav = useNav();
   const { tokens, allTokens, holdings, pending, blocked, loading, scans, unread: notRead } = useStore(wallet.portfolio);
-  const { mode } = useStore(wallet.rpc);
   const { passkey } = useStore(wallet.vault);
   const activity = useStore(wallet.activity);
   const { networks } = useStore(wallet.networks);
@@ -182,11 +180,12 @@ export const Home = ({
   const { sites } = useStore(wallet.sites);
   const transfer = useStore(wallet.transfers);
   const nftState = useStore(wallet.nfts);
-  const fail = useFail();
 
   // Stage the list once on unlock, never on a return from another page.
   const [step, setStep] = useState<'pre' | 'show' | 'settled'>(() => lessMotion() ? 'settled' : 'pre');
   const total = worthOf(holdings, tokens);
+  const missing = notCounted(unpriced(holdings, tokens));
+  const updating = scans.some((s) => s.status === 'scanning' || s.status === 'waiting');
   const privateTotal = worthText(holdings, tokens, { side: 'private' });
   // The total in view: right from the first frame, and it counts from the old total at each change after that. What the first read finds is no change.
   const reads = useRef(loading);
@@ -263,12 +262,6 @@ export const Home = ({
   const wasPrivate = pending.length > 0 || blocked.length > 0 || holdings.some((h) => h.owner === PRIVATE) || activity.some((a) => a.kind === 'shield');
   const kept = useKeepPublic();
   const deposit = wasPrivate || kept ? null : firstPublic(holdings, tokens, networks, accounts.map((a) => a.address));
-  const nameOf = (key: string): string => networks.find((n) => n.key === key)?.shortName ?? key;
-  // The networks whose public balances did not load. The mixnet can be the cause: then it is one problem, not one for each network.
-  const failed = notRead.filter((u) => !network || u.network === network);
-  const silent = failed.filter((u) => !u.mixnet).map((u) => nameOf(u.network));
-  const offline = failed.some((u) => u.mixnet);
-  const mixnet = mode === 'nym' ? 'Nym' : 'Nox';
   const waiting = pending.filter((p) => !network || p.network === network);
   const refused = blocked.filter((b) => !network || b.network === network);
   // One row for each asset, and one for a group of the registry that the wallet holds two or more assets of.
@@ -289,8 +282,8 @@ export const Home = ({
   const days = new Map<string, Activity[]>();
   // The rows of an unknown time are last: their group is last too.
   for (const a of activity.filter((a) => !network || a.network === network)) days.set(dayOf(a), [...(days.get(dayOf(a)) ?? []), a]);
-  // A network whose private activity did not load: its rows can be old or missing.
-  const unread = scans.filter((s) => s.history !== null && (!network || s.network === network));
+  // A network whose private activity did not load: the notifications say so, and a list with no row does not say that there is none.
+  const unread = scans.some((s) => s.history !== null && (!network || s.network === network));
 
   // The user can leave the screen of a transaction. Home then shows it: in the activity, and as a dot on that tab.
   const live: Live | null = transfer.draft && transfer.phase !== 'idle' && (transfer.phase !== 'done' || transfer.approve !== null) ? { ...transfer, draft: transfer.draft } : null;
@@ -348,13 +341,8 @@ export const Home = ({
     ),
     nfts: (
       <>
-        {nftState.error && (
-          <div className="scans" data-nfts="failed">
-            <Notice tone="negative">{nftState.error}</Notice>
-          </div>
-        )}
         {nfts.length === 0 ? (
-          !nftState.loading && !nftState.error && <p className="list-note">{nftState.nfts.length === 0 ? 'No NFTs yet.' : 'No NFTs on this network.'}</p>
+          !nftState.loading && <p className="list-note">{nftState.error ? 'The NFTs did not load.' : nftState.nfts.length === 0 ? 'No NFTs yet.' : 'No NFTs on this network.'}</p>
         ) : (
           nfts.map((x, i) => (
             <div key={entryKey(x)} style={nth(i + 4)}>
@@ -365,11 +353,10 @@ export const Home = ({
       </>
     ),
     activity:
-      days.size === 0 && !running && !unread.length ? (
-        <p className="list-note">{activity.length === 0 ? 'No activity yet.' : 'No activity on this network.'}</p>
+      days.size === 0 && !running ? (
+        <p className="list-note">{unread ? 'The private activity did not load.' : activity.length === 0 ? 'No activity yet.' : 'No activity on this network.'}</p>
       ) : (
         <>
-          {unread.length > 0 && <UnreadHistory scans={unread} />}
           {running}
           {[...days].map(([name, rows]) => (
             <section key={name} aria-label={name}>
@@ -396,10 +383,10 @@ export const Home = ({
           <p className="total-line" data-counts={counted !== total || undefined}>
             <span className="total-wrap" title={!hidden && total >= 1_000_000 ? usd(total, 'down', true) : undefined}>
               <Amount className="total">{worthText(holdings, tokens) === null ? '—' : usd(counted, 'down')}</Amount>
-              {/* What the total does not count: information, behind the "?" at its end. */}
-              {notCounted(unpriced(holdings, tokens)) && (
+              {/* What the total does not count, and that it can still change: information, behind the "?" at its end. */}
+              {(missing || updating) && (
                 <span className="total-note">
-                  <Help name="Not in the total">{notCounted(unpriced(holdings, tokens))}</Help>
+                  <Help name="About the total">{[missing, updating && RAILGUN_UPDATES].filter(Boolean).join(' ')}</Help>
                 </span>
               )}
             </span>
@@ -430,26 +417,11 @@ export const Home = ({
       </div>
       {/* One thing at a time: the phrase first, as it is what a user can lose. With a network that did not answer, the wallet cannot say that it is empty. */}
       {unsaved && hasFunds && !later ? <SavePhrase synced={passkey.synced} onLater={() => setLater(true)} /> : deposit ? <FirstDeposit deposit={deposit} /> : empty && !loading && notRead.length === 0 && activity.length === 0 ? <GetStarted phrase={unsaved} /> : null}
-      {/* The reads of the private balance, and the ones that failed, are in the notifications (the top bar). */}
+      {/* What did not load is in the notifications (the top bar). */}
       <div className="tabrow stag" style={nth(3)}>
         <Segmented label="Lists" options={tabs} value={tab} onChange={onTab} />
         <Menu label="Network" icon="filter" options={networkOptions} value={network} onChange={onNetwork} />
       </div>
-      {tab === 'tokens' && failed.length > 0 && (
-        <div className="scans" data-balances="failed">
-          {[
-            offline && `${mixnet} is not connected, so your public balances did not load.`,
-            silent.length > 0 && `${AND.format(silent)} ${silent.length > 1 ? 'are' : 'is'} not answering${mode === 'direct' ? '' : ` through ${mixnet}`}. Your public balances there can be missing or old.`,
-          ].map((text) => text && (
-            <Notice key={text} tone="negative">
-              {text}{' '}
-              <LinkButton onClick={() => void wallet.portfolio.refresh().catch(fail)}>
-                Try again
-              </LinkButton>
-            </Notice>
-          ))}
-        </div>
-      )}
       <Card list className="list-card">
         <div ref={list} data-list={tab}>
           {lists[tab]}

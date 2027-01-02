@@ -10,11 +10,11 @@ import { chainShowsSwap, divide, fromUnits, short, toUnits } from '@ender/design
 import { useNav } from '../nav';
 import { assetOf, onPrivateNetworks, sameAsset, sameToken, sourceFor, wantOf } from '../send';
 import type { Asset, Source, Want } from '../send';
-import { Button, Card, Caution, Help, Icon, KeyValue, Notice, Num, OnChain, Row, SectionHeader, Sheet, Signed, Stages, TokenMark, useFail } from '../ui';
+import { Button, Card, Help, Icon, KeyValue, Notice, Notices, Num, OnChain, Row, SectionHeader, Sheet, Signed, Stages, TokenMark, useFail } from '../ui';
 import { NotYet, PRIVATE, useWallet } from '../wallet';
 import type { Review, Side, SwapDraft, SwapReview } from '../wallet';
 import { assetKey, tokenAt } from '../wallet/holdings';
-import { AmountInput, AssetList, AssetPick, Pick, ReviewAmount, SourceList, SourcePick, chosenMark, feeText, useAmount, useSources } from './form';
+import { AmountInput, AssetList, AssetPick, Pick, ReviewAmount, SourceList, SourcePick, chosenMark, feeText, useAmount, useSources, BUSY, useFeeLinks } from './form';
 import { APPROVE_SWAP_SHOWS, Screen } from './parts';
 
 const SHEETS = { source: 'Swap in', asset: 'You pay', get: 'You get', review: 'Check the swap' } as const;
@@ -31,7 +31,7 @@ export const Swap = ({ from: wantToken, again }: { from?: string; again?: SwapDr
   const wallet = useWallet();
   const fail = useFail();
   const nav = useNav();
-  const { sources: all, tokens, networks, networkName, addressOf, busy } = useSources();
+  const { sources: all, tokens, networks, networkName, busy } = useSources();
   // A network that the user added has no swap: its tokens are not offered.
   const sources = onPrivateNetworks(all, networks);
 
@@ -165,8 +165,7 @@ export const Swap = ({ from: wantToken, again }: { from?: string; again?: SwapDr
   const swapped = review ? fromUnits((toUnits(review.amount, decimals) ?? 0n) - (toUnits(review.railgunFee ?? '0', decimals) ?? 0n), decimals) : '0';
   // A rate rounds to the nearest. Decimal text: no floating-point number.
   const rate = review?.swap && swapped !== '0' ? divide(review.swap.quote, swapped) : null;
-  // The account that pays the network fee of a private swap: the chain links it to the swap.
-  const feePayer = secret && review?.from ? (addressOf(review.from)?.label ?? short(review.from)) : undefined;
+  const feeLinks = useFeeLinks(secret ? review?.from : null, 'swap');
   const steps = review && review.left > 1 ? stepsOf(review) : null;
 
   return (
@@ -227,8 +226,10 @@ export const Swap = ({ from: wantToken, again }: { from?: string; again?: SwapDr
           </>
         )}
         {problem && (
-          <div data-problem role="alert">
-            <Notice tone="negative">{problem}</Notice>
+          <div className="form-problem">
+            <Notice tone="negative" title="Cannot swap it yet">
+              <span data-problem>{problem}</span>
+            </Notice>
           </div>
         )}
       </Screen>
@@ -318,10 +319,10 @@ export const Swap = ({ from: wantToken, again }: { from?: string; again?: SwapDr
               <KeyValue label="Network fee">{feeText(review.fee, native)}</KeyValue>
             </div>
             <div className="part">
-              <OnChain facts={review.kind === 'approve' ? APPROVE_SWAP_SHOWS : chainShowsSwap(side, feePayer)} />
+              <OnChain facts={review.kind === 'approve' ? APPROVE_SWAP_SHOWS : chainShowsSwap(side)} />
             </div>
             <div className="sheet-pad">
-              {busy && <Caution>Another transaction runs. Wait until it ends.</Caution>}
+              <Notices items={[feeLinks, busy && BUSY]} />
               {/* The verb only: the amount is just above. */}
               <Button size="lg" block disabled={busy} onClick={confirm}>
                 {review.kind === 'approve' ? 'Approve' : 'Swap'}

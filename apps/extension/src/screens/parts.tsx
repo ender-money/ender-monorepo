@@ -8,7 +8,7 @@ import { etaText } from '@ender/sdk';
 
 import { useNav } from '../nav';
 import { homePalette, useHomePalette } from '../theme';
-import { Button, Disc, Disclosure, Field, Help, Icon, IconButton, LinkButton, Notice, Num, Ring, Row, SectionHeader, Sigil, TokenMark, Veiled, useFail } from '../ui';
+import { Button, Disc, Disclosure, Field, Help, Icon, IconButton, LinkButton, Notice, Notices, Num, Ring, Row, SectionHeader, Sigil, TokenMark, Veiled, useFail } from '../ui';
 import { PRIVATE, RAILGUN, useWallet } from '../wallet';
 import type { Blocked, Holding, Pending, Place, Scan, Site, TokenInfo, Transfer, TransferState } from '../wallet';
 import type { PublicAddress } from '../wallet/addresses';
@@ -39,7 +39,7 @@ export const useCopy = (text: string) => {
 };
 
 /** The browser did not give the clipboard. */
-export const CopyRefused = () => <Notice tone="negative">The browser did not allow the copy.</Notice>;
+export const CopyRefused = () => <Notice tone="negative" title="Not copied">The browser did not allow it.</Notice>;
 
 /** A button that copies `text`. It says "Copied" for a short time, or that the browser refused. */
 export const CopyButton = ({ text, children, ...button }: { text: string; children: string } & Pick<ComponentProps<typeof Button>, 'variant' | 'size' | 'block' | 'disabled'>) => {
@@ -60,7 +60,7 @@ export const CopyButton = ({ text, children, ...button }: { text: string; childr
  */
 export const CopyPhrase = ({ phrase }: { phrase: string }) => (
   <Disclosure title="Copy to the clipboard">
-    <Notice>Not recommended. Other programs on this computer can read the clipboard.</Notice>
+    <Notice title="Not recommended">Other programs on this computer can read the clipboard.</Notice>
     <CopyButton text={phrase} variant="secondary" block>
       Copy the recovery phrase
     </CopyButton>
@@ -212,6 +212,9 @@ export const Rename = ({ label, focus, onSave }: { label: string; focus?: boolea
   );
 };
 
+/** While a read of the private balance runs: the total can still change. */
+export const RAILGUN_UPDATES = 'Railgun is still updating.';
+
 /** The networks whose private activity did not load (`Scan.history`), each with a way to read it again: the rows of a list can be old or missing. */
 export const UnreadHistory = ({ scans }: { scans: Scan[] }) => {
   const wallet = useWallet();
@@ -219,14 +222,21 @@ export const UnreadHistory = ({ scans }: { scans: Scan[] }) => {
   const fail = useFail();
   return (
     <div className="scans" data-history="failed">
-      {scans.map((s) => (
-        <Notice key={s.network} tone="negative">
-          The private activity on {networks.find((n) => n.key === s.network)?.shortName ?? s.network} did not load. {s.history}{' '}
-          <LinkButton onClick={() => void wallet.portfolio.refresh().catch(fail)}>
-            Try again
-          </LinkButton>
-        </Notice>
-      ))}
+      <Notices
+        items={scans.map((s) => ({
+          id: `history-${s.network}`,
+          tone: 'negative',
+          title: `The private activity on ${networks.find((n) => n.key === s.network)?.shortName ?? s.network} did not load`,
+          text: (
+            <>
+              {s.history}{' '}
+              <LinkButton onClick={() => void wallet.portfolio.refresh().catch(fail)}>
+                Try again
+              </LinkButton>
+            </>
+          ),
+        }))}
+      />
     </div>
   );
 };

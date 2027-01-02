@@ -1,9 +1,10 @@
 /** What a site asks for, and the user's answer: in a sheet over the side panel, or in the request's own window. */
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useState, type ReactNode } from 'react';
 import { short } from '@ender/design';
 import { useStore } from '@ender/react';
 
-import { Button, Card, Caution, Checkbox, Disclosure, Help, Icon, IconButton, KeyValue, LinkButton, Notice, Num, Sigil, Usd, lessMotion } from '../ui';
+import { Button, Card, Checkbox, Disclosure, Help, Icon, IconButton, KeyValue, Num, Sigil, Usd, Notices } from '../ui';
+import type { Message } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
 import { dappName } from '../registry';
 import { useWallet } from '../wallet';
@@ -101,54 +102,61 @@ export const SiteRequestHead = ({ request, onClose }: { request: SiteRequest; on
   );
 };
 
-/** How much of a warning must be in view to count as seen, in pixels: more than a line of it. */
-const SEEN = 24;
 /**
- * The first warning with danger, while none of them is in view: the check ends after some seconds,
- * and the user can be down in the details by then. Nothing scrolls by itself. `box`: where the
- * warnings are. `texts`: theirs, and a new list starts a new look.
+ * What the user must know before the answer, in the list above the buttons: it stays in view at any
+ * place of the details. After the network's refusal only that one shows: there is no answer to give.
  */
-const useUnseen = (box: RefObject<HTMLElement | null>, texts: string): boolean => {
-  const [unseen, setUnseen] = useState(false);
-  useEffect(() => {
-    setUnseen(false);
-    const notices = [...(box.current?.querySelectorAll('[data-warning=danger]') ?? [])].map((w) => w.closest('.notice') ?? w);
-    if (!notices.length) return;
-    const seen = new Map<Element, boolean>();
-    const look = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) seen.set(e.target, e.intersectionRect.height >= Math.min(SEEN, e.boundingClientRect.height));
-        setUnseen(![...seen.values()].includes(true));
+const messagesOf = (request: SiteRequest, error: string | null): (Message | false)[] => {
+  if (error !== null)
+    return [
+      {
+        id: 'refused',
+        tone: 'negative',
+        title: 'Ender could not send it',
+        open: true,
+        text: (
+          <>
+            {OWN_WORDS.test(error) ? error : `The network said: ${error}`}
+            {/insufficient funds|not enough/i.test(error) && <p>{fundsHint(request)}</p>}
+          </>
+        ),
       },
-      { threshold: Array.from({ length: 21 }, (_, i) => i / 20) },
-    );
-    for (const n of notices) look.observe(n);
-    return () => look.disconnect();
-  }, [box, texts]);
-  return unseen;
+    ];
+  const risk: Message | false = request.risk !== null && { id: 'risk', tone: 'negative', title: 'This site may copy another one', text: request.risk };
+  if (request.kind === 'connect') return [risk];
+  if (request.kind === 'sign')
+    return [
+      risk,
+      request.typed
+        ? { id: 'permit', tone: 'warning', title: 'This can be a permit', text: 'The site could then move tokens from this address, with no other question. Sign only if you know what this message does.' }
+        : { id: 'sign', tone: 'warning', title: 'Sign only a message that you understand', text: 'A signature can give a site rights over this address.' },
+    ];
+  return [
+    risk,
+    ...(request.preview.status === 'done' ? request.preview.warnings : []).map((w, i): Message => ({ id: `${w.danger ? 'danger' : 'note'}-${i}`, tone: w.danger ? 'negative' : 'warning', title: w.title, text: w.text })),
+    request.kind === 'calls' &&
+      request.delegates && {
+        id: 'delegates',
+        tone: 'warning',
+        title: 'Becomes a smart account',
+        text: 'This address gets the code of a smart account (Simple7702Account), to send several calls in one transaction. It keeps this code for good. Your other addresses do not change.',
+      },
+  ];
 };
 
 /** What the site asks for, and the two answers. "It calls itself" has the site's own words, where the registry does not know its host. */
 export const SiteRequestBody = ({ question }: { question: Question & { request: SiteRequest } }) => {
   const { request, sending, waiting, error, answer, dismiss, leave } = question;
   // A transaction whose check runs, or that has a warning with danger, takes a second step: the box.
-  const dangers = sends(request) && request.preview.status === 'done' ? request.preview.warnings.filter((w) => w.danger) : [];
-  const care = sends(request) ? (request.preview.status === 'pending' ? AGREE_PENDING : dangers.length ? AGREE_DANGER : null) : null;
+  const danger = sends(request) && request.preview.status === 'done' && request.preview.warnings.some((w) => w.danger);
+  const care = sends(request) ? (request.preview.status === 'pending' ? AGREE_PENDING : danger ? AGREE_DANGER : null) : null;
   const [agreed, setAgreed] = useState<string | null>(null);
-  const root = useRef<HTMLDivElement>(null);
-  const unseen = useUnseen(root, JSON.stringify([request.id, ...dangers.map((w) => w.text)]));
-  const show = (): void => {
-    const first = root.current?.querySelector('[data-warning=danger]')?.closest<HTMLElement>('.notice');
-    if (!first) return;
-    first.scrollIntoView({ block: 'center', behavior: lessMotion() ? 'auto' : 'smooth' });
-    // The button goes away: a reader goes on at the warning.
-    first.tabIndex = -1;
-    first.focus({ preventScroll: true });
-  };
   return (
-    <div ref={root} className="request" data-request={request.kind}>
-      <RequestDetails request={request} error={error} />
+    <div className="request" data-request={request.kind}>
+      <RequestDetails request={request} />
       <div className="request-actions">
+        {/* Each question starts with its list closed. */}
+        <Notices key={`${request.id} ${error !== null}`} items={messagesOf(request, error)} />
         {error !== null ? (
           <Button variant="secondary" size="lg" onClick={dismiss}>
             Close
@@ -159,15 +167,6 @@ export const SiteRequestBody = ({ question }: { question: Question & { request: 
               <p className="caption center" role="status">
                 {waiting && 'Waiting for your last transaction… '}You can close this: it goes on.
               </p>
-            )}
-            {unseen && !sending && (
-              <div className="request-danger" data-part="danger-line">
-                <span>
-                  {dangers[0]?.text}
-                  {dangers.length > 1 && ` (and ${dangers.length - 1} more)`}
-                </span>
-                <LinkButton onClick={show}>Show</LinkButton>
-              </div>
             )}
             {care && !sending && (
               <Checkbox checked={agreed === care} onChange={(on) => setAgreed(on ? care : null)}>
@@ -201,71 +200,52 @@ const Address = ({ label, address }: { label: string; address: string }) => (
   </KeyValue>
 );
 
-const RequestDetails = ({ request, error }: { request: SiteRequest; error: string | null }) => {
-  const box = useRef<HTMLDivElement>(null);
-  // The network's refusal is on top. A user who scrolled down before the send must see it.
-  useLayoutEffect(() => {
-    if (error !== null) box.current?.scrollTo(0, 0);
-  }, [error]);
-  return (
-    <div ref={box} className="request-details">
-      {error !== null && (
-        <>
-          <Notice tone="negative">
-            <span data-part="refused">Ender could not send it. {OWN_WORDS.test(error) ? error : `The network said: ${error}`}</span>
-          </Notice>
-          {/insufficient funds|not enough/i.test(error) && <p className="caption">{fundsHint(request)}</p>}
-        </>
-      )}
-      {request.risk && <Notice tone="negative">{request.risk}</Notice>}
-      {request.kind === 'connect' ? (
+const RequestDetails = ({ request }: { request: SiteRequest }) => (
+  <div className="request-details">
+    {request.kind === 'connect' ? (
+      <Card>
+        {request.name && !dappName(request.origin) && <KeyValue label="It calls itself">{request.name}</KeyValue>}
+        {/* The address is only for this site: new, or the one that it got before. */}
+        <Address label={request.known ? 'Its address, as before' : 'A new address for it'} address={request.address} />
+        <KeyValue label="It sees">This address and its funds</KeyValue>
+        <KeyValue label="Hidden">Everything else in your wallet</KeyValue>
+      </Card>
+    ) : request.kind === 'sign' ? (
+      <>
+        {request.typed && (
+          <>
+            <p className="caption">
+              Domain
+              <Help name="Domain">The contract and the network that the signature is for.</Help>
+            </p>
+            <pre className="message" tabIndex={0} aria-label="The domain of the typed data" data-part="domain">
+              {request.typed.domain}
+            </pre>
+            <p className="caption">Message</p>
+          </>
+        )}
+        <pre className="message" tabIndex={0} aria-label="The message to sign" data-part="message">
+          {request.message}
+        </pre>
         <Card>
-          {request.name && !dappName(request.origin) && <KeyValue label="It calls itself">{request.name}</KeyValue>}
-          {/* The address is only for this site: new, or the one that it got before. */}
-          <Address label={request.known ? 'Its address, as before' : 'A new address for it'} address={request.address} />
-          <KeyValue label="It sees">This address and its funds</KeyValue>
-          <KeyValue label="Hidden">Everything else in your wallet</KeyValue>
+          <Address label="Signs as" address={request.address} />
+          {request.typed && <KeyValue label="Type">{request.typed.primaryType}</KeyValue>}
         </Card>
-      ) : request.kind === 'sign' ? (
-        <>
-          {request.typed && (
-            <>
-              {/* Above the two parts: they can fill the screen, and this line says what they can do. */}
-              <Caution help="With a permit, the site can move tokens from this address, with no other question. Sign only if you know what this message does.">It can be a permit: the site could then move your tokens.</Caution>
-              <p className="caption">
-                Domain
-                <Help name="Domain">The contract and the network that the signature is for.</Help>
-              </p>
-              <pre className="message" tabIndex={0} aria-label="The domain of the typed data" data-part="domain">
-                {request.typed.domain}
-              </pre>
-              <p className="caption">Message</p>
-            </>
-          )}
-          <pre className="message" tabIndex={0} aria-label="The message to sign" data-part="message">
-            {request.message}
-          </pre>
-          {!request.typed && <Caution help="A signature can give a site rights over this address.">Sign only a message that you understand.</Caution>}
-          <Card>
-            <Address label="Signs as" address={request.address} />
-            {request.typed && <KeyValue label="Type">{request.typed.primaryType}</KeyValue>}
-          </Card>
-        </>
-      ) : (
-        <TransactionPart request={request} />
-      )}
-    </div>
-  );
-};
+      </>
+    ) : (
+      <TransactionPart request={request} />
+    )}
+  </div>
+);
 
 /** What a user must do today to pay from a site's address: no form pays from it yet. */
 const fundsHint = (request: SiteRequest): string =>
   `This site's address pays for what the site sends. To add funds to it, open Send, pay from one of your accounts, and paste this address as the receiver: ${request.address}`;
 
 /**
- * A site's transaction or batch. A danger is on top, then what the site's address would lose and get,
- * then what each call does, who pays, and the most fee. The receiver, each call's parts and the data
- * are one click away, in "Details".
+ * A site's transaction or batch: what the site's address would lose and get, then what each call does,
+ * who pays, and the most fee. The receiver, each call's parts and the data are one click away, in
+ * "Details". The warnings are above the buttons (`messagesOf`).
  */
 const TransactionPart = ({ request }: { request: Transaction }) => {
   const wallet = useWallet();
@@ -289,35 +269,6 @@ const TransactionPart = ({ request }: { request: Transaction }) => {
   const { preview } = request;
   return (
     <>
-      {preview.status === 'done' &&
-        preview.warnings
-          .filter((w) => w.danger)
-          .map((w, i) => (
-            <Notice key={i} tone="negative">
-              <span data-warning="danger">{w.text}</span>
-            </Notice>
-          ))}
-      {request.kind === 'calls' && request.delegates && (
-        <Caution
-          help={
-            <span data-part="delegates">
-              This transaction changes the site's address for good: it gets the code of a smart account (Simple7702Account), which lets it send several calls in one transaction. The address keeps this
-              code after this transaction. Your other addresses do not change.
-            </span>
-          }
-        >
-          Makes this address a smart account, for good.
-        </Caution>
-      )}
-      {preview.status === 'done' && !preview.simulated && <Caution>Not simulated: these lines come from its data only.</Caution>}
-      {preview.status === 'done' &&
-        preview.warnings
-          .filter((w) => !w.danger)
-          .map((w, i) => (
-            <Caution key={i}>
-              <span data-warning="note">{w.text}</span>
-            </Caution>
-          ))}
       <Changes preview={preview} />
       <Card>
         {preview.status === 'done' && <CallLines lines={preview.calls} />}

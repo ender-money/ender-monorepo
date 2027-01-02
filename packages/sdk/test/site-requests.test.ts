@@ -354,7 +354,7 @@ it("site requests: a transaction is signed by the site address on the site's net
 
   // Two calls, the second of which fails: the first one's change stays, and the failure is named.
   const two = await previewCalls(ANVIL_NET, site.address, [{ to, value: 10n ** 16n }, { to: bad, data: '0x01', gasLimit: 100_000n }]);
-  expect(two).toMatchObject({ simulated: true, ok: false, changes: [{ text: '−0.01 ETH', in: false }], warnings: [{ text: expect.stringMatching(/^Call 2 would fail/), danger: true }] });
+  expect(two).toMatchObject({ simulated: true, ok: false, changes: [{ text: '−0.01 ETH', in: false }], warnings: [{ title: 'Call 2 would fail', danger: true }] });
   // An approve on a contract with no decimals: an NFT's approval, by its ID.
   const approveNft = new Interface(['function approve(address,uint256)']).encodeFunctionData('approve', [to, 42n]);
   const nft = await previewCalls(ANVIL_NET, site.address, [{ to: bad, data: approveNft }]);
@@ -748,7 +748,7 @@ it('preview: every run on one block, reads that change nothing, and an NFT that 
   expect(burned).toMatchObject({ simulated: true, ok: true, changes: [{ text: `−${tag} #7`, in: false }], warnings: [] });
   // An approval of one NFT: its event, as a danger.
   const approved = await previewCalls(ANVIL_NET, deployer.address, [{ to: nft, data: nfts.encodeFunctionData('approve', [other, 7n]) }]);
-  expect(approved).toMatchObject({ simulated: true, ok: true, changes: [], warnings: [{ text: `${short(other)} can move ${tag} #7`, danger: true }] });
+  expect(approved).toMatchObject({ simulated: true, ok: true, changes: [], warnings: [{ title: `Access to your ${tag} #7`, text: `${short(other)} can move this NFT to any address.`, danger: true }] });
   // Nothing was sent: #7 is still the deployer's.
   expect((await chain.call({ to: nft, data: new Interface(['function ownerOf(uint256)']).encodeFunctionData('ownerOf', [7n]) })).slice(26)).toBe(deployer.address.slice(2).toLowerCase());
 });
@@ -791,7 +791,7 @@ it('preview: a probe address of its own for each preview, empty on the chain, an
     // A replay whose calls do not do what the first run did: no claim.
     tamper = true;
     const refused = await previewCalls(net, deployer.address, send);
-    expect(refused).toMatchObject({ simulated: false, ok: null, changes: [], warnings: [{ text: 'Could not simulate: the simulations do not agree', danger: false }] });
+    expect(refused).toMatchObject({ simulated: false, ok: null, changes: [], warnings: [{ title: 'Not simulated', text: 'What it does comes from its data only. The reason: the simulations do not agree', danger: false }] });
   } finally {
     proxy.stop(true);
   }

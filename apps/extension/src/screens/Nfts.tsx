@@ -14,7 +14,7 @@ import { useStore } from '@ender/react';
 
 import { useNav } from '../nav';
 import { receiversOf, sameReceiver } from '../send';
-import { Button, Card, Caution, Field, Icon, IconButton, KeyValue, LinkButton, Notice, Num, OnChain, Row, SectionHeader, Sheet, Sigil, Veiled, useFail, useHidden } from '../ui';
+import { Button, Card, Field, Icon, IconButton, KeyValue, LinkButton, Notice, Notices, Num, OnChain, Row, SectionHeader, Sheet, Sigil, Veiled, useFail, useHidden } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
 import { PRIVATE, hasPrivate, useWallet } from '../wallet';
 import type { Source } from '../send';
@@ -23,21 +23,16 @@ import { publicAddresses, sameName } from '../wallet/addresses';
 import type { PublicAddress } from '../wallet/addresses';
 import { assetKey } from '../wallet/holdings';
 import { PRIVATE_NFT, entryKey, isFeeShort, nftImageSrc, nftKey, nftTitle } from '../wallet/nfts';
-import { KindMark, LinksOwn, Pick, ReceiverField, UNFINISHED, chosenMark, feeText, useSources } from './form';
+import { KindMark, Pick, ReceiverField, UNFINISHED, chosenMark, feeText, useSources, BUSY, useLinksOwn } from './form';
 import { AddressMark, CopyRefused, NFT_SHOWS, Screen, useCopy } from './parts';
 
 const STANDARD: Record<Nft['standard'], string> = { erc721: 'ERC-721', erc1155: 'ERC-1155' };
 
-/**
- * What the wallet says of every NFT: it cannot check its words, and a scam airdrop is common. A
- * caution: the line that stays in view has what to do, the reason is behind "Why?".
- */
-const Unknown = ({ one }: { one?: boolean }) => (
-  <Caution
-    help={`The wallet does not know this NFT. Its name, its collection and its picture are the words of its contract and of a document that anyone can write. Anyone can send an NFT to any address: an NFT that you did not ask for can tell you to open a site.${one ? ' Do not sign what such a site asks.' : ''}`}
-  >
-    {one ? 'Do not open a site that this NFT names.' : 'Do not open a site that an NFT names, or sign what such a site asks.'}
-  </Caution>
+/** What the wallet says of every NFT: it cannot check its words, and a scam airdrop is common. */
+const Unknown = () => (
+  <Notice id="unknown-nft" title="Do not open a site that an NFT names">
+    Anyone can send you an NFT, and write any name and picture in it. Do not sign what such a site asks.
+  </Notice>
 );
 
 /**
@@ -222,11 +217,11 @@ export const NftSheet = ({ entry, onClose }: { entry: string | null; onClose: ()
           <Copied label="Contract" text={nft.contract} />
         </Card>
         {!nft.metadata && <p className="caption">No name and picture yet. The wallet tries again later.</p>}
-        <Unknown one />
+        <Unknown />
       </div>
       {hiding ? (
         <div className="sheet-foot" data-part="hide">
-          <p className="caption">The NFT stays on the chain, at the same address. It stays out of the list until you add it again.</p>
+          <Notices items={[{ id: 'stays', tone: 'info', title: 'The NFT stays on the chain', text: 'It is at the same address. To see it again, add it by its contract.' }]} />
           <div className="trio">
             <Button variant="secondary" size="lg" disabled={hiding === 'busy'} onClick={() => setHiding(null)}>
               Keep it
@@ -354,7 +349,7 @@ export const AddNft = ({ network: first }: { network?: string }) => {
             onText={typed(setTokenId)}
           />
           {error && (
-            <Notice tone="negative">
+            <Notice tone="negative" title="Could not read the NFT">
               <span data-problem>{error}</span>
             </Notice>
           )}
@@ -475,6 +470,9 @@ export const SendNft = ({ nft: wanted, again }: { nft?: string; again?: NftSendD
     if (!review || busy) return;
     wallet.transfers.send(review.id).then(() => nav.home({ name: 'transfer' }), fail);
   };
+
+  // Railgun cannot carry an NFT here: the warning offers no other way.
+  const links = useLinksOwn({ from: nft?.owner, to: review?.to, paid: 'sent an NFT to', escape: false });
 
   if (!nft) {
     return (
@@ -602,8 +600,10 @@ export const SendNft = ({ nft: wanted, again }: { nft?: string; again?: NftSendD
               </div>
             )}
             {problem && (
-              <div data-problem role="alert">
-                <Notice tone="negative">{problem}</Notice>
+              <div className="form-problem">
+                <Notice tone="negative" title="Cannot send it yet">
+                  <span data-problem>{problem}</span>
+                </Notice>
                 {native && isFeeShort(problem) && <TopUp token={native} address={nft.owner} sources={sources} known={hasPrivate(networks, nft.network)} />}
               </div>
             )}
@@ -641,11 +641,9 @@ export const SendNft = ({ nft: wanted, again }: { nft?: string; again?: NftSendD
             </div>
             <div className="part">
               <OnChain facts={NFT_SHOWS} />
-              {/* Railgun cannot carry an NFT here: the warning offers no other way. */}
-              <LinksOwn from={nft.owner} to={review.to} paid="sent an NFT to" escape={false} />
             </div>
             <div className="sheet-pad">
-              {busy && <Caution>Another transaction runs. Wait until it ends.</Caution>}
+              <Notices items={[links, busy && BUSY]} />
               {/* The verb only: what it sends is just above. */}
               <Button size="lg" block disabled={busy} onClick={confirm}>
                 Send

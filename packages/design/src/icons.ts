@@ -17,6 +17,10 @@ export const icons = {
   chevronDown: [['path', 'M6 9l6 6 6-6']],
   chevronRight: [['path', 'M9 6l6 6-6 6']],
   close: [['path', 'M6 6l12 12M18 6 6 18']],
+  // The three levels of a message: three outlines, so that the colour is not the only sign.
+  info: [['circle', 12, 12, 9], ['path', 'M12 11.5v4.5M12 8v.01']],
+  warning: [['path', 'M12 4l9 15.5H3zM12 10v4M12 16.8v.01']],
+  danger: [['path', 'M8.3 3h7.4L21 8.3v7.4L15.7 21H8.3L3 15.7V8.3zM12 7.8V13M12 16.2v.01']],
   check: [['path', 'M5 12.5l4.5 4.5L19 7.5']],
   copy: [
     ['rect', 9, 9, 11, 11, 2],

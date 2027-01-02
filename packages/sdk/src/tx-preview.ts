@@ -25,6 +25,13 @@ export type PreviewCall = {
   nonce?: number | null;
 };
 
+/**
+ * What can go wrong, for the user to read before the answer. `title`: the risk in some words, which
+ * says it by itself. `text`: one sentence more. `danger`: an unlimited allowance, an operator for
+ * all, an NFT's approval, a call that fails.
+ */
+export type TxWarning = { title: string; text: string; danger: boolean };
+
 export type TxPreview =
   | { status: 'pending' }
   | {
@@ -40,13 +47,23 @@ export type TxPreview =
        * check: the network's list, the calls' targets, and the contracts that log a Transfer.
        */
       changes: { text: string; in: boolean }[];
-      /** `danger`: an unlimited allowance, an operator for all, an NFT's approval, a call that fails. */
-      warnings: { text: string; danger: boolean }[];
+      warnings: TxWarning[];
     };
 
 const TRANSFER = id('Transfer(address,address,uint256)');
 const APPROVAL = id('Approval(address,address,uint256)');
 const APPROVAL_FOR_ALL = id('ApprovalForAll(address,address,bool)');
+
+/** The preview of a transaction that the RPC could not simulate: what its data says (`calls`), and the reason, whole: an RPC's URL cut short would keep a part of its key (`keyHider` in the extension). */
+export const notSimulated = (e: unknown, calls: string[] = []): Extract<TxPreview, { status: 'done' }> => ({
+  status: 'done',
+  simulated: false,
+  ok: null,
+  calls,
+  changes: [],
+  warnings: [{ title: 'Not simulated', text: `What it does comes from its data only. The reason: ${e instanceof Error ? e.message : String(e)}`, danger: false }],
+});
+
 /** Where nodes put the logs of the network's currency: 0xeeee… (anvil, older geth), 0xffff…fffe (EIP-7708). */
 const NATIVE_LOG = new Set(['0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', '0xfffffffffffffffffffffffffffffffffffffffe']);
 /** At or above this, an allowance is unlimited in practice (dapps send 2^256-1 or 2^160-1). */
@@ -250,7 +267,7 @@ export const previewCalls = async (n: NetworkInfo, from: string, calls: PreviewC
     const done = first.calls;
 
     const changes: { text: string; in: boolean }[] = [];
-    const warnings: { text: string; danger: boolean }[] = [];
+    const warnings: TxWarning[] = [];
     // The network's currency: the node's own logs, of the calls that succeeded.
     let nativeNet = 0n;
     for (const s of done)
@@ -273,14 +290,14 @@ export const previewCalls = async (n: NetworkInfo, from: string, calls: PreviewC
         const v = b - a;
         changes.push({ text: `${v > 0n ? '+' : '−'}${amount(v, await token(t))}`, in: v > 0n });
         // A contract that is not a token has no balance at all; else a check that failed is said.
-      } else if ((a === null) !== (b === null) || moved.has(t)) warnings.push({ text: `Could not check your ${(await token(t)).label} balance`, danger: false });
+      } else if ((a === null) !== (b === null) || moved.has(t)) warnings.push({ title: `Could not check your ${(await token(t)).label} balance`, text: 'It can change, and the estimate does not show it.', danger: false });
     }
     // NFTs: their owners before and after. No owner (ownerOf reverts): not minted yet, or burned.
     for (const [j, x] of [...nfts.values()].entries()) {
       const a = word(before[list.length + j], 'address');
       const b = word(after[list.length + j], 'address');
       if (a === null && b === null) {
-        warnings.push({ text: `Could not check who owns ${(await token(x.token)).label} #${x.id}`, danger: false });
+        warnings.push({ title: `Could not check who owns ${(await token(x.token)).label} #${x.id}`, text: 'The owner can change, and the estimate does not show it.', danger: false });
         continue;
       }
       const had = typeof a === 'string' && a.toLowerCase() === me;
@@ -293,19 +310,19 @@ export const previewCalls = async (n: NetworkInfo, from: string, calls: PreviewC
         const at = log.address.toLowerCase();
         const [topic, a, b, c] = log.topics;
         if (topic === APPROVAL && log.topics.length === 3 && topicAddress(a!) === me && BigInt(log.data) >= UNLIMITED)
-          warnings.push({ text: `Unlimited ${(await token(at)).label} allowance to ${short(topicAddress(b!))}`, danger: true });
+          warnings.push({ title: `Unlimited access to your ${(await token(at)).label}`, text: `${short(topicAddress(b!))} can take all the ${(await token(at)).label} of this address, now and later.`, danger: true });
         else if (topic === APPROVAL && log.topics.length === 4 && topicAddress(a!) === me && BigInt(b!) !== 0n)
-          warnings.push({ text: `${short(topicAddress(b!))} can move ${(await token(at)).label} #${BigInt(c!)}`, danger: true });
+          warnings.push({ title: `Access to your ${(await token(at)).label} #${BigInt(c!)}`, text: `${short(topicAddress(b!))} can move this NFT to any address.`, danger: true });
         else if (topic === APPROVAL_FOR_ALL && log.topics.length === 3 && topicAddress(a!) === me && BigInt(log.data) !== 0n)
-          warnings.push({ text: `${short(topicAddress(b!))} can move all your ${(await token(at)).label}`, danger: true });
+          warnings.push({ title: `Access to all your ${(await token(at)).label} NFTs`, text: `${short(topicAddress(b!))} can move every ${(await token(at)).label} NFT of this address, now and later.`, danger: true });
       }
     // A call that fails: named; the others' changes stay (each call's state is its own).
     const failed = done.map((s, i) => ({ s, i })).filter(({ s }) => s.status !== '0x1');
     for (const { s, i } of failed.reverse())
-      warnings.unshift({ text: `${calls.length > 1 ? `Call ${i + 1} would fail` : 'Would fail'}${s.error?.message ? `: ${s.error.message.slice(0, 160)}` : ''}`, danger: true });
+      warnings.unshift({ title: calls.length > 1 ? `Call ${i + 1} would fail` : 'This would fail', text: `You would still pay the network fee.${s.error?.message ? ` The network says: ${s.error.message.slice(0, 160)}` : ''}`, danger: true });
     return { status: 'done', simulated: true, ok: failed.length === 0, calls: lines, changes, warnings };
   } catch (e) {
-    return { status: 'done', simulated: false, ok: null, calls: lines, changes: [], warnings: [{ text: `Could not simulate: ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}`, danger: false }] };
+    return notSimulated(e, lines);
   } finally {
     provider.destroy();
   }

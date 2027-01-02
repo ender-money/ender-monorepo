@@ -5,7 +5,7 @@ import { short } from '@ender/design';
 import { useStore } from '@ender/react';
 
 import { useNav } from '../nav';
-import { Button, Card, Caution, Field, Help, KeyValue, Notice, Num, Row, SectionHeader, Sheet, TokenMark, Veiled, useFail } from '../ui';
+import { Button, Card, Field, Help, KeyValue, Notice, Num, Row, SectionHeader, Sheet, TokenMark, Veiled, useFail } from '../ui';
 import { NetworkIcon } from '../ui/NetworkIcon';
 import { standing } from '../registry';
 import { useWallet } from '../wallet';
@@ -148,17 +148,9 @@ export const AddToken = ({ network: first }: { network?: string }) => {
             {added.listed ? (
               <p className="caption">This contract is in Ender's registry. {standing(added.listed)}.</p>
             ) : (
-            <Caution
-              help={
-                <>
-                  {copies && `A built-in token has the symbol ${added.symbol} too: this is another token. `}
-                  The wallet does not know this token. The symbol and the name are the contract's own words, and anyone can make a contract that calls itself USDC. Check the contract's address with a source
-                  that you trust.
-                </>
-              }
-            >
-              {copies ? `Not the built-in ${added.symbol}. Check the contract.` : 'Not a built-in token. Check the contract.'}
-            </Caution>
+              <Notice id="unknown-token" title={copies ? `Not the built-in ${added.symbol}` : 'Not a built-in token'}>
+                Anyone can make a token with this name. Check the contract's address with a source that you trust.
+              </Notice>
             )}
           </div>
         </div>
@@ -197,7 +189,7 @@ export const AddToken = ({ network: first }: { network?: string }) => {
             autoFocus
           />
           {error && (
-            <Notice tone="negative">
+            <Notice tone="negative" title="Could not read the token">
               <span data-problem>{error}</span>
             </Notice>
           )}

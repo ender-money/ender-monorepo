@@ -9,7 +9,7 @@ import { providerFor, rpcErrorOf } from './rpc';
 import { SendError, inTime, receiptStatus, type SendService, type TrackEntry } from './send';
 import type { WalletService } from './session';
 import { siteKey, type SitesService, type Verification } from './sites';
-import { previewCalls, type TxPreview } from './tx-preview';
+import { notSimulated, previewCalls, type TxPreview } from './tx-preview';
 
 /**
  * A site's provider requests (EIP-1193), on the site's own address (`createSites`): Canon's
@@ -540,7 +540,7 @@ export const createSiteRequests = ({
             void previewCalls(n, site.address, [
               { to: shown.to, value: tx.value as bigint, data: shown.data, gasLimit: f.gasLimit, gasPrice: f.gasPrice, maxFeePerGas: f.maxFeePerGas, maxPriorityFeePerGas: f.maxPriorityFeePerGas, nonce: f.nonce },
             ])
-              .catch((e): TxPreview => ({ status: 'done', simulated: false, ok: null, calls: [], changes: [], warnings: [{ text: `Could not simulate: ${e instanceof Error ? e.message : String(e)}`, danger: false }] }))
+              .catch((e) => notSimulated(e))
               .then((preview) => update(id, { preview } as Partial<SiteRequest>));
           });
         }
@@ -574,7 +574,7 @@ export const createSiteRequests = ({
           return ask(url, since, shown, { id, priced }, meta.signal, (qid) => {
             // Each call from the address, in turn: what the batch's calls do, as the account makes them with the address as the sender.
             void previewCalls(n, site.address, priced.calls.map((c) => ({ to: c.to, value: c.value, data: c.data })))
-              .catch((e): TxPreview => ({ status: 'done', simulated: false, ok: null, calls: [], changes: [], warnings: [{ text: `Could not simulate: ${e instanceof Error ? e.message : String(e)}`, danger: false }] }))
+              .catch((e) => notSimulated(e))
               .then((preview) => update(qid, { preview } as Partial<SiteRequest>));
           });
         }

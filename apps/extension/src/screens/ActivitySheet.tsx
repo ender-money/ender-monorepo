@@ -2,7 +2,7 @@
 import { addressKind, clock, chainShowsMove, chainShowsReceive, chainShowsSend, chainShowsSwap, short } from '@ender/design';
 import { useStore } from '@ender/react';
 
-import { Caution, Disc, KeyValue, Num, OnChain, Sheet, SheetTop, Sigil, Signed, Usd, Veiled } from '../ui';
+import { Disc, KeyValue, Num, OnChain, Sheet, SheetTop, Sigil, Signed, Usd, Veiled, Notice } from '../ui';
 import { useWallet } from '../wallet';
 import type { Activity } from '../wallet';
 import { publicAddresses } from '../wallet/addresses';
@@ -159,7 +159,7 @@ export const ActivitySheet = ({ id, onClose }: { id: string | null; onClose: () 
               <span className="memo">{item.memo}</span>
             </KeyValue>
           )}
-          <Caution help="Anyone can write any address or text: the wallet cannot check it.">The sender wrote this. It is not checked.</Caution>
+          <Notice title="Not checked">The sender wrote this. Anyone can write any address or text.</Notice>
         </div>
       )}
       {shows && (

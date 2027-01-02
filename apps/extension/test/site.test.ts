@@ -95,7 +95,7 @@ test("site: the questions that go to a wallet page name a keyed RPC by its host 
     value: '0',
     data: '0x',
     fee: '1',
-    preview: { status: 'done', simulated: false, ok: null, calls: [], changes: [], warnings: [{ text: `Could not simulate: request to ${KEYED}/ failed (status 500)`, danger: false }] },
+    preview: { status: 'done', simulated: false, ok: null, calls: [], changes: [], warnings: [{ title: 'Not simulated', text: `Could not simulate: request to ${KEYED}/ failed (status 500)`, danger: false }] },
   };
   const hidden = hideQuestions({ phase: 'ready', requests: [question], held: [], failed: [] }, hide);
   expect(JSON.stringify(hidden)).not.toContain('s3cr3tK3y');
@@ -332,7 +332,7 @@ test("site: a transaction and a batch as the screens show them: whole ETH, the n
   // A new contract has no `to`.
   expect(requestOf({ ...tx, to: null }, networks)).toMatchObject({ kind: 'transaction', to: null });
   // A preview that ended comes as the SDK gave it, with its warnings.
-  const done = { status: 'done', simulated: true, ok: false, calls: ['Allow 0xdef to spend unlimited USDC'], changes: [{ text: '−1 USDC', in: false }], warnings: [{ text: 'Would fail', danger: true }] } as const;
+  const done = { status: 'done', simulated: true, ok: false, calls: ['Allow 0xdef to spend unlimited USDC'], changes: [{ text: '−1 USDC', in: false }], warnings: [{ title: 'This would fail', text: 'You would still pay the network fee.', danger: true }] } as const;
   expect(requestOf({ ...tx, preview: done }, networks)).toMatchObject({ preview: done });
   // A network that left the list: the question still shows.
   expect(requestOf({ ...tx, chainId: 999 }, networks)).toMatchObject({ network: 'chain-999', value: '0.01' });

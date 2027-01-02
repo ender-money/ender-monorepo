@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { BUILT_IN_TOKENS } from '@ender/sdk';
 import { short } from '@ender/design';
 import { useStore } from '@ender/react';
-import { Button, Disclosure, Field, Notice, Row, Sheet } from '../ui';
+import { Button, Disclosure, Field, Row, Sheet } from '../ui';
 import { useWallet, type TokenInfo } from '../wallet';
-import { ConfirmChange, DecimalDefault, DecimalWarning } from './ConfirmChange';
+import { ConfirmChange, DecimalDefault, DecimalChange, decimalMessage } from './ConfirmChange';
 
 export function TokenUnits({ choices }: { choices: TokenInfo[] }) {
   const wallet = useWallet();
@@ -55,10 +55,10 @@ export function TokenUnits({ choices }: { choices: TokenInfo[] }) {
         </Sheet>
       )}
       {editing && confirming && (
-        <ConfirmChange title={next === reference ? "Restore default decimals?" : "Change token decimals?"} action="Save change" busy={busy} onConfirm={save} onCancel={() => setConfirming(false)}>
+        <ConfirmChange title={next === reference ? "Restore default decimals?" : "Change token decimals?"} action="Save change" busy={busy} onConfirm={save} onCancel={() => setConfirming(false)}
+          messages={[decimalMessage({ previous: editing.decimals, reference, next, symbol: editing.symbol }), !!error && { id: 'error', tone: 'negative', title: 'Could not save it', text: error, open: true }]}>
           <p>{editing.symbol} · {name(editing)}</p>
-          <DecimalWarning previous={editing.decimals} reference={reference} next={next} symbol={editing.symbol} />
-          {error && <Notice tone="negative">{error}</Notice>}
+          <DecimalChange previous={editing.decimals} reference={reference} next={next} symbol={editing.symbol} />
         </ConfirmChange>
       )}
     </div>

@@ -134,6 +134,7 @@ const Wallet = ({ privateAddress, palette, first }: { privateAddress: string; pa
   const [nft, setNft] = useState<string | null>(null);
   // The sheet of the notifications.
   const [notes, setNotes] = useState(false);
+  const seen = useRef(new Set<string>());
   // The question before a lock that interrupts a transaction.
   const [locking, setLocking] = useState(false);
   // `nav` does not change, and `open` reads the present view: the newest `open` is here.
@@ -280,7 +281,7 @@ const Wallet = ({ privateAddress, palette, first }: { privateAddress: string; pa
               </span>
               {view === 'home' && <BarTotal />}
               <span className="grow" />
-              <NotificationsButton onOpen={() => setNotes(true)} />
+              <NotificationsButton seen={seen} open={notes} onOpen={() => setNotes(true)} />
               <LockButton onLock={lock} />
             </header>
             {VIEWS.map((v) => (
@@ -376,7 +377,7 @@ export const App = () => {
             <img src="art/endy.svg" alt="Ender" width="92" height="92" />
             {data.status === 'error' && (
               <div className="page-actions">
-                <Notice tone="negative">{data.error ?? 'The wallet could not open.'}</Notice>
+                <Notice tone="negative" title="The wallet could not open">{data.error}</Notice>
                 <Button size="lg" variant="secondary" block onClick={() => wallet.vault.lock()}>
                   Lock the wallet
                 </Button>
