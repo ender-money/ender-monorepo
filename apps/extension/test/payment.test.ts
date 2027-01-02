@@ -7,7 +7,7 @@ import { CONTRACTS } from '@ender/swap';
 import { getAddress } from 'ethers';
 
 import { payPreviewOf } from '../../../packages/sdk/src/pay';
-import { IDLE, clearable, outcomeOf, recordOf, reviewOf, runningOf, swapReviewOf } from '../src/core/payment';
+import { IDLE, clearable, outcomeOf, recordOf, reviewOf, runningOf, swapReviewOf, waitsOf } from '../src/core/payment';
 import { NotYet } from '../src/wallet';
 import { SITE_PAYMENT, SITE_SHIELD, SITE_SWAP, activityOf, payRequestOf } from '../src/wallet/adapt';
 
@@ -182,6 +182,15 @@ test('a result can be cleared when it has been seen; a transaction that runs sta
   const other = record({ id: 'x', hash: '0xbb', status: 'confirmed' });
   expect(clearable({ ...sent, id: 'x' }, [other])).toBe(true);
   expect(recordOf({ ...sent, id: 'x' }, [record({ id: 'y' }), other])).toBe(other);
+});
+
+test('a transaction waits for the last one of the address that pays it, on its network only', () => {
+  const p = { chainId: SEPOLIA, fromAddress: getAddress(ME) };
+  expect(waitsOf(p, {})).toBe(false);
+  expect(waitsOf(p, { waiting: [{ chainId: SEPOLIA, account: SECOND }, { chainId: 1, account: ME }] })).toBe(false);
+  expect(waitsOf(p, { waiting: [{ chainId: SEPOLIA, account: ME }] })).toBe(true);
+  // The sponsor pays: no address of the wallet waits.
+  expect(waitsOf({ chainId: SEPOLIA, fromAddress: null }, { waiting: [{ chainId: SEPOLIA, account: ME }] })).toBe(false);
 });
 
 test('a make private and its approve are activities of the public balance', () => {

@@ -21,6 +21,7 @@ import {
   type Store,
   type TokensState,
   type TxPreview,
+  type HeldNetworks,
 } from '../src';
 import { ACCOUNT_CODE } from './simple-7702';
 
@@ -83,20 +84,21 @@ const network = (key: string, chainId: number): NetworkInfo => ({
 const ANVIL_NET = network('custom-31337', 31337);
 const OTHER = network('custom-9', 9);
 
-const setup = async (list = [ANVIL_NET, OTHER], watchMs?: number) => {
+const setup = async (list = [ANVIL_NET, OTHER], watchMs?: number, waitMs?: number) => {
   const words = Wallet.createRandom().mnemonic!.phrase;
   const db = await openWalletDb(memorySql(), words);
   let active = list[0]!;
-  const networks: Store<NetworksState> = {
+  const networks: HeldNetworks = {
     getState: () => ({ phase: 'ready', networks: list, active, showTestnets: true, error: null }),
     subscribe: () => () => {},
+    hold: () => () => {},
   };
   const tokens: Store<TokensState> = { getState: () => ({ phase: 'ready', tokens: [], error: null }), subscribe: () => () => {} };
   const accounts = createAccounts();
   await accounts.open(db, words);
   const sites = createSites();
   await sites.open(db, words);
-  const send = createSend({ networks, accounts, tokens, pollMs: 50, watchMs });
+  const send = createSend({ networks, accounts, tokens, pollMs: 50, watchMs, waitMs });
   await send.open(db, words);
   const requests = createSiteRequests({ sites, networks, send });
   await requests.open(db, words);
@@ -586,9 +588,13 @@ it("site requests: an RPC whose pending count is late does not give a nonce that
   const late = Bun.serve({
     port: 0,
     fetch: async (req) => {
-      const call = (await req.json()) as { id: number; method: string };
-      if (call.method === 'eth_getTransactionCount') return Response.json({ jsonrpc: '2.0', id: call.id, result: count });
-      return fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(call) });
+      type Call = { id: number; method: string };
+      const body = (await req.json()) as Call | Call[];
+      const one = async (call: Call): Promise<unknown> =>
+        call.method === 'eth_getTransactionCount'
+          ? { jsonrpc: '2.0', id: call.id, result: count }
+          : (await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(call) })).json();
+      return Response.json(await (Array.isArray(body) ? Promise.all(body.map(one)) : one(body)));
     },
   });
   try {
@@ -667,19 +673,24 @@ it("site requests: an approval of calls that fails after a lock does not remove 
     await w.requests.open(w.db, w.words);
     const fresh = calls();
     await until(() => w.requests.getState().requests.length === 1);
-    await w.requests.approve(w.requests.getState().requests[0]!.id);
-    expect(await fresh).toEqual({ id: 'same' });
+    // The new one waits for the old one, which is still on its way.
+    const second = w.requests.approve(w.requests.getState().requests[0]!.id);
+    await until(() => w.send.getState().waiting?.length === 1);
+    expect(w.send.getState().waiting).toEqual([{ chainId: 31337, account: site.address.toLowerCase() }]);
     // The old one fails now: the new unlock still knows its own calls.
     release();
     await approving;
     const failed = await refused(old);
     expect(failed?.code).toBe(-32603);
     expect(failed?.message).toContain('underpriced');
-    // The new one took the nonce 2, as the old one (0, its authorization 1) was still on its way: it waits in anvil's pool.
-    expect(await chain.getTransactionCount(site.address)).toBe(0);
-    expect(await chain.getBalance(to)).toBe(0n);
+    await second;
+    expect(await fresh).toEqual({ id: 'same' });
+    expect(w.send.getState().waiting).toBeUndefined();
+    // The new one took the nonces that the old one gave back: 0, and its authorization's 1.
+    expect(await chain.getTransactionCount(site.address)).toBe(2);
+    expect(await chain.getBalance(to)).toBe(1n);
     const status = (await w.requests.request(SITE, { method: 'wallet_getCallsStatus', params: ['same'] })) as { status: number };
-    expect(status.status).toBe(100);
+    expect(status.status).toBe(200);
   } finally {
     release();
     proxy.stop(true);
@@ -806,7 +817,7 @@ it('site requests: the approval of a transaction that the network refuses gives 
   await signing;
 });
 
-it('site requests: with two RPCs, one refusal does not hide what the other accepts, and no answer is not a refusal', async () => {
+it('site requests: only the primary RPC gets the transaction; its refusal is an error, and no answer is not a refusal', async () => {
   type Call = { id: number; method: string };
   /** An RPC that passes everything on, but for a broadcast that `hook` answers. */
   const rpc = (hook: (b: Call) => Promise<Response | null>) =>
@@ -838,34 +849,35 @@ it('site requests: with two RPCs, one refusal does not hide what the other accep
     return { error, got: await sending, history: w.send.getState().transactions.map((t) => t.hash), paid: await chain.getBalance(to) };
   };
   try {
-    const accepted = await pay([url(refuses), url(slow)]);
+    const accepted = await pay([url(slow), url(refuses)]);
     expect(accepted).toMatchObject({ error: null, got: { hash: expect.any(String) }, paid: 1n });
     expect(accepted.history).toEqual([(accepted.got as { hash: string }).hash]);
-    // One refuses and one does not answer: it can still arrive, so the site gets its hash, and the history has it.
-    const unknown = await pay([url(refuses), url(silent)]);
+    // It does not answer: the transaction can still arrive, so the site gets its hash, and the history has it.
+    const unknown = await pay([url(silent), url(refuses)]);
     expect(unknown).toMatchObject({ error: null, got: { hash: expect.any(String) }, paid: 0n });
     expect(unknown.history).toEqual([(unknown.got as { hash: string }).hash]);
-    // Both refuse: an error, and no history.
-    const none = await pay([url(refuses), url(refuses)]);
+    // It refuses: an error, and no history, whatever the other one would say.
+    const none = await pay([url(refuses), url(slow)]);
     expect(none).toMatchObject({ error: expect.any(ProviderError), got: { error: expect.stringContaining('insufficient funds') }, history: [], paid: 0n });
   } finally {
     for (const s of [refuses, slow, silent]) s.stop(true);
   }
 });
 
-it('site requests: a broadcast that an RPC lost takes no nonce, and the status of its calls ends', async () => {
-  // Answers the first two broadcasts with no hash and with another one, and passes neither on.
-  const answers: unknown[] = [null, `0x${'0'.repeat(64)}`];
+it('site requests: a broadcast that an RPC lost goes out again; the status of calls ends when another transaction has their nonce', async () => {
+  // Answers a broadcast with no hash or with another one, and passes none on.
+  let lose = true;
+  let other = false;
   const proxy = Bun.serve({
     port: 0,
     fetch: async (req) => {
       const body = (await req.json()) as { id: number; method: string };
-      if (body.method === 'eth_sendRawTransaction' && answers.length) return Response.json({ jsonrpc: '2.0', id: body.id, result: answers.shift() });
+      if (body.method === 'eth_sendRawTransaction' && lose) return Response.json({ jsonrpc: '2.0', id: body.id, result: (other = !other) ? null : `0x${'0'.repeat(64)}` });
       return Response.json(await (await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json());
     },
   });
   try {
-    const w = await setup([{ ...ANVIL_NET, rpcUrls: [`http://127.0.0.1:${proxy.port}`] }], 500);
+    const w = await setup([{ ...ANVIL_NET, rpcUrls: [`http://127.0.0.1:${proxy.port}`] }], 500, 300);
     const site = await w.sites.connect(SITE, { verification: 'BROWSER' });
     await chain.send('anvil_setBalance', [site.address, `0x${parseEther('1').toString(16)}`]);
     const to = Wallet.createRandom().address;
@@ -875,25 +887,32 @@ it('site requests: a broadcast that an RPC lost takes no nonce, and the status o
       expect(await w.requests.approve(w.requests.getState().requests[0]!.id)).toBeNull();
       return sending;
     };
-    const { id } = (await approved('wallet_sendCalls', { version: '2.0.0', chainId: '0x7a69', from: site.address, atomicRequired: true, calls: [{ to, value: '0x1' }] })) as { id: string };
+    let { id } = (await approved('wallet_sendCalls', { version: '2.0.0', chainId: '0x7a69', from: site.address, atomicRequired: true, calls: [{ to, value: '0x1' }] })) as { id: string };
     const status = async () => ((await w.requests.request(SITE, { method: 'wallet_getCallsStatus', params: [id] })) as { status: number }).status;
     expect(await status()).toBe(100);
-    // Its nonces are free when its watch ends; until then nothing else goes out.
+    // It waits, also after a while, and nothing else goes out meanwhile.
     const early = w.requests.request(SITE, { method: 'eth_sendTransaction', params: [{ to, value: '0x1' }] });
     await until(() => w.requests.getState().requests.length === 1);
-    expect((await w.requests.approve(w.requests.getState().requests[0]!.id))?.message).toContain('still waits for the network');
-    expect((await refused(early))?.message).toContain('still waits for the network');
-    const ended = () => w.send.getState().transactions.every((t) => t.status === 'failed');
-    await until(ended);
-    await approved('eth_sendTransaction', { to, value: '0x1' });
-    expect(await chain.getBalance(to)).toBe(0n);
-    await until(ended);
-    // The next payment takes the first one, and is mined.
-    await approved('eth_sendTransaction', { to, value: '0x1' });
-    for (let i = 0; i < 100 && (await chain.getBalance(to)) === 0n; i++) await Bun.sleep(20);
-    expect(await chain.getBalance(to)).toBe(1n);
+    expect((await w.requests.approve(w.requests.getState().requests[0]!.id))?.message).toContain('is still waiting');
+    expect((await refused(early))?.message).toContain('is still waiting');
+    await Bun.sleep(700);
+    expect([await status(), w.send.getState().transactions.map((t) => t.status), await chain.getBalance(to)]).toEqual([100, ['pending'], 0n]);
+    // The RPC takes transactions again: it goes out by itself, one time.
+    lose = false;
     for (let i = 0; i < 100 && (await status()) === 100; i++) await Bun.sleep(50);
-    expect(await status()).toBe(400);
+    expect([await status(), await chain.getBalance(to)]).toEqual([200, 1n]);
+    // Another one is lost, and a transaction from elsewhere takes its nonce.
+    lose = true;
+    ({ id } = (await approved('wallet_sendCalls', { version: '2.0.0', chainId: '0x7a69', from: site.address, atomicRequired: true, calls: [{ to, value: '0x1' }] })) as { id: string });
+    expect(await status()).toBe(100);
+    await (await w.sites.signerAt(site.address.toLowerCase()).connect(chain).sendTransaction({ to, value: 5n })).wait();
+    // Its nonce is used: for good when that block is final.
+    await Bun.sleep(300);
+    expect(await status()).toBe(100);
+    await chain.send('anvil_mine', ['0x80']);
+    for (let i = 0; i < 100 && (await status()) === 100; i++) await Bun.sleep(50);
+    expect([await status(), await chain.getBalance(to)]).toEqual([400, 6n]);
+    lose = false;
     // A lost private spend has no hash, as a batch that the user just approved: it says nothing of that batch.
     const lost = await w.send.expect({ chainId: 31337, kind: 'transfer', to, token: null, symbol: 'ETH', decimals: 18, amount: '1' }, { nullifiers: ['0x0a'], commitments: ['0x0b'] }, '0zk', 'sponsor');
     await w.send.settle(lost, 'lost');
@@ -970,22 +989,16 @@ it('send: the same signed transaction again keeps its row, also when every RPC r
   expect(await w.db.all<{ hash: string; status: string; amount: string }>('SELECT t.hash, t.status, a.amount FROM transactions t JOIN transaction_assets a ON a.tx_id = t.id')).toEqual([{ hash, status: 'confirmed', amount: '1' }]);
 });
 
-it('send: a dropped transaction that was mined after all is not failed: after a refusal of the same one again, and after an unlock', async () => {
-  for (const again of [true, false]) {
-    const w = await droppedRow();
-    await w.send.open(w.db, w.words);
-    // Not on the chain: the look at the unlock changes nothing.
-    await Bun.sleep(300);
-    expect(w.row()).toMatchObject({ status: 'failed', blockNumber: null });
-    await w.mine();
-    if (again) await expect(w.again()).rejects.toBeDefined();
-    else {
-      await w.send.close();
-      await w.send.open(w.db, w.words);
-    }
-    await until(() => w.row()?.status === 'confirmed');
-    expect(await w.db.all<{ status: string }>('SELECT status FROM transactions WHERE id = ? AND block_number IS NOT NULL', [w.id])).toEqual([{ status: 'confirmed' }]);
-  }
+it('send: a row that has its end stays as it is, and the next one does not wait for it; the same transaction approved again waits for its block', async () => {
+  const w = await keptRow({ status: 'failed', nonces: [0] });
+  await w.send.open(w.db, w.words);
+  await Bun.sleep(300);
+  expect(w.row()).toMatchObject({ status: 'failed', blockNumber: null });
+  expect(await w.send.nonces.next(31337, w.signer.address)).toBe(0);
+  await w.mine();
+  await w.again();
+  await until(() => w.row()?.status === 'confirmed');
+  expect(await w.db.all<{ status: string }>('SELECT status FROM transactions WHERE id = ? AND block_number IS NOT NULL', [w.id])).toEqual([{ status: 'confirmed' }]);
 });
 
 /** An RPC in front of anvil's that holds the first answer to `method` until `release`: the answer is from before. */
@@ -1014,52 +1027,40 @@ const lateRpc = (method: string) => {
   };
 };
 
-/** A signed transaction whose row is `failed` with no block (dropped), and the send service open on it, through `rpc`. */
-const droppedRow = async (rpc = RPC, watchMs?: number) => {
+/** A signed transaction whose row is in the database, as an earlier unlock left it, and the send service for it, through `rpc`. */
+const keptRow = async ({ status, nonces, rpc = RPC, mined }: { status: 'pending' | 'failed'; nonces?: number[]; rpc?: string; mined?: boolean }) => {
   const net = { ...ANVIL_NET, rpcUrls: [rpc] };
-  const w = await setup([net], watchMs);
+  const w = await setup([net]);
   const signer = Wallet.createRandom().connect(chain);
   await chain.send('anvil_setBalance', [signer.address, `0x${parseEther('1').toString(16)}`]);
   const to = Wallet.createRandom().address;
   const signed = await signer.signTransaction({ to, value: 1n, nonce: 0, gasLimit: 21_000n, gasPrice: 10n ** 10n, chainId: 31337 });
   const hash = Transaction.from(signed).hash!;
   const id = `31337:${hash}`;
+  const mine = async () => {
+    await chain.send('eth_sendRawTransaction', [signed]);
+    return (await chain.waitForTransaction(hash))!.blockNumber;
+  };
+  const block = mined ? await mine() : null;
   await w.db.run(
-    `INSERT INTO transactions (id, chain_id, hash, wallet_address, kind, status, to_address, submitted_at, confirmed_at, source, metadata) VALUES (?, 31337, ?, ?, 'site', 'failed', ?, ?, ?, 'site', '{}')`,
-    [id, hash, signer.address.toLowerCase(), to, Date.now(), Date.now()],
+    `INSERT INTO transactions (id, chain_id, hash, wallet_address, kind, status, to_address, submitted_at, confirmed_at, block_number, source, metadata) VALUES (?, 31337, ?, ?, 'site', ?, ?, ?, ?, ?, 'site', ?)`,
+    [id, hash, signer.address.toLowerCase(), status, to, Date.now(), status === 'failed' ? Date.now() : null, block, JSON.stringify({ nonces, ...(mined ? { final: false } : {}) })],
   );
   return {
     ...w,
     id,
+    signer,
     row: () => w.send.getState().transactions.find((t) => t.id === id),
-    mine: async () => {
-      await chain.send('eth_sendRawTransaction', [signed]);
-      await chain.waitForTransaction(hash);
-    },
-    again: () => w.send.submit(net, signed, { chainId: 31337, kind: 'site', to, token: null, symbol: 'ETH', decimals: 18, amount: '1' }, signer.address, 'site'),
+    mine,
+    again: () => w.send.submit(net, signed, { chainId: 31337, kind: 'site', to, token: null, symbol: 'ETH', decimals: 18, amount: '1', nonces }, signer.address, 'site'),
   };
 };
-
-it('send: a look at a dropped transaction that started before it was mined does not hide a later one', async () => {
-  const rpc = lateRpc('eth_getTransactionReceipt');
-  try {
-    const w = await droppedRow(rpc.url);
-    await w.send.open(w.db, w.words);
-    await rpc.held();
-    await w.mine();
-    await expect(w.again()).rejects.toBeDefined();
-    rpc.release();
-    await until(() => w.row()?.status === 'confirmed');
-  } finally {
-    rpc.stop();
-  }
-});
 
 it('send: an old receipt does not end a row that has another hash now', async () => {
   const rpc = lateRpc('eth_getTransactionReceipt');
   try {
-    const w = await droppedRow(rpc.url);
-    await w.mine();
+    // A spend that another sent: its transaction failed in a block, and the scan finds it in another one.
+    const w = await keptRow({ status: 'failed', rpc: rpc.url, mined: true });
     await w.send.open(w.db, w.words);
     await rpc.held();
     const other = (await (await (await chain.getSigner(0)).sendTransaction({ to: Wallet.createRandom().address, value: 1n })).wait())!;
@@ -1073,41 +1074,18 @@ it('send: an old receipt does not end a row that has another hash now', async ()
   }
 });
 
-it('send: a transaction that is sent again while its watch ends is not dropped, and is watched again', async () => {
-  const rpc = lateRpc('eth_getTransactionByHash');
-  await chain.send('evm_setAutomine', [false]);
-  try {
-    const w = await droppedRow(rpc.url, 2_000);
-    await w.db.run("UPDATE transactions SET status = 'pending', confirmed_at = NULL");
-    await w.send.open(w.db, w.words);
-    await rpc.held();
-    expect((await w.again()).answered).toBe(true);
-    rpc.release();
-    await Bun.sleep(300);
-    expect(w.row()?.status).toBe('pending');
-    await chain.send('evm_mine', []);
-    await until(() => w.row()?.status === 'confirmed');
-  } finally {
-    rpc.stop();
-    await chain.send('evm_setAutomine', [true]);
-  }
-});
-
 it('send: a receipt whose write is slow stays when the same transaction is refused in the meantime', async () => {
-  const w = await droppedRow();
+  const w = await keptRow({ status: 'pending', nonces: [0] });
   await w.mine();
   let release = () => {};
   const gate = new Promise<void>((r) => (release = r));
   let writing = false;
-  const run: typeof w.db.run = async (sql, p) => {
-    // The end of the watch: it has a block.
-    if (sql.startsWith('UPDATE transactions SET hash') && p?.[2] != null) {
-      writing = true;
-      await gate;
-    }
-    return w.db.run(sql, p);
+  const transaction: typeof w.db.transaction = async (go) => {
+    writing = true;
+    await gate;
+    return w.db.transaction(go);
   };
-  await w.send.open({ ...w.db, run }, w.words);
+  await w.send.open({ ...w.db, transaction }, w.words);
   await until(() => writing);
   const again = w.again().then(() => null, (e: unknown) => e);
   await Bun.sleep(100);
@@ -1147,25 +1125,93 @@ it('send: a refusal that comes late does not take the row of the same transactio
   }
 });
 
-it('send: a dropped transaction does not go out again when a lock comes before its row waits again', async () => {
-  const w = await droppedRow();
-  let release = () => {};
-  const gate = new Promise<void>((r) => (release = r));
-  const transaction: typeof w.db.transaction = async (go) => {
-    await gate;
-    return w.db.transaction(go);
-  };
-  await w.send.open({ ...w.db, transaction }, w.words);
-  const again = w.again().then(() => null, (e: Error) => e.message);
-  const closed = w.send.close();
-  release();
-  expect(await again).toBe('The wallet was locked. Nothing was sent.');
-  await closed;
-  expect(await chain.getTransaction(w.id.split(':')[1]!)).toBeNull();
-  // After the unlock it goes, and its row gets its end.
-  await w.send.open(w.db, w.words);
-  await w.again();
-  await until(() => w.row()?.status === 'confirmed');
+it('site requests: nothing is asked before the network list is read; a transaction that the user approved holds its network until it is out', async () => {
+  let asked = 0;
+  let gate: Promise<void> | null = null;
+  let open = () => {};
+  const proxy = Bun.serve({
+    port: 0,
+    fetch: async (req) => {
+      const body = await req.text();
+      asked++;
+      if (body.includes('eth_sendRawTransaction')) await gate;
+      return Response.json(await (await fetch(RPC, { method: 'POST', headers: { 'content-type': 'application/json' }, body })).json());
+    },
+  });
+  try {
+    const words = Wallet.createRandom().mnemonic!.phrase;
+    const db = await openWalletDb(memorySql(), words);
+    let state: NetworksState = { phase: 'opening', networks: [{ ...ANVIL_NET, rpcUrls: [`http://127.0.0.1:${proxy.port}`] }], active: ANVIL_NET, showTestnets: true, error: null };
+    const held: number[] = [];
+    const networks: HeldNetworks = { getState: () => state, subscribe: () => () => {}, hold: (id) => (held.push(id), () => void held.pop()) };
+    const tokens: Store<TokensState> = { getState: () => ({ phase: 'ready', tokens: [], error: null }), subscribe: () => () => {} };
+    const accounts = createAccounts();
+    await accounts.open(db, words);
+    const sites = createSites();
+    await sites.open(db, words);
+    const send = createSend({ networks, accounts, tokens, pollMs: 50 });
+    await send.open(db, words);
+    const requests = createSiteRequests({ sites, networks, send });
+    await requests.open(db, words);
+    const site = await sites.connect(SITE, { verification: 'BROWSER' });
+    await chain.send('anvil_setBalance', [site.address, `0x${parseEther('1').toString(16)}`]);
+
+    const reading = requests.request(SITE, { method: 'eth_blockNumber' });
+    const stopped = refused(requests.request(SITE, { method: 'eth_blockNumber' }));
+    await Bun.sleep(200);
+    expect(asked).toBe(0);
+    state = { ...state, phase: 'ready' };
+    expect(await reading).toStartWith('0x');
+    expect(await stopped).toBeNull();
+    // A lock while it waits for the list.
+    state = { ...state, phase: 'opening' };
+    const before = asked;
+    const late = refused(requests.request(SITE, { method: 'eth_blockNumber' }));
+    await Bun.sleep(20);
+    requests.close();
+    expect((await late)?.code).toBe(4100);
+    expect(asked).toBe(before);
+    state = { ...state, phase: 'ready' };
+    await requests.open(db, words);
+
+    gate = new Promise((ok) => (open = ok));
+    const sent = requests.request(SITE, { method: 'eth_sendTransaction', params: [{ to: Wallet.createRandom().address, value: '0x1' }] });
+    await until(() => requests.getState().requests.length === 1);
+    expect(held).toEqual([]);
+    const approving = requests.approve(requests.getState().requests[0]!.id);
+    await until(() => held.length === 1);
+    expect(held).toEqual([31337]);
+    await Bun.sleep(300);
+    expect(held).toEqual([31337]);
+    open();
+    expect(await approving).toBeNull();
+    await sent;
+    expect(held).toEqual([]);
+    await send.close();
+  } finally {
+    open();
+    proxy.stop(true);
+  }
+});
+
+test("site requests: a site's network comes from the list that is read; nothing is read while locked", async () => {
+  const w = await setup();
+  const late: NetworksState = { phase: 'opening', networks: [ANVIL_NET], active: ANVIL_NET, showTestnets: true, error: null };
+  let state = late;
+  const networks: HeldNetworks = { getState: () => state, subscribe: () => () => {}, hold: () => () => {} };
+  const requests = createSiteRequests({ sites: w.sites, networks, send: w.send });
+  const read = () => requests.request(SITE, { method: 'eth_blockNumber' });
+  expect((await refused(read()))?.code).toBe(4100);
+  await requests.open(w.db, w.words);
+  // Asked before the list is read: an answer, and no choice.
+  expect(requests.chainOf(SITE)).toBe(31337);
+  const asked = requests.request(SITE, { method: 'eth_chainId' });
+  state = { ...late, phase: 'ready', networks: [ANVIL_NET, OTHER], active: OTHER };
+  expect(await asked).toBe('0x9');
+  expect(requests.chainOf(SITE)).toBe(9);
+  // Its own from now on.
+  state = { ...state, active: ANVIL_NET };
+  expect(requests.chainOf(SITE)).toBe(9);
 });
 
 test('site requests: a network that does not show is not a site network', async () => {
@@ -1173,7 +1219,7 @@ test('site requests: a network that does not show is not a site network', async 
   const db = await openWalletDb(memorySql(), words);
   const main = { ...OTHER, isTestnet: false };
   let state: NetworksState = { phase: 'ready', networks: [ANVIL_NET, main], active: ANVIL_NET, showTestnets: true, error: null };
-  const networks: Store<NetworksState> = { getState: () => state, subscribe: () => () => {} };
+  const networks: HeldNetworks = { getState: () => state, subscribe: () => () => {}, hold: () => () => {} };
   const tokens: Store<TokensState> = { getState: () => ({ phase: 'ready', tokens: [], error: null }), subscribe: () => () => {} };
   const accounts = createAccounts();
   await accounts.open(db, words);

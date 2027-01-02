@@ -457,6 +457,23 @@ try {
   await sheetIs('review');
   const again = await text('dialog[open] [data-sheet="review"]');
   for (const part of ['0.01 ETH', '0x000000000000000000000000000000000000dead', 'Account 1 · Ethereum']) if (!again.includes(part)) errors.push(`the review of the payment to try again does not show "${part}"`);
+  if (await page.$('dialog[open] [data-links]')) errors.push('a payment to an address that is not the wallet\'s own says that it links two accounts');
+  await page.keyboard.press('Escape');
+  await sheetGone();
+  await back();
+  // From one of the wallet's own public addresses to another: a warning, and the send stays open.
+  await click('Send');
+  await screen('send');
+  await page.type(receiverField, await page.evaluate(() => JSON.parse(localStorage.getItem('ender.mock.v13')).accounts[1].address));
+  await page.waitForSelector('.send-rest');
+  await payFrom('Account 1');
+  await typeTokens('0.01');
+  await click('Review');
+  await sheetIs('review');
+  const links = await text('dialog[open] [data-links]').catch(() => '');
+  if (links !== 'This links two of your accounts. Anyone can see that Account 1 paid NFT drops. To keep them apart, send through Railgun.') errors.push(`the review of a payment between two own addresses warns: "${links}"`);
+  if (await page.$('dialog[open] .sheet-pad .btn[disabled]')) errors.push('the warning about two own addresses stops the send');
+  await shoot('send-links');
   await page.keyboard.press('Escape');
   await sheetGone();
   await back();
@@ -1141,7 +1158,7 @@ try {
   await page.locator(testnets).click();
   await page.waitForSelector(`${testnets}[aria-checked="true"]`);
   const nets = await page.$$eval('.net-configured .row', (rows) => rows.map((row) => row.textContent));
-  if (nets.length !== 5 || !/^EthereumChain 1 · eth\.drpc\.org\$[\d,]+\.\d\d$/.test(nets[0]) || !nets[4].endsWith('$0.00')) errors.push('the networks are ' + nets.join(' | '));
+  if (nets.length !== 5 || !/^EthereumChain 1 · ethereum-rpc\.publicnode\.com\$[\d,]+\.\d\d$/.test(nets[0]) || !nets[4].endsWith('$0.00')) errors.push('the networks are ' + nets.join(' | '));
   if ((await page.$$('.net-configured button.row')).length !== 5) errors.push('a pre-added network cannot be opened');
   await shoot('networks');
   await back('settings');
@@ -1365,6 +1382,23 @@ try {
   if (!(await page.$eval(`${sheet} [data-warning="danger"]`, (el) => el.closest('.notice-negative') !== null).catch(() => false))) errors.push('the danger warning of the batch is not in red');
   if (!(await page.$(`${sheet} .request .btn-primary[disabled]`))) errors.push('the batch with a danger warning takes a yes in one click');
   await shoot('site-calls');
+  // The warning out of view: a line on the bar says it, nothing scrolls by itself, and the answers keep their place.
+  const answers = () => page.$$eval(`${sheet} .trio .btn`, (all) => all.map((b) => Math.round(b.getBoundingClientRect().top)).join());
+  const line = `${sheet} [data-part="danger-line"]`;
+  const answersAt = await answers();
+  if (await page.$(line)) errors.push('the line of the danger shows while the warning itself is in view');
+  await click('Details', 'summary', sheet);
+  await page.$eval(`${sheet} .request-details`, (el) => el.scrollTo(0, el.scrollHeight));
+  await page.waitForSelector(line, { visible: true, timeout: 5000 });
+  if (!(await text(line)).startsWith('Unlimited')) errors.push(`the line of the danger says "${await text(line)}"`);
+  if ((await answers()) !== answersAt) errors.push('the answers moved when the line of the danger came');
+  if (!(await page.$eval(`${sheet} .request-details`, (el) => el.scrollTop > 0))) errors.push('the question went to its warning by itself');
+  await shoot('site-calls-danger-line');
+  await click('Show', 'button', line);
+  await page.waitForFunction((line) => !document.querySelector(line), { timeout: 5000 }, line);
+  if ((await answers()) !== answersAt) errors.push('the answers moved when the line of the danger went');
+  await click('Details', 'summary', sheet);
+  await page.$eval(`${sheet} .request-details`, (el) => el.scrollTo(0, 0));
   await checkLongHost(page, 'sheet');
   await click('I read the warnings', 'label', sheet);
   await hold();
@@ -1646,6 +1680,83 @@ try {
   await click('Unlock');
   await screen('home');
   if (await page.$('[data-lock="waits"]')) errors.push('the lock still waits after the unlock');
+  // The next transaction from an address goes out when its last one is in a block: it says so, and a
+  // lock in that time stops it. The mock's slow receiver keeps the first one waiting for some seconds.
+  const payOne = async (to) => {
+    await click('Send', 'button', '.acts');
+    await screen('send');
+    await page.type(receiverField, to);
+    await page.waitForSelector('.send-rest');
+    await payFrom('Account 1');
+    await typeTokens('0.001');
+    await click('Review');
+    await sheetIs('review');
+    await click('Send', 'button', sheet);
+  };
+  await payOne('0x000000000000000000000000000000000000510e');
+  await page.waitForSelector('[data-phase="pending"]', { timeout: 10_000 });
+  await click('Back to the wallet');
+  await screen('home');
+  await payOne('0x000000000000000000000000000000000000dEaD');
+  await page.waitForSelector('[data-phase="waiting"]', { timeout: 5_000 });
+  if ((await text('.run h1')) !== 'Waiting for your last transaction…') errors.push(`a transaction that waits for the last one says "${await text('.run h1')}"`);
+  await shoot('send-waiting');
+  await click('Back to the wallet');
+  await screen('home');
+  // Meanwhile its network stays in the list, and its RPC can change; another one can go too.
+  await searchOpen();
+  await click('Networks', 'button', '.search-grid');
+  await screen('networks');
+  const networkButtons = async (name) => {
+    await click(name, '.row', '.net-configured');
+    await sheetIs('network');
+    const got = await page.$eval(`${sheet} [data-sheet="network"]`, (el) => ({ off: [...el.querySelectorAll('button')].map((b) => b.disabled), why: el.querySelector('[role="status"]')?.textContent ?? null }));
+    if (got.why) await shoot('network-sending');
+    await page.keyboard.press('Escape');
+    await sheetGone();
+    return got;
+  };
+  const sendingNet = await networkButtons('Ethereum');
+  if (sendingNet.off.join() !== 'false,false,true' || sendingNet.why !== 'A transaction on Ethereum is being sent. You can remove this network after that.') errors.push(`the network of a transaction that goes out can be removed, or cannot change: ${JSON.stringify(sendingNet)}`);
+  const otherNet = await networkButtons('Arbitrum');
+  if (otherNet.off.includes(true) || otherNet.why) errors.push(`a payment on Ethereum holds Arbitrum too: ${JSON.stringify(otherNet)}`);
+  await back();
+  await lockButton();
+  await sheetIs('lock');
+  if (!(await page.$(`${sheet} [data-running="proving"]`))) errors.push('the lock does not say that it stops a transaction that waits');
+  await page.keyboard.press('Escape');
+  await sheetGone();
+  await page.waitForSelector('.seg .live.bad', { timeout: 30_000 });
+  await click('Activity', 'label');
+  await page.waitForSelector('.prog.bad');
+  await page.locator('.prog .row-btn').click();
+  await screen('send-failed');
+  await click('Close');
+  await screen('home');
+  // The same, and the user does lock: after the unlock nothing runs, and the one that waited did not go out.
+  const sentNow = () => page.evaluate(() => JSON.parse(localStorage.getItem('ender.mock.v13')).activity.map((a) => a.status));
+  const sentBefore = (await sentNow()).length;
+  await payOne('0x000000000000000000000000000000000000510e');
+  await page.waitForSelector('[data-phase="pending"]', { timeout: 10_000 });
+  await click('Back to the wallet');
+  await screen('home');
+  await payOne('0x000000000000000000000000000000000000bEEF');
+  await page.waitForSelector('[data-phase="waiting"]', { timeout: 5_000 });
+  await click('Back to the wallet');
+  await screen('home');
+  await lockButton();
+  await sheetIs('lock');
+  await click('Lock now', 'button', sheet);
+  await screen('unlock');
+  await page.locator('input[type="password"]').fill(password);
+  await click('Unlock');
+  await screen('home');
+  // Past the time that the first one needs for its block.
+  await new Promise((r) => setTimeout(r, 13_000));
+  const sentAfter = await sentNow();
+  if (sentAfter.length !== sentBefore + 1) errors.push(`${sentAfter.length - sentBefore} transactions went out around a lock, not only the first one`);
+  if (sentAfter.includes('pending')) errors.push('the transaction that was on its way at the lock has no end after the unlock');
+  await click('Tokens', 'label');
   await view('Settings', 'settings');
 
   // Step 8a: a network that the user adds, with its RPC. The form, the SDK's refusals in plain
@@ -1781,6 +1892,8 @@ try {
   await sheetIs('token');
   await click('Remove it from the list', 'button', sheet);
   if (!(await text(`${sheet} [data-part="remove"]`)).includes('The funds stay on the chain')) errors.push('the removal does not say that the funds stay on the chain');
+  const [says, ...answers2] = await page.$$eval(`${sheet} [data-part="remove"] :is(.caption, .btn)`, (all) => all.map((el) => el.getBoundingClientRect()).map((r) => [Math.round(r.left), Math.round(r.right)]));
+  if (answers2[0]?.[0] !== says[0] || answers2[1]?.[1] !== says[1]) errors.push(`the answers to the removal are not as wide as its text: ${says} and ${answers2.join(' ')}`);
   await shoot('token-remove');
   await click('Remove it', 'button', sheet);
   await sheetGone();

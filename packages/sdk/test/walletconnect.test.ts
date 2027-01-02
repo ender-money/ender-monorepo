@@ -20,6 +20,7 @@ import {
   type Sql,
   type Store,
   type TokensState,
+  type HeldNetworks,
 } from '../src';
 
 const ANVIL = Bun.which('anvil');
@@ -107,9 +108,10 @@ it(
     // The network list: its phase changes, as the app database opens.
     let netPhase: NetworksState['phase'] = 'ready';
     const netListeners = new Set<() => void>();
-    const networks: Store<NetworksState> = {
+    const networks: HeldNetworks = {
       getState: () => ({ phase: netPhase, networks: [ANVIL_NET, NINE], active: ANVIL_NET, showTestnets: true, error: null }),
       subscribe: (l) => (netListeners.add(l), () => netListeners.delete(l)),
+      hold: () => () => {},
     };
     const setNetPhase = (p: NetworksState['phase']) => {
       netPhase = p;

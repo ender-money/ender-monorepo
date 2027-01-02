@@ -5,7 +5,7 @@ import { providerFor } from './rpc';
 
 /**
  * What a site's transaction would do, before the user says yes: Canon's `core/preview.ts`, with the
- * changes checked. The calls are simulated with `eth_simulateV1` on the network's RPCs (so through
+ * changes checked. The calls are simulated with `eth_simulateV1` on the network's RPC (so through
  * the transport, Nox), with the transaction's own gas, fees and nonce. A change is only what a
  * balance shows: the network's currency from the node's own transfer logs (`traceTransfers`), a
  * token from its `balanceOf` before and after the calls, an NFT from its `ownerOf`. An event that a
@@ -29,7 +29,7 @@ export type TxPreview =
   | { status: 'pending' }
   | {
       status: 'done';
-      /** False when no RPC could simulate it (the lines still describe the calls). */
+      /** False when the RPC could not simulate it (the lines still describe the calls). */
       simulated: boolean;
       /** Whether every call would succeed; null when not simulated. */
       ok: boolean | null;
@@ -210,26 +210,12 @@ export const previewCalls = async (n: NetworkInfo, from: string, calls: PreviewC
   const native: Token = { symbol: n.nativeCurrency.symbol, decimals: n.nativeCurrency.decimals, listed: true, label: n.nativeCurrency.symbol };
   const lines = await Promise.all(calls.map((c) => describe(token, native, c).catch(() => `Call on ${c.to ?? '?'}`)));
   const txCalls = calls.map((c) => asSimCall(from, c));
-  let provider: JsonRpcProvider | null = null;
+  const provider = providerFor(n, 1);
   try {
-    // First the calls alone, on the first RPC that can: which contracts log a token's moves for the sender.
+    // First the calls alone: which contracts log a token's moves for the sender.
     // Every run on one block: a block that comes between them would change what they compare.
-    let first: SimBlock | null = null;
-    let block = '';
-    let last: unknown;
-    for (const url of n.rpcUrls) {
-      const p = new JsonRpcProvider(url, n.chainId, { staticNetwork: true, batchMaxCount: 1 });
-      try {
-        block = hex((await p.send('eth_blockNumber', [])) as string)!;
-        first = await simulate(p, block, txCalls);
-        provider = p;
-        break;
-      } catch (e) {
-        last = e;
-        p.destroy();
-      }
-    }
-    if (!provider || !first) throw last instanceof Error ? last : new Error(String(last ?? 'no RPC'));
+    const block = hex((await provider.send('eth_blockNumber', [])) as string)!;
+    const first = await simulate(provider, block, txCalls);
     const erc20 = new Set<string>([...(BUILT_IN_TOKENS[n.chainId] ?? []).map((t) => t.address)]);
     for (const c of calls) if (c.to && (c.data ?? '0x') !== '0x') erc20.add(c.to.toLowerCase());
     /** The tokens that log a move of the sender's: a check of theirs that fails is said. */
@@ -244,7 +230,7 @@ export const previewCalls = async (n: NetworkInfo, from: string, calls: PreviewC
         if (log.topics.length === 3 && mine) moved.add(at);
         if (log.topics.length === 4 && mine) nfts.set(`${at}:${BigInt(log.topics[3]!)}`, { token: at, id: BigInt(log.topics[3]!) });
       }
-    // Then, on the same RPC and the same block: the reads, the calls, and the reads again. Each read
+    // Then, on the same block: the reads, the calls, and the reads again. Each read
     // is a static call (the probe), so the reads change nothing that the calls or the others find.
     const probe = hexlify(randomBytes(20));
     if ((await provider.send('eth_getCode', [probe, block])) !== '0x') throw new Error('the probe address has code');
@@ -321,6 +307,6 @@ export const previewCalls = async (n: NetworkInfo, from: string, calls: PreviewC
   } catch (e) {
     return { status: 'done', simulated: false, ok: null, calls: lines, changes: [], warnings: [{ text: `Could not simulate: ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}`, danger: false }] };
   } finally {
-    provider?.destroy();
+    provider.destroy();
   }
 };

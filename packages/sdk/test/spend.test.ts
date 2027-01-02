@@ -54,7 +54,8 @@ const ONE_TIME = Wallet.createRandom().address.toLowerCase();
 const MADE = `0x${'c0'.repeat(32)}`;
 const CALL = `0x7a11${MADE.slice(2)}`;
 
-const store = <S>(state: S): Store<S> => ({ getState: () => state, subscribe: () => () => {} });
+/** `hold`: what the network list has too. */
+const store = <S>(state: S): Store<S> & { hold(): () => void } => ({ getState: () => state, subscribe: () => () => {}, hold: () => () => {} });
 
 const memorySql = (): OpenSql => {
   const files = new Map<string, Database>();
@@ -113,7 +114,7 @@ const row = (raw: string, bucket = 'Spendable', token = WETH): Balance => ({ net
  * engine and of the private balances (2 WETH spendable, and 7 WETH still pending, which a spend
  * cannot use). `hold`: the proof waits for `release`.
  */
-const setup = async (opts: { found?: () => string[]; lostMs?: number; answerMs?: number; broadcaster?: Broadcaster | null; broadcast?: () => Promise<string>; sponsor?: SponsorOptions; networks?: NetworkInfo[]; hold?: boolean; estimate?: (c: EngineCommand) => Promise<void>; swaps?: SwapRouter; swapFee?: number; proved?: () => Promise<SpendCall>; send?: (s: ReturnType<typeof createSend>) => Parameters<typeof createSpend>[0]['send'] } = {}) => {
+const setup = async (opts: { found?: () => string[]; lostMs?: number; answerMs?: number; broadcaster?: Broadcaster | null; broadcast?: () => Promise<string>; sponsor?: SponsorOptions; sponsorMs?: number; networks?: NetworkInfo[]; hold?: boolean; estimate?: (c: EngineCommand) => Promise<void>; swaps?: SwapRouter; swapFee?: number; proved?: () => Promise<SpendCall>; send?: (s: ReturnType<typeof createSend>) => Parameters<typeof createSpend>[0]['send'] } = {}) => {
   const words = Wallet.createRandom().mnemonic!.phrase;
   const db = await openWalletDb(memorySql(), words);
   const accounts = createAccounts();
@@ -122,6 +123,9 @@ const setup = async (opts: { found?: () => string[]; lostMs?: number; answerMs?:
   await chain.send('anvil_setBalance', [address, `0x${parseEther('1').toString(16)}`]);
   const list = opts.networks ?? [SEPOLIA];
   const networks = store<NetworksState>({ phase: 'ready', networks: list, active: list[0]!, showTestnets: true, error: null });
+  /** The chain IDs that a payment holds now, once for each hold. */
+  const heldNow: number[] = [];
+  networks.hold = ((id: number) => (heldNow.push(id), () => void heldNow.splice(heldNow.indexOf(id), 1))) as typeof networks.hold;
   const builtIns: ListedToken[] = BUILT_IN_TOKENS[11155111]!.map((t) => ({ ...t, chainId: 11155111, builtIn: true }));
   const tokens = store<TokensState>({ phase: 'ready', tokens: builtIns, error: null });
   const commands: EngineCommand[] = [];
@@ -190,9 +194,9 @@ const setup = async (opts: { found?: () => string[]; lostMs?: number; answerMs?:
   };
   const send = createSend({ networks, accounts, tokens, pollMs: 50 });
   await send.open(db, words);
-  const spend = createSpend({ engine, networks, tokens, accounts, balances, send: opts.send ? opts.send(send) : send, sponsor: opts.sponsor, swaps: opts.swaps, lostMs: opts.lostMs, answerMs: opts.answerMs });
+  const spend = createSpend({ engine, networks, tokens, accounts, balances, send: opts.send ? opts.send(send) : send, sponsor: opts.sponsor, sponsorMs: opts.sponsorMs, swaps: opts.swaps, lostMs: opts.lostMs, answerMs: opts.answerMs });
   await spend.open(db, words);
-  return { words, db, address, accounts, send, spend, commands, scanned, hold: () => void (holds = true), refreshes: () => refreshes, loads, release, setUpdated: (t: number) => (updatedAt = t) };
+  return { heldNow, words, db, address, accounts, send, spend, commands, scanned, hold: () => void (holds = true), refreshes: () => refreshes, loads, release, setUpdated: (t: number) => (updatedAt = t) };
 };
 
 const it = ANVIL ? test : test.skip;
@@ -355,6 +359,39 @@ it('spend: no new spend while one is being sent, or while one is pending however
   expect(await refused(w.spend.preview(draft))).toBe('A private spend on this network is not settled yet. Try again in a minute.');
   transactions = [{ ...old, status: 'failed', confirmedAt: Date.now() - 2 * 60_000 }];
   expect(await w.spend.preview(draft)).toMatchObject({ kind: 'transfer' });
+});
+
+it('spend: the network stays as it is from the proof until the spend is out, also when the sponsor sends it', async () => {
+  let relayed = false;
+  let answer = () => {};
+  const gate = new Promise<void>((r) => (answer = r));
+  const sponsor = Bun.serve({
+    port: 0,
+    fetch: async (req) => {
+      if (new URL(req.url).pathname !== '/relay') return Response.json({});
+      relayed = true;
+      await gate;
+      return Response.json({ error: 'no' }, { status: 400 });
+    },
+  });
+  try {
+    const w = await setup({ hold: true, sponsor: { url: `http://127.0.0.1:${sponsor.port}`, chainIds: [11155111] } });
+    const draft = { kind: 'transfer' as const, network: 'sepolia', from: 'sponsor' as const, token: WETH, amount: '0.1', to: OTHER_ZK };
+    const p = await w.spend.preview(draft);
+    expect(w.heldNow).toEqual([]);
+    const sending = refused(w.spend.send(p));
+    await until(() => w.commands.some((c) => c.type === 'proveSpend'));
+    expect(w.heldNow).toEqual([11155111]);
+    w.release();
+    await until(() => relayed);
+    expect(w.heldNow).toEqual([11155111]);
+    answer();
+    expect(await sending).not.toBeNull();
+    expect(w.heldNow).toEqual([]);
+  } finally {
+    answer();
+    sponsor.stop(true);
+  }
 });
 
 it('spend: notes that the contract refuses at the payment are read again, and the user gets that message', async () => {
@@ -697,6 +734,22 @@ it('spend: a sponsor that sends and then gives no readable answer: the spend may
     expect(mayStillArrive(new SendError("Ender's sponsor did not send the spend (Relay busy; try later). Nothing was sent.", 'network'))).toBe(false);
     // It was sent: the answer did not say "nothing was sent".
     expect(await chain.getTransactionCount(new Wallet(FUNDER).address)).toBe(before + 1);
+  } finally {
+    sponsor.stop();
+  }
+});
+
+it('spend: a sponsor that never answers: the wait ends, the network is free, and the spend may still arrive', async () => {
+  const sponsor = sponsorServer(() => new Promise<never>(() => {}));
+  try {
+    const w = await setup({ sponsor: { url: sponsor.url, chainIds: [11155111] }, sponsorMs: 200 });
+    const p = await w.spend.preview({ kind: 'transfer', network: 'sepolia', from: 'sponsor', token: null, amount: '1', to: OTHER_ZK });
+    const failed = await w.spend.send(p).then(() => null, (e: Error) => e);
+    expect(failed?.message).toBe("Ender's sponsor did not answer. The spend may still arrive: the Railgun account shows it after the next scan.");
+    expect(mayStillArrive(failed)).toBe(true);
+    expect(w.heldNow).toEqual([]);
+    // The history has it, and it is not a failed one.
+    expect(w.send.getState().transactions).toMatchObject([{ status: 'pending', hash: null }]);
   } finally {
     sponsor.stop();
   }

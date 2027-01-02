@@ -76,6 +76,7 @@ export const networksOf = (s: PageNetworks | null): NetworksState => ({
   networks: s ? (shownNetworks(s) as Network[]) : [],
   active: s?.active ?? NO_NETWORK,
   showTestnets: s?.showTestnets ?? false,
+  ...(s?.busy && { busy: s.busy }),
   hiddenSavedTestnets: s && !s.showTestnets ? s.networks.filter((n) => n.isTestnet && (n.userConfigured || !n.builtIn)).length : 0,
   hiddenTestnetIds: s && !s.showTestnets ? s.networks.filter((n) => n.isTestnet).map((n) => n.chainId) : [],
   removedDefaults: s ? BUILT_IN_NETWORKS.filter((d) => !s.networks.some((n) => n.key === d.key)).map((d) => d.key) : [],
@@ -129,12 +130,13 @@ export const tokenInfoOf = (t: ListedToken, network: string, price: number | nul
 const asUrl = (key: string): string => (key.includes('://') ? key : `https://${key}`);
 export const siteOrigin = (url: string): string => url.replace(/^https:\/\//, '');
 
-/** Each site with its address, connected or not, and the questions that wait (`requestOf`). */
-export const sitesOf = (s: SdkSites | null, q: SiteQuestions | null = null, networks: SdkNetworks | null = null): SitesState => ({
+/** Each site with its address, connected or not, and the questions that wait (`requestOf`). `sends`: which addresses wait for their last transaction. */
+export const sitesOf = (s: SdkSites | null, q: SiteQuestions | null = null, networks: SdkNetworks | null = null, sends: Pick<SendState, 'waiting'> | null = null): SitesState => ({
   sites: s && s.phase !== 'locked' ? s.sites.map((x) => ({ origin: asUrl(x.origin), address: x.address, since: x.firstSeenAt, connected: x.connected })) : [],
   requests: q?.phase === 'ready' ? q.requests.map((r) => requestOf(r, networks)) : [],
-  held: (q?.held ?? []).map(asUrl),
+  held: (q?.held ?? []).map((h) => ({ site: asUrl(h.site), connect: h.connect })),
   failed: q?.phase === 'ready' ? q.failed.map((f) => ({ request: requestOf(f.request, networks), error: f.error })) : [],
+  waiting: (sends?.waiting ?? []).flatMap((w) => networks?.networks.filter((n) => n.chainId === w.chainId).map((n) => ({ network: n.key, address: w.account })) ?? []),
 });
 
 const pretty = (value: unknown): string => JSON.stringify(value ?? {}, null, 2);

@@ -41,7 +41,7 @@ const start = async (): Promise<void> => {
   // first. After `sending`, the network has it.
   addEventListener('beforeunload', (e) => {
     const { phase } = wallet.transfers.getState();
-    if (phase === 'proving' || phase === 'sending') e.preventDefault();
+    if (phase === 'proving' || phase === 'waiting' || phase === 'sending') e.preventDefault();
   });
   render(
     <WalletProvider value={wallet}>

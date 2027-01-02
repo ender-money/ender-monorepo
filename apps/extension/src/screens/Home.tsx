@@ -78,7 +78,10 @@ const Running = ({ state, labelOf, tokens, onOpen }: { state: Live; labelOf: (ad
             Approved. Open it for the next step.
           </p>
         ) : (
-          <Stages {...stagesOf(state, parts.proof)} />
+          <>
+            <Stages {...stagesOf(state, parts.proof)} />
+            {state.phase === 'waiting' && <p className="prog-note">Waiting for your last transaction…</p>}
+          </>
         )}
       </Card>
     </section>

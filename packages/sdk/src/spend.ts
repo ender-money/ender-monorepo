@@ -5,7 +5,7 @@ import type { BalancesService } from './balances';
 import type { SharedSql } from './db';
 import type { Broadcaster, PrivateRun, PrivateSpend, SpendCall, SpendEstimate, SpendFees } from './engine/protocol';
 import { engineKey, normaliseMnemonic } from './keys';
-import { nativeAsset, RAILGUN_NETWORKS, RAILGUN_WRAPPED, type NetworkInfo, type NetworksState } from './networks';
+import { nativeAsset, RAILGUN_NETWORKS, RAILGUN_WRAPPED, shownNetworks, type HeldNetworks, type NetworkInfo } from './networks';
 import type { Engine, Store } from './ports';
 import { read } from './public-balances';
 import { RAILGUN_ADDRESS } from './recipients';
@@ -132,6 +132,9 @@ const LOOK_AGAIN_MS = 15_000;
 
 /** How long the RPC is asked for the transaction that a broadcaster names, and how often: it can come to the RPC a moment after the answer. A lock can wait for it. */
 const ANSWER_MS = 20_000;
+
+/** How long Ender's sponsor has to answer: it simulates the spend and sends it. */
+const SPONSOR_MS = 2 * 60_000;
 const ANSWER_POLL_MS = 1_000;
 
 /** Whether the calldata of a transaction that spent the notes has all that a spend makes: the proof binds it to these commitments. */
@@ -196,10 +199,11 @@ export const createSpend = ({
   broadcasterMaxFeeRatio = 2,
   lostMs = LOST_MS,
   answerMs = ANSWER_MS,
+  sponsorMs = SPONSOR_MS,
   fetch: request = (url, init) => fetch(url, init),
 }: {
   engine: Engine;
-  networks: Store<NetworksState>;
+  networks: HeldNetworks;
   tokens: Store<TokensState>;
   accounts: AccountsService;
   balances: Pick<BalancesService, 'getState' | 'subscribe' | 'loadNetwork' | 'walletId' | 'refresh'>;
@@ -214,6 +218,8 @@ export const createSpend = ({
   lostMs?: number;
   /** How long the RPC is asked for the transaction that a broadcaster names (default 20 s). */
   answerMs?: number;
+  /** How long the sponsor has to answer (default 2 minutes). */
+  sponsorMs?: number;
   /** How the sponsor is reached: the transport's `fetch` sends it through Nox, as the RPC requests. */
   fetch?: HttpFetch;
 }): SpendService => {
@@ -410,8 +416,15 @@ export const createSpend = ({
    */
   const relay = async (chainId: number, call: NonNullable<SendPreview['call']>, minGasPrice: string): Promise<string> => {
     let res: Response;
+    let text: string;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Not for ever: the spend holds its network until then.
+    const late = new Promise<never>((_, no) => {
+      timer = setTimeout(() => no(new Error('The sponsor is silent.')), sponsorMs);
+    });
+    late.catch(() => {});
     try {
-      res = await request(`${sponsor!.url}/relay`, {
+      res = await Promise.race([late, request(`${sponsor!.url}/relay`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -421,14 +434,18 @@ export const createSpend = ({
           minGasPrice,
           authorizationList: call.authorizationList?.map((a) => ({ ...a, yParity: String(a.yParity) })),
         }),
-      });
+      })]);
+      // An answer that stops half way is an unclear one, below.
+      text = await Promise.race([late, res.text().catch(() => '')]);
     } catch {
       // The request may have reached the sponsor: the spend can still arrive.
       throw new SendError(`Ender's sponsor did not answer. ${MAY_ARRIVE}`, 'network');
+    } finally {
+      clearTimeout(timer);
     }
     let body: { hash?: unknown; error?: unknown } = {};
     try {
-      const parsed = JSON.parse(await res.text()) as unknown;
+      const parsed = JSON.parse(text) as unknown;
       // Only an object is an answer: `null`, a number or a list is an unclear one.
       if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) body = parsed as typeof body;
     } catch {
@@ -874,7 +891,7 @@ export const createSpend = ({
       if (!k || !walletId) throw new SendError('Unlock the wallet first.', 'invalid');
       if (p.spend.session !== unlock) throw new SendError('This preview is from an earlier unlock. Preview it again.', 'invalid');
       if (sending) throw new SendError('A private spend is being sent. Wait for it to end.', 'invalid');
-      const n = networks.getState().networks.find((m) => m.key === p.network && m.chainId === p.chainId);
+      const n = shownNetworks(networks.getState()).find((m) => m.key === p.network && m.chainId === p.chainId);
       const networkName = n?.builtIn ? RAILGUN_NETWORKS[n.key] : undefined;
       if (!n || !networkName) throw new SendError('The network of this preview is not in the list any more.', 'invalid');
       const why = p.kind === 'recover' ? recovering(n.chainId, p.to) : blocked(n.chainId, n.key);
@@ -885,11 +902,14 @@ export const createSpend = ({
       if (p.from === 'broadcaster' && (!quote || quote.expiration - Date.now() < QUOTE_MARGIN_MS)) {
         throw new SendError("The broadcaster's fee quote ends too soon. Preview it again.", 'invalid');
       }
+      // The network stays in the list from the proof until the spend is out, also when the sponsor or a broadcaster sends it.
+      const release = networks.hold(n.chainId);
       sending = true;
       try {
         return await prove(p, n, networkName, walletId, k, mine);
       } finally {
         sending = false;
+        release();
       }
     },
   };

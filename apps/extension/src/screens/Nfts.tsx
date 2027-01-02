@@ -23,7 +23,7 @@ import { publicAddresses, sameName } from '../wallet/addresses';
 import type { PublicAddress } from '../wallet/addresses';
 import { assetKey } from '../wallet/holdings';
 import { PRIVATE_NFT, entryKey, isFeeShort, nftImageSrc, nftKey, nftTitle } from '../wallet/nfts';
-import { KindMark, Pick, ReceiverField, UNFINISHED, chosenMark, feeText, useSources } from './form';
+import { KindMark, LinksOwn, Pick, ReceiverField, UNFINISHED, chosenMark, feeText, useSources } from './form';
 import { AddressMark, CopyRefused, NFT_SHOWS, Screen, useCopy } from './parts';
 
 const STANDARD: Record<Nft['standard'], string> = { erc721: 'ERC-721', erc1155: 'ERC-1155' };
@@ -641,6 +641,8 @@ export const SendNft = ({ nft: wanted, again }: { nft?: string; again?: NftSendD
             </div>
             <div className="part">
               <OnChain facts={NFT_SHOWS} />
+              {/* Railgun cannot carry an NFT here: the warning offers no other way. */}
+              <LinksOwn from={nft.owner} to={review.to} paid="sent an NFT to" escape={false} />
             </div>
             <div className="sheet-pad">
               {busy && <Caution>Another transaction runs. Wait until it ends.</Caution>}

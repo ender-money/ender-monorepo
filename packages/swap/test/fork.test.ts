@@ -115,7 +115,8 @@ on('a private swap at a one-time address: the approve, the route, the least resu
   }
 }, AGAIN);
 
-const store = <S>(state: S): Store<S> => ({ getState: () => state, subscribe: () => () => {} });
+/** `hold`: what the network list has too. */
+const store = <S>(state: S): Store<S> & { hold(): () => void } => ({ getState: () => state, subscribe: () => () => {}, hold: () => () => {} });
 
 on('a public swap: ETH for a token; the token back with an approve of exactly the amount, or in one transaction', async () => {
   const words = Wallet.createRandom().mnemonic!.phrase;

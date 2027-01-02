@@ -177,7 +177,7 @@ export const createRemoteWallet = (): Wallet => {
     return n.chainId;
   };
   const sites: Sites = {
-    ...derive([siteList, siteAsks, nets], () => sitesOf(siteList.getState(), siteAsks.getState(), nets.getState())),
+    ...derive([siteList, siteAsks, nets, payments], () => sitesOf(siteList.getState(), siteAsks.getState(), nets.getState(), payments.getState())),
     // The core gives the network's refusal of a transaction; its words have no key.
     answer: (id, approve) => siteAsks.call(approve ? 'approve' : 'reject', id),
     dismiss: (id) => siteAsks.call('dismiss', id),

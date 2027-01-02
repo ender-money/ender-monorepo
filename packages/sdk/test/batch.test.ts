@@ -1,7 +1,7 @@
 // `bun test` in packages/sdk: batches through the address's own EIP-7702 account, on a local anvil chain.
 import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { JsonRpcProvider, Wallet, parseEther, verifyAuthorization } from 'ethers';
+import { JsonRpcProvider, Wallet, parseEther, verifyAuthorization, zeroPadValue } from 'ethers';
 
 import {
   BUILT_IN_NETWORKS,
@@ -63,7 +63,8 @@ const memorySql = (): OpenSql => {
     return sql;
   };
 };
-const store = <S>(state: S): Store<S> => ({ getState: () => state, subscribe: () => () => {} });
+/** `hold`: what the network list has too. */
+const store = <S>(state: S): Store<S> & { hold(): () => void } => ({ getState: () => state, subscribe: () => () => {}, hold: () => () => {} });
 const LOCAL: NetworkInfo = { ...BUILT_IN_NETWORKS[0]!, key: 'custom-31337', chainId: 31337, name: 'Local', shortName: 'Local', rpcUrls: [RPC], builtIn: false };
 const refused = (p: Promise<unknown>) => p.then(() => null, (e: Error) => e.message);
 
@@ -147,7 +148,7 @@ it('batch: no Simple7702Account on the chain, and an RPC that ignores the state 
   } finally {
     await chain.send('anvil_setCode', [SIMPLE_7702_ACCOUNT, ACCOUNT_CODE]);
   }
-  // An RPC that drops the override (the third parameter): skipped for the next one; alone, refused.
+  // An RPC that drops the override (the third parameter): refused, also when the network has a second RPC, which nobody asks.
   const strip = Bun.serve({
     port: 0,
     fetch: async (req) => {
@@ -160,11 +161,10 @@ it('batch: no Simple7702Account on the chain, and an RPC that ignores the state 
     const both: NetworkInfo = { ...LOCAL, key: 'both', rpcUrls: [`http://127.0.0.1:${strip.port}`, RPC] };
     const alone: NetworkInfo = { ...LOCAL, key: 'alone', rpcUrls: [`http://127.0.0.1:${strip.port}`] };
     const batch = createBatch({ networks: store<NetworksState>({ phase: 'ready', networks: [both, alone], active: both, showTestnets: true, error: null }), accounts: w.accounts });
-    const p = await batch.preview({ ...draft, network: 'both' });
+    for (const network of ['both', 'alone']) expect(await refused(batch.preview({ ...draft, network }))).toBe('The RPC of this network takes no state override, which a batch needs for its estimate.');
     // The estimate of the account's calls (more than a call to an address with no code, 21,000 + calldata).
-    expect(BigInt(p.gasLimit) > ((21_000n + 25_000n) * 120n) / 100n + 5_000n).toBe(true);
-    expect(await refused(batch.preview({ ...draft, network: 'alone' }))).toBe('No RPC of this network takes a state override, which a batch needs for its estimate.');
-    // One that takes it for a call but drops it for an estimate: skipped too (its estimate would be for an empty address).
+    expect(BigInt((await w.batch.preview(draft)).gasLimit) > ((21_000n + 25_000n) * 120n) / 100n + 5_000n).toBe(true);
+    // One that takes it for a call but drops it for an estimate: refused too (its estimate would be for an empty address).
     const half = Bun.serve({
       port: 0,
       fetch: async (req) => {
@@ -174,11 +174,9 @@ it('batch: no Simple7702Account on the chain, and an RPC that ignores the state 
       },
     });
     try {
-      const both2: NetworkInfo = { ...LOCAL, key: 'both2', rpcUrls: [`http://127.0.0.1:${half.port}`, RPC] };
       const alone2: NetworkInfo = { ...LOCAL, key: 'alone2', rpcUrls: [`http://127.0.0.1:${half.port}`] };
-      const batch2 = createBatch({ networks: store<NetworksState>({ phase: 'ready', networks: [both2, alone2], active: both2, showTestnets: true, error: null }), accounts: w.accounts });
-      expect((await batch2.preview({ ...draft, network: 'both2' })).gasLimit).toBe(p.gasLimit);
-      expect(await refused(batch2.preview({ ...draft, network: 'alone2' }))).toBe('No RPC of this network takes a state override, which a batch needs for its estimate.');
+      const batch2 = createBatch({ networks: store<NetworksState>({ phase: 'ready', networks: [alone2], active: alone2, showTestnets: true, error: null }), accounts: w.accounts });
+      expect(await refused(batch2.preview({ ...draft, network: 'alone2' }))).toBe('The RPC of this network takes no state override, which a batch needs for its estimate.');
     } finally {
       half.stop(true);
     }
@@ -219,6 +217,9 @@ it("batch: the authorization's gas is the network's own: the transaction is esti
     // The authorization: the address's own, to Simple7702Account on this chain, at the nonce after the
     // estimate's nonce for the address, which is above 2^62.
     expect(seen.length).toBe(1);
+    // Geth refuses a number with a leading zero. One signature in eight has one: forty of them have no such luck.
+    for (let i = 0; i < 40; i++) await batch.preview({ ...draft, network: 'pricey' });
+    for (const x of seen) for (const v of Object.values(x.tx.authorizationList![0]!)) expect(v).toMatch(/^0x(0|[1-9a-f][0-9a-f]*)$/i);
     const { tx, override } = seen[0]!;
     const a = tx.authorizationList![0]!;
     expect(tx.type).toBe('0x4');
@@ -228,13 +229,13 @@ it("batch: the authorization's gas is the network's own: the transaction is esti
     const nonce = BigInt(Object.values(override)[0]!.nonce!);
     expect(nonce >= 1n << 62n).toBe(true);
     expect(BigInt(a.nonce!)).toBe(nonce + 1n);
-    expect(verifyAuthorization({ address: a.address!, nonce: BigInt(a.nonce!), chainId: BigInt(a.chainId!) }, { r: a.r!, s: a.s!, yParity: Number(a.yParity) as 0 | 1 })).toBe(w.address);
+    expect(verifyAuthorization({ address: a.address!, nonce: BigInt(a.nonce!), chainId: BigInt(a.chainId!) }, { r: zeroPadValue(a.r!.length % 2 ? `0x0${a.r!.slice(2)}` : a.r!, 32), s: zeroPadValue(a.s!.length % 2 ? `0x0${a.s!.slice(2)}` : a.s!, 32), yParity: Number(a.yParity) as 0 | 1 })).toBe(w.address);
   } finally {
     pricey.stop(true);
   }
   // An RPC that refuses the type 4 estimate, and one that drops its nonce override (so that the
-  // authorization is not applied, and the estimate is of a call to an address with no code): each
-  // gives way to the next RPC; alone, no batch (a fixed price of the authorization ran out of gas).
+  // authorization is not applied, and the estimate is of a call to an address with no code): with
+  // each, no batch (a fixed price of the authorization ran out of gas).
   const proxy = (change: (call: Call) => Response | null) =>
     Bun.serve({
       port: 0,
@@ -257,14 +258,12 @@ it("batch: the authorization's gas is the network's own: the transaction is esti
     await chain.send('anvil_setBalance', [existing, '0x1']);
     const drafts = [draft, { ...draft, calls: [{ to: existing, value: 1n }] }, { ...draft, calls: [{ to: existing }] }];
     for (const d of drafts) {
-      const good = (await w.batch.preview(d)).gasLimit;
+      await w.batch.preview(d);
       for (const bad of [refuses, drops]) {
         const net = (key: string, urls: string[]): NetworkInfo => ({ ...LOCAL, key, rpcUrls: urls });
-        const both = net('both', [`http://127.0.0.1:${bad.port}`, RPC]);
         const alone = net('alone', [`http://127.0.0.1:${bad.port}`]);
-        const batch = createBatch({ networks: store<NetworksState>({ phase: 'ready', networks: [both, alone], active: both, showTestnets: true, error: null }), accounts: w.accounts });
-        expect((await batch.preview({ ...d, network: 'both' })).gasLimit).toBe(good);
-        expect(await refused(batch.preview({ ...d, network: 'alone' }))).toBe('No RPC of this network estimates a batch with its authorization (type 4), which its gas needs.');
+        const batch = createBatch({ networks: store<NetworksState>({ phase: 'ready', networks: [alone], active: alone, showTestnets: true, error: null }), accounts: w.accounts });
+        expect(await refused(batch.preview({ ...d, network: 'alone' }))).toBe('The RPC of this network does not estimate a batch with its authorization (type 4), which its gas needs.');
       }
     }
   } finally {

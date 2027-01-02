@@ -35,7 +35,7 @@ export const Transfer = () => {
 
   // Every address of the wallet has its name, also one that the list does not show.
   const parts = transferParts(draft, labelIn(publicAddresses(accounts, sites)), tokens, approve);
-  const running = phase === 'proving' || phase === 'sending' || phase === 'pending';
+  const running = phase === 'proving' || phase === 'waiting' || phase === 'sending' || phase === 'pending';
   // A payment that failed on the chain was sent: its fee can be spent.
   const sent = phase === 'failed' && !!activity;
   // An approve shows its allowance.
@@ -65,11 +65,13 @@ export const Transfer = () => {
     nav.home(then);
   };
   const title =
-    phase === 'proving' ? 'Making the proof' : phase === 'sending' ? 'Sending' : phase === 'pending' ? 'Waiting for a block' : phase === 'done' ? parts.done : unclear ? 'No clear answer' : 'It did not go through';
+    phase === 'proving' ? 'Making the proof' : phase === 'waiting' ? 'Waiting for your last transaction…' : phase === 'sending' ? 'Sending' : phase === 'pending' ? 'Waiting for a block' : phase === 'done' ? parts.done : unclear ? 'No clear answer' : 'It did not go through';
   const lead =
     phase === 'proving'
       ? 'The proof hides the details. It takes some seconds.'
-      : phase === 'sending'
+      : phase === 'waiting'
+        ? 'It goes out when your last one is in a block.'
+        : phase === 'sending'
         ? null
         : phase === 'pending'
           ? 'Final in a block: seconds or minutes.'

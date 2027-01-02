@@ -32,7 +32,7 @@ import {
 } from '../src';
 
 /** bun:sqlite as the SQL port, one database for each name and key. */
-const memorySql = (ctl: { fail?: RegExp; opened: string[]; closes: number } = { opened: [], closes: 0 }): OpenSql => {
+const memorySql = (ctl: { fail?: RegExp; gate?: Promise<void>; opened: string[]; closes: number } = { opened: [], closes: 0 }): OpenSql => {
   const files = new Map<string, Database>();
   return async (name, key) => {
     ctl.opened.push(`${name}:${key}`);
@@ -42,6 +42,7 @@ const memorySql = (ctl: { fail?: RegExp; opened: string[]; closes: number } = { 
       exec: async (s) => void db.exec(s),
       run: async (s, p = []) => {
         if (ctl.fail?.test(s)) throw new Error('disk full');
+        await ctl.gate;
         db.query(s).run(...(p as never[]));
       },
       all: async (s, p = []) => db.query(s).all(...(p as never[])) as never,
@@ -254,8 +255,8 @@ test('networks: host RPCs replace a built-in\'s, and an unknown stored key or a 
   // Ethereum has RPCs for the scan alone: a host's RPC replaces them too, or the scan would not use it.
   const ethereum = (n: typeof networks) => n.getState().networks.find((x) => x.key === 'ethereum')!;
   expect(ethereum(networks).scanRpcUrls).toEqual(['https://mainnet.gateway.tenderly.co']);
-  // One RPC for each scan of a mainnet: an RPC that refuses it can fail it.
-  for (const n of networks.getState().networks.filter((x) => !x.isTestnet)) expect([n.key, n.scanRpcUrls?.length]).toEqual([n.key, 1]);
+  // One RPC for each network, and one for its scan: a second one that is at another block would contradict the first.
+  for (const n of networks.getState().networks) expect([n.key, n.rpcUrls.length, (n.scanRpcUrls ?? n.rpcUrls).length]).toEqual([n.key, 1, 1]);
   const keyed = ethereum(createNetworks({ rpcOverrides: { ethereum: ['https://rpc.example/k'] } }));
   expect(keyed.rpcUrls).toEqual(['https://rpc.example/k']);
   expect(keyed.scanRpcUrls).toBeUndefined();
@@ -349,6 +350,37 @@ test('session: an app database that does not open closes the wallet database and
   await Bun.sleep(10);
   expect(session.getState()).toEqual({ status: 'error', error: 'The app database did not open: bad key …' });
   expect(ctl.closes).toBe(1);
+});
+
+test('networks: one that is on its way out of the list takes no transaction, and one that sends does not go', async () => {
+  const ctl = { opened: [] as string[], closes: 0, gate: undefined as Promise<void> | undefined };
+  const networks = createNetworks({ showTestnets: true, probe: ok });
+  await networks.open(await openAppDb(memorySql(ctl), KEY));
+  await networks.add(draft());
+
+  // While a transaction goes out: its network stays. Its RPC, its name and its explorer may change.
+  const release = networks.hold(84532);
+  const sending = 'A transaction on Base Sepolia is being sent. You can remove this network after that.';
+  await expect(networks.remove('custom-84532')).rejects.toThrow(sending);
+  await expect(networks.setShowTestnets(false)).rejects.toThrow('You can remove this network after that.');
+  await expect(networks.update('custom-84532', draft({ chainId: 10 }))).rejects.toThrow(sending);
+  await networks.update('custom-84532', draft({ rpcUrls: ['https://other.base.org'] }));
+  expect(networks.getState().networks.at(-1)?.rpcUrls).toEqual(['https://other.base.org']);
+  // Another network goes.
+  await networks.remove('polygon');
+  release();
+
+  // The removal has started and its write is not done: a transaction that starts now is refused.
+  let write = () => {};
+  ctl.gate = new Promise((done) => (write = done));
+  const removed = networks.remove('custom-84532');
+  await Bun.sleep(5);
+  expect(networks.getState().networks.map((n) => n.key)).toContain('custom-84532');
+  expect(() => networks.hold(84532)).toThrow('not in the list any more');
+  write();
+  await removed;
+  expect(networks.getState().networks.map((n) => n.key)).not.toContain('custom-84532');
+  expect(networks.getState().busy).toBeUndefined();
 });
 
 test('networks: a second open waits for the changes, and the changes after it wait for the read', async () => {
