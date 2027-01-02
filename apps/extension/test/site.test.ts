@@ -5,11 +5,11 @@ import { expect, test } from 'bun:test';
 
 import type { SiteRequest as SdkSiteRequest, SiteRequestsState } from '@ender/sdk';
 
-import { BUILT_IN_NETWORKS, ProviderError } from '@ender/sdk';
+import { BRIDGE_TAG, BUILT_IN_NETWORKS, ProviderError } from '@ender/sdk';
 import type { NetworksState } from '@ender/sdk';
 
-import { MAX_WAITING, hideQuestions, keyHider, narrow, questionLimit, serveSites, showIn, siteOf, surfaceOf } from '../src/core/site';
-import { MAX_MESSAGE, PAGE_TOKEN } from '../src/link';
+import { MAX_HELD_READS, MAX_WAITING, hideQuestions, keyHider, narrow, questionLimit, serveSites, showIn, siteOf, surfaceOf } from '../src/core/site';
+import { MAX_MESSAGE, PAGE_TOKEN, SITE_PORT } from '../src/link';
 import { requestOf, sitesOf } from '../src/wallet/adapt';
 
 const ID = 'ender-id';
@@ -162,6 +162,109 @@ test('site: a transaction that was not sent waits in the core until the user clo
   }
 });
 
+test('site: while locked, a request waits for the unlock; only one that asks the user opens the lock screen', async () => {
+  type Listener = (x: unknown) => void;
+  const listeners = new Set<() => void>();
+  let phase: 'locked' | 'ready' = 'locked';
+  let requests: SdkSiteRequest[] = [];
+  const changed = () => listeners.forEach((l) => l());
+  const store = (state: () => object) => ({ getState: state, subscribe: (l: () => void) => (listeners.add(l), () => void listeners.delete(l)) });
+  const ran: string[] = [];
+  /** The network that each one names: none, the site's own. */
+  const at = new Map<string, number | undefined>();
+  let price = () => {};
+  const priced = new Promise<void>((ok) => (price = ok));
+  const siteRequests = {
+    ...store(() => ({ phase, requests, sending: 0 })),
+    // The network that the site chose, while the wallet is open; locked, the first built-in one.
+    chainOf: () => (phase === 'ready' ? 8453 : 1),
+    request: async (_url: string, { method }: { method: string }, meta: { chainId?: number }) => {
+      ran.push(method);
+      at.set(method, meta.chainId);
+      if (phase === 'locked') throw new ProviderError(4100, 'Unlock Ender first.');
+      if (method === 'eth_sendTransaction') {
+        await priced;
+        requests = [{ id: 'q', origin: 'app.example.org' } as SdkSiteRequest];
+        changed();
+      }
+      return `did ${method}`;
+    },
+  };
+  let connect: Listener = () => {};
+  let windows = 0;
+  const globals = globalThis as unknown as { chrome?: unknown };
+  const before = globals.chrome;
+  globals.chrome = { runtime: { id: 'ender', onConnect: { addListener: (l: Listener) => (connect = l) }, sendMessage: async () => void windows++ } };
+  try {
+    const served = serveSites({
+      siteRequests,
+      sites: store(() => ({ phase, sites: [] })),
+      vault: store(() => ({ status: phase === 'locked' ? 'locked' : 'unlocked' })),
+      networks: store(() => ({ phase: phase === 'locked' ? 'closed' : 'ready' })),
+      hideKeys: (t: string) => t,
+    } as never);
+    /** A tab of the site: what it asks, and what it got. */
+    const tab = () => {
+      const got = new Map<number, unknown>();
+      const chains: unknown[] = [];
+      let ask: Listener = () => {};
+      let leave = () => {};
+      connect({
+        name: SITE_PORT,
+        sender: { id: 'ender', frameId: 0, tab: {}, url: 'https://app.example.org/' },
+        postMessage: (m: { id?: string; result?: unknown; error?: { code: number }; event?: string; payload?: unknown }) => {
+          if (m.id !== undefined) got.set(Number(m.id), m.error?.code ?? m.result);
+          if (m.event === 'chainChanged') chains.push(m.payload);
+        },
+        onMessage: { addListener: (l: Listener) => (ask = l) },
+        onDisconnect: { addListener: (l: () => void) => (leave = l) },
+        disconnect: () => {},
+      });
+      return { got, chains, leave: () => leave(), ask: (id: number, method: string) => ask({ raw: JSON.stringify({ tag: BRIDGE_TAG, token: PAGE_TOKEN, id: String(id), method }), name: null, icon: null }) };
+    };
+    const held = () => served.questions.getState().held;
+
+    // A page that was open before the lock.
+    phase = 'ready';
+    const page = tab();
+    phase = 'locked';
+    changed();
+    const gone = tab();
+    // Reads: more than may wait. The rest is refused, and a connect is not.
+    for (let i = 0; i < MAX_HELD_READS + 1; i++) page.ask(i, 'eth_blockNumber');
+    gone.ask(1, 'eth_call');
+    await Bun.sleep(5);
+    expect([ran, windows, held(), [...page.got]]).toEqual([[], 0, [], [[MAX_HELD_READS, -32005]]]);
+    page.ask(100, 'eth_requestAccounts');
+    page.ask(101, 'eth_sendTransaction');
+    await Bun.sleep(5);
+    // One window for both.
+    expect([ran, windows]).toEqual([[], 1]);
+    expect(held()).toEqual([{ site: 'app.example.org', connect: true }, { site: 'app.example.org', connect: false }]);
+    gone.leave();
+
+    phase = 'ready';
+    changed();
+    await Bun.sleep(5);
+    expect(ran.filter((m) => m === 'eth_blockNumber')).toHaveLength(MAX_HELD_READS);
+    expect(ran).not.toContain('eth_call');
+    expect([page.got.get(0), page.got.get(100), page.got.get(101)]).toEqual(['did eth_blockNumber', 'did eth_requestAccounts', undefined]);
+    // The transaction is priced: the request window waits for its question.
+    expect(held()).toEqual([{ site: 'app.example.org', connect: false }]);
+    price();
+    await Bun.sleep(5);
+    expect([held(), served.questions.getState().requests.length]).toEqual([[], 1]);
+    // Each was for the network that the page had before the lock, and the lock told it of no other. A connect takes the one after the unlock.
+    expect([...at]).toEqual([['eth_blockNumber', 8453], ['eth_requestAccounts', undefined], ['eth_sendTransaction', 8453]]);
+    expect(page.chains).toEqual([]);
+    page.ask(200, 'eth_chainId');
+    await Bun.sleep(5);
+    expect(at.get('eth_chainId')).toBeUndefined();
+  } finally {
+    globals.chrome = before;
+  }
+});
+
 test('site: a question shows in the side panel, else in one request window', () => {
   expect(surfaceOf('chrome-extension://x/sidepanel.html')).toBe('panel');
   expect(surfaceOf('chrome-extension://x/request.html')).toBe('window');
@@ -198,7 +301,7 @@ test("site: the SDK's questions as the screens show them", () => {
   expect(requestOf({ ...base, kind: 'sign', method: 'eth_signTypedData_v4', message: JSON.stringify({ ...nested, primaryType: 'Person' }) })).toMatchObject({ typed: { primaryType: 'Person' } });
 
   // A locked wallet shows no question; the sites that wait for the unlock are URLs.
-  expect(sitesOf(null, { phase: 'locked', requests: [connect], held: ['app.example.org'], failed: [] })).toEqual({ sites: [], requests: [], held: ['https://app.example.org'], failed: [], waiting: [] });
+  expect(sitesOf(null, { phase: 'locked', requests: [connect], held: [{ site: 'app.example.org', connect: true }], failed: [] })).toEqual({ sites: [], requests: [], held: [{ site: 'https://app.example.org', connect: true }], failed: [], waiting: [] });
   expect(sitesOf(null, { phase: 'ready', requests: [connect], held: [], failed: [] }).requests).toHaveLength(1);
 });
 

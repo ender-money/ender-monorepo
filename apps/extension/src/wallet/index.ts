@@ -165,8 +165,8 @@ export type SitesState = {
   sites: Site[];
   /** The oldest first: the wallet shows one at a time. */
   requests: SiteRequest[];
-  /** The sites whose connect waits for an unlock: each one's question comes after it. */
-  held: string[];
+  /** The sites whose request waits for an unlock: each one's question comes after it. `connect`: it asks to connect. */
+  held: { site: string; connect: boolean }[];
   /** The approved transactions that were not sent, each with the network's words, the oldest first. Each one stays until `dismiss` or a lock. */
   failed: { request: SiteRequest; error: string }[];
   /** The addresses (lower case) whose next transaction waits until their last one is in a block. */

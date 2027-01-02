@@ -1703,7 +1703,7 @@ try {
   await shoot('send-waiting');
   await click('Back to the wallet');
   await screen('home');
-  // Meanwhile its network stays as it is; another one can change.
+  // Meanwhile its network stays in the list, and its RPC can change; another one can go too.
   await searchOpen();
   await click('Networks', 'button', '.search-grid');
   await screen('networks');
@@ -1717,7 +1717,7 @@ try {
     return got;
   };
   const sendingNet = await networkButtons('Ethereum');
-  if (!sendingNet.off.length || sendingNet.off.includes(false) || sendingNet.why !== 'A payment on Ethereum is being sent. You can change this network after that.') errors.push(`the network of a payment that goes out can change: ${JSON.stringify(sendingNet)}`);
+  if (sendingNet.off.join() !== 'false,false,true' || sendingNet.why !== 'A transaction on Ethereum is being sent. You can remove this network after that.') errors.push(`the network of a transaction that goes out can be removed, or cannot change: ${JSON.stringify(sendingNet)}`);
   const otherNet = await networkButtons('Arbitrum');
   if (otherNet.off.includes(true) || otherNet.why) errors.push(`a payment on Ethereum holds Arbitrum too: ${JSON.stringify(otherNet)}`);
   await back();

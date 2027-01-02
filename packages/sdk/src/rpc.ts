@@ -21,10 +21,12 @@ export const rpcOf = (n: Pick<NetworkInfo, 'rpcUrls'>): string => {
  *
  * `staticNetwork`: no `eth_chainId` before the calls, and a transaction is signed for the chain ID
  * in the list, so an RPC of another chain cannot get it replayed there. Batches of 3 at most: the
- * free endpoints refuse a larger batch (Ender's `rpcBatchLimit`).
+ * free endpoints refuse a larger batch (Ender's `rpcBatchLimit`). `retry`: on a 429, ethers sends the
+ * request again by itself, also after `destroy`. Not for a caller that asks again later.
  */
-export const providerFor = (n: Rpcs, batchMaxCount = 3): JsonRpcProvider => {
+export const providerFor = (n: Rpcs, batchMaxCount = 3, retry = true): JsonRpcProvider => {
   const request = new FetchRequest(rpcOf(n));
+  if (!retry) request.retryFunc = async () => false;
   // There is no other RPC to ask: an RPC that is silent ends the read, and not after ethers' 5 minutes.
   request.timeout = 30_000;
   return new JsonRpcProvider(request, n.chainId, { staticNetwork: true, batchMaxCount });

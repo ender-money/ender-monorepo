@@ -380,9 +380,9 @@ export const createMockWallet = (pace = 1): Wallet => {
   };
   transfers.subscribe(hold);
   siteSends.subscribe(hold);
-  /** As the SDK: a network where a transaction goes out stays as it is until then. */
+  /** As the SDK: a network where a transaction goes out stays in the list until then. */
   const free = (n: Network | undefined): void => {
-    if (n && busy.includes(n.chainId)) throw new Error(`A payment on ${n.shortName} is being sent. You can change this network after that.`);
+    if (n && busy.includes(n.chainId)) throw new Error(`A transaction on ${n.shortName} is being sent. You can remove this network after that.`);
   };
   /** The places whose next transaction waits for their last one, as the SDK's state has them. */
   const sends = cell<{ waiting: SitesState['waiting'] }>({ waiting: [] });
@@ -601,7 +601,7 @@ export const createMockWallet = (pace = 1): Wallet => {
     const { name, chainId, rpcUrl, symbol, explorer, decimals = 18, isTestnet = false } = form;
     const before = configured().find((n) => n.key === key);
     if (key !== undefined && !before) throw new Error('That network is not in the list.');
-    free(before);
+    if (before?.chainId !== chainId) free(before);
     if (!Number.isSafeInteger(chainId) || chainId <= 0) throw new Error('The chain ID must be a whole number above 0.');
     if (!name.trim() || name.trim().length > 64) throw new Error('The name must have 1 to 64 characters.');
     if ((form.shortName?.trim().length ?? 0) > 64) throw new Error('The short name must have at most 64 characters.');
@@ -774,7 +774,6 @@ export const createMockWallet = (pace = 1): Wallet => {
       restore: async (key) => {
         reread();
         if (!NETWORKS.some((n) => n.key === key)) throw new Error('That network has no default settings.');
-        free(configured().find((n) => n.key === key));
         save({ networks: saved.networks.filter((n) => n.key !== key), removedDefaults: saved.removedDefaults?.filter((k) => k !== key) });
       },
       remove: async (key) => {

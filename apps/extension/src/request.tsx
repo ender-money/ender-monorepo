@@ -41,7 +41,7 @@ const RequestWindow = () => {
         {held[0] && (
           <header className="bar">
             <h1 style={{ paddingLeft: 4 }} data-held>
-              {siteName(held[0])} asks to connect
+              {siteName(held[0].site)} {held[0].connect ? 'asks to connect' : 'asks for your approval'}
             </h1>
           </header>
         )}

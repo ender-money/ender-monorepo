@@ -19,7 +19,7 @@ export { createPay } from './pay';
 export type { PayPreview, PayRequest, PayService, Place } from './pay';
 export { createShield } from './shield';
 export { createSites, siteKey } from './sites';
-export { ProviderError, SITE_METHODS, createSiteRequests } from './site-requests';
+export { ProviderError, READ_METHODS, SITE_METHODS, createSiteRequests } from './site-requests';
 export type { SiteRequest, SiteRequestsService, SiteRequestsState } from './site-requests';
 export type { Site, SitesService, SitesState, Verification } from './sites';
 export { createRefunds } from './refunds';
