@@ -166,6 +166,7 @@ test('site: while locked, a request waits for the unlock; only one that asks the
   type Listener = (x: unknown) => void;
   const listeners = new Set<() => void>();
   let phase: 'locked' | 'ready' = 'locked';
+  let none = false;
   let requests: SdkSiteRequest[] = [];
   const changed = () => listeners.forEach((l) => l());
   const store = (state: () => object) => ({ getState: state, subscribe: (l: () => void) => (listeners.add(l), () => void listeners.delete(l)) });
@@ -199,7 +200,7 @@ test('site: while locked, a request waits for the unlock; only one that asks the
     const served = serveSites({
       siteRequests,
       sites: store(() => ({ phase, sites: [] })),
-      vault: store(() => ({ status: phase === 'locked' ? 'locked' : 'unlocked' })),
+      vault: store(() => ({ status: none ? 'none' : phase === 'locked' ? 'locked' : 'unlocked' })),
       networks: store(() => ({ phase: phase === 'locked' ? 'closed' : 'ready' })),
       hideKeys: (t: string) => t,
     } as never);
@@ -260,6 +261,21 @@ test('site: while locked, a request waits for the unlock; only one that asks the
     page.ask(200, 'eth_chainId');
     await Bun.sleep(5);
     expect(at.get('eth_chainId')).toBeUndefined();
+
+    // What waits when the wallet is deleted is not for the next wallet.
+    phase = 'locked';
+    changed();
+    ran.length = 0;
+    page.ask(300, 'eth_call');
+    page.ask(301, 'personal_sign');
+    await Bun.sleep(5);
+    none = true;
+    changed();
+    none = false;
+    phase = 'ready';
+    changed();
+    await Bun.sleep(5);
+    expect([ran, held(), page.got.get(300), page.got.get(301)]).toEqual([[], [], 4100, 4100]);
   } finally {
     globals.chrome = before;
   }

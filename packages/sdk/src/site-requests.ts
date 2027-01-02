@@ -588,7 +588,7 @@ export const createSiteRequests = ({
           // No hash yet: the approval is still signing or sending it.
           const r = b.hash ? ((await read(n, 'eth_getTransactionReceipt', [b.hash])) as RpcReceipt | null) : null;
           // Not as it must be: no answer.
-          const ok = r && receiptStatus(r);
+          const ok = r && (r.transactionHash === b.hash ? receiptStatus(r) : undefined);
           if (ok === undefined) throw new ProviderError(-32603, 'The network did not answer.');
           // Another transaction has its nonce, in a final block: it will not be mined.
           const dropped =

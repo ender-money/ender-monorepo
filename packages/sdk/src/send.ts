@@ -415,6 +415,8 @@ const TOO_LATE = 'The network took too long to answer. Nothing was sent. Try aga
 const WAS_LOCKED = 'The wallet was locked. Nothing was sent.';
 const NO_NETWORK = 'That network is not in the list any more. Nothing was sent.';
 const sleep = (ms: number): Promise<void> => new Promise((ok) => setTimeout(ok, ms));
+/** The end of a job, good or bad, with nothing of its result: a queue must not keep a signed transaction in memory. */
+const ended = (p: Promise<unknown>): Promise<void> => p.then(() => {}, () => {});
 
 /** Throws after `until` (`Nonces.until`): the user does not expect the transaction to go out any more. */
 export const inTime = (until: number): void => {
@@ -541,23 +543,24 @@ export const createSend = ({
    * The worker of one address on one network. `steps`: what it does, in turn. `rpc`: the one that it
    * asks. The pause to its next look comes from `looks` (since it woke), `often` (until then it looks
    * often), `silent` (looks with no clear answer) and `calm` (looks at blocks where nothing changed).
-   * `missed`: the rows whose block did not have them at the last look.
+   * `missed`: the rows whose block did not have them at the last look. `era`: it moves when the network
+   * goes, comes back or has another RPC; a look from before that does nothing more.
    */
-  type Lane = { chainId: number; account: string; rpc: string | null; steps: Promise<unknown>; timer?: ReturnType<typeof setTimeout>; looks: number; often: number; silent: number; calm: number; missed: Set<string> };
+  type Lane = { chainId: number; account: string; rpc: string | null; steps: Promise<unknown>; timer?: ReturnType<typeof setTimeout>; looks: number; often: number; silent: number; calm: number; missed: Set<string>; era: number };
   /** `rows`: the history of this unlock, by row ID. It stays after a lock for what still runs. */
   type Session = { db: SharedSql; rows: Map<string, Row>; lanes: Map<string, Lane>; off: () => void };
   let session: Session | null = null;
   /** The launches and the writes that run: a lock waits for them, or a sent transaction goes unrecorded. */
   let writes: Promise<unknown> = Promise.resolve();
   const track = <T>(p: Promise<T>): Promise<T> => {
-    writes = Promise.all([writes, p.catch(() => {})]);
+    writes = ended(Promise.all([writes, ended(p)]));
     return p;
   };
   let turns: Promise<unknown> = Promise.resolve();
   /** A change of a row that is there: one at a time, each one with the row as the last one left it. A look, a scan of the private balance and an arrival can come together. */
   const turn = <T>(change: () => Promise<T>): Promise<T> => {
     const done = turns.then(change);
-    turns = done.catch(() => {});
+    turns = ended(done);
     return track(done);
   };
 
@@ -632,21 +635,19 @@ export const createSend = ({
   };
   /** One that was not sent: it is not history. Only in a `turn`. */
   const forget = async (s: Session, id: string): Promise<void> => {
+    // The asset row goes with it (ON DELETE CASCADE).
+    await s.db.run('DELETE FROM transactions WHERE id = ?', [id]);
     // Also from an unlock that read the row before this.
     for (const x of new Set([s, session])) {
       if (x?.rows.delete(id)) show(x);
     }
-    // ponytail: if this fails, the next unlock reads the row, and its worker sends it again when the
-    // RPC does not know it; keep a mark of the refusal elsewhere if that is ever seen.
-    // The asset row goes with it (ON DELETE CASCADE).
-    await s.db.run('DELETE FROM transactions WHERE id = ?', [id]);
   };
 
   const laneOf = (s: Session, chainId: number, address: string): Lane => {
     const account = address.toLowerCase();
     const key = `${chainId}:${account}`;
     let lane = s.lanes.get(key);
-    if (!lane) s.lanes.set(key, (lane = { chainId, account, rpc: null, steps: Promise.resolve(), looks: 0, often: 0, silent: 0, calm: 0, missed: new Set() }));
+    if (!lane) s.lanes.set(key, (lane = { chainId, account, rpc: null, steps: Promise.resolve(), looks: 0, often: 0, silent: 0, calm: 0, missed: new Set(), era: 0 }));
     return lane;
   };
   const rowsIn = (s: Session, lane: Lane): Row[] => [...s.rows.values()].filter((x) => x.r.chainId === lane.chainId && x.r.account === lane.account);
@@ -655,7 +656,7 @@ export const createSend = ({
   /** The next step of the lane, after the ones before it. */
   const step = <T>(lane: Lane, job: () => Promise<T>): Promise<T> => {
     const done = lane.steps.then(job);
-    lane.steps = done.catch(() => {});
+    lane.steps = ended(done);
     return done;
   };
 
@@ -697,7 +698,8 @@ export const createSend = ({
     if (session !== s || !n || !rows.length) return;
     const rpc = rpcOf(n);
     /** Not after a lock, and not with the answers of an RPC that the user replaced. */
-    const live = (): boolean => session === s && rpcNow(lane.chainId) === rpc;
+    const { era } = lane;
+    const live = (): boolean => session === s && lane.era === era && rpcNow(lane.chainId) === rpc;
     const provider = providerFor(n, 3, false);
     /** Undefined: no clear answer. */
     const ask = <T>(p: Promise<T>): Promise<T | undefined> => p.catch(() => undefined);
@@ -737,7 +739,7 @@ export const createSend = ({
           // A reorg took it out of its block: it waits again. Two looks that agree: one can meet a node that has not read the block yet.
           moved = true;
           if (!lane.missed.delete(r.id)) lane.missed.add(r.id);
-          else await change(s, x, { r: { ...r, status: 'pending', blockNumber: null, confirmedAt: null, final: undefined }, versions });
+          else await change(s, x, { r: { ...withShown(r, versions.at(-1)!), status: 'pending', blockNumber: null, confirmedAt: null, final: undefined }, versions });
         } else if (nonce === undefined) {
           // Another sent it, or it is from before the wallet kept the nonces: the chain shows no end of one that is lost.
           const isUnknown = async (): Promise<boolean> => live() && (await knownBy(n, r.hash!)) === 'unknown';
@@ -752,8 +754,12 @@ export const createSend = ({
           if (height === null) continue;
           if (takenAt === undefined) await change(s, x, { r, versions, takenAt: height });
           else if (final !== null && final >= takenAt) {
+            // A reorg can have put it in a later block since. An RPC that does not keep the state of that block does not say.
+            const then = await ask(provider.getTransactionCount(lane.account, final));
             const known = await Promise.all(hashesOf(x).map((h) => knownBy(n, h)));
-            if (!known.every((k) => k === 'unknown')) clear = false;
+            if (then !== undefined && then <= nonce) {
+              if (live()) await change(s, x, { r, versions, takenAt: height });
+            } else if (!known.every((k) => k === 'unknown')) clear = false;
             else if (live()) await change(s, x, { r: { ...r, status: 'failed', confirmedAt: Date.now() }, versions });
           }
         } else {
@@ -773,8 +779,10 @@ export const createSend = ({
       }
     } finally {
       provider.destroy();
-      lane.silent = clear ? 0 : lane.silent + 1;
-      lane.calm = moved ? 0 : lane.calm + 1;
+      if (lane.era === era) {
+        lane.silent = clear ? 0 : lane.silent + 1;
+        lane.calm = moved ? 0 : lane.calm + 1;
+      }
     }
   };
 
@@ -819,12 +827,13 @@ export const createSend = ({
       // The RPC can refuse one that it has: a request that ethers sent two times.
       if (after && (await knownBy(now, hash)) !== 'unknown') return false;
       const undone = after;
-      if (undone) {
-        await turn(async () => {
-          if (!before) await forget(s, undone.r.id);
-          else if (s.rows.get(undone.r.id) === undone) await save(s, undone, before);
-        }).catch(() => {});
-      }
+      const isUndone = await turn(async () => {
+        if (!undone) return;
+        if (!before) await forget(s, undone.r.id);
+        else if (s.rows.get(undone.r.id) === undone) await save(s, undone, before);
+      }).then(() => true, () => false);
+      // The record stays, so its worker sends it again: it shows as pending, and the user must not read that nothing was sent.
+      if (!isUndone) return false;
       throw error;
     }
   };
@@ -847,6 +856,8 @@ export const createSend = ({
     const provider = providerFor(n);
     try {
       const [latest, counted] = await Promise.all([provider.getTransactionCount(address, 'latest'), provider.getTransactionCount(address, 'pending')]);
+      // The counts of an RPC that the user replaced: the next round asks the new one.
+      if (rpcNow(chainId) !== rpcOf(n)) return null;
       const rows = rowsIn(s, lane);
       // A row from before the wallet kept the nonces: nobody knows its nonce.
       if (rows.some(({ r }) => r.status === 'pending' && r.hash && !r.nonces)) return null;
@@ -881,13 +892,12 @@ export const createSend = ({
         return n;
       };
       let waited = false;
+      const expired = (): SendError =>
+        new SendError(waited || state.transactions.some((t) => t.chainId === chainId && t.account === mine.account && t.status === 'pending') ? STILL_WAITS : TOO_LATE, 'network');
       let timer: ReturnType<typeof setTimeout> | undefined;
       // The limit is on the whole: an RPC that stalls can take longer than that for one answer.
       const late = new Promise<never>((_, no) => {
-        timer = setTimeout(() => {
-          waited ||= state.transactions.some((t) => t.chainId === chainId && t.account === mine.account && t.status === 'pending');
-          no(new SendError(waited ? STILL_WAITS : TOO_LATE, 'network'));
-        }, Math.max(0, until - Date.now()));
+        timer = setTimeout(() => no(expired()), Math.max(0, until - Date.now()));
       });
       late.catch(() => {});
       try {
@@ -897,7 +907,7 @@ export const createSend = ({
           // Not in line behind one that is on its way out: that one waits for its RPC.
           const free = runs.length ? null : await Promise.race([step(lane, () => freeNonce(chainId, address, count, n)), late]);
           here();
-          inTime(until);
+          if (Date.now() > until) throw expired();
           if (free !== null) return free;
           waited = true;
           if (!state.waiting?.includes(mine)) set({ waiting: [...(state.waiting ?? []), mine] });
@@ -1034,6 +1044,7 @@ export const createSend = ({
           if (session !== s) return;
           for (const lane of s.lanes.values()) {
             if (rpcNow(lane.chainId) === lane.rpc) continue;
+            lane.era += 1;
             // Not behind a look at the old RPC, which can hang for half a minute: that one ends with no change. A launch is waited for.
             if (![...running].some((x) => x.chainId === lane.chainId && x.account === lane.account)) lane.steps = Promise.resolve();
             wake(s, lane, 0);

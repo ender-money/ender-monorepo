@@ -1176,6 +1176,138 @@ it('send: another RPC is asked at once, also when the old one hangs', async () =
   }
 });
 
+it('send: a look from before the network went does nothing when the network is back', async () => {
+  let letGo = () => {};
+  let stuck = false;
+  const gate = new Promise<void>((ok) => (letGo = ok));
+  const sent: string[] = [];
+  const w = await sender(async (b) => {
+    if (b.method === 'eth_sendRawTransaction') {
+      sent.push(Transaction.from(b.params[0] as string).hash!);
+      return { jsonrpc: '2.0', id: b.id, result: sent.at(-1) };
+    }
+    if (b.method !== 'eth_getTransactionByHash') return null;
+    if (stuck) return { jsonrpc: '2.0', id: b.id, result: { hash: b.params[0] } };
+    stuck = true;
+    await gate;
+    return { jsonrpc: '2.0', id: b.id, result: null };
+  });
+  try {
+    const old = await w.submit(0, 2n);
+    await until(() => stuck);
+    w.networks.patch({ showTestnets: false });
+    w.networks.patch({ showTestnets: true });
+    const next = await w.submit(0, 1n, 2n * 10n ** 10n);
+    letGo();
+    await Bun.sleep(150);
+    expect(sent).toEqual([old, next]);
+  } finally {
+    letGo();
+    await w.stop();
+  }
+});
+
+it('send: a refused one whose record cannot be removed shows as pending, and the error does not say that nothing was sent', async () => {
+  let refuses = true;
+  const w = await sender(async (b) => (refuses && b.method === 'eth_sendRawTransaction' ? { jsonrpc: '2.0', id: b.id, error: { code: -32000, message: 'insufficient funds' } } : null));
+  const run = w.db.run.bind(w.db);
+  w.db.run = async (q, args) => {
+    if (q.startsWith('DELETE FROM transactions')) throw new Error('disk full');
+    return run(q, args);
+  };
+  try {
+    const error = await w.send.send(w.preview).then(() => null, (e: SendError) => e);
+    expect([w.row()?.status, error?.hash]).toEqual(['pending', w.row()!.hash!]);
+    expect(error?.message).toContain('can still arrive');
+    // Its worker sends it, as the row says.
+    refuses = false;
+    await until(() => w.row()?.status === 'confirmed');
+  } finally {
+    await w.stop();
+  }
+});
+
+it('send: another transaction took the nonce, a reorg took that one away, and a third took it later: not "Failed" before the third is final', async () => {
+  let final = 0;
+  const w = await sender(async (b) => (b.method === 'eth_getBlockByNumber' && b.params[0] === 'finalized' ? { jsonrpc: '2.0', id: b.id, result: { number: `0x${final.toString(16)}` } } : null));
+  const other = async (value: bigint) => {
+    await w.accounts.signer(0).connect(chain).sendTransaction({ to: w.to, value, nonce: 0 });
+    await chain.send('evm_mine', []);
+  };
+  const taken = async () => (JSON.parse((await w.db.all<{ metadata: string }>('SELECT metadata FROM transactions'))[0]!.metadata) as { takenAt?: number }).takenAt;
+  try {
+    await chain.send('evm_setAutomine', [false]);
+    await w.submit(0, 1n);
+    await chain.send('anvil_dropAllTransactions', []);
+    await other(2n);
+    const first = await chain.getBlockNumber();
+    for (let i = 0; (await taken()) !== first; i++) {
+      if (i > 100) throw new Error('the row does not say that its nonce is taken');
+      await Bun.sleep(20);
+    }
+    // The reorg comes while the wallet is locked.
+    await w.send.close();
+    await chain.send('anvil_rollback', [1]);
+    await chain.send('anvil_dropAllTransactions', []);
+    await chain.send('evm_mine', []);
+    await other(3n);
+    final = first;
+    await w.send.open(w.db, w.words);
+    await Bun.sleep(250);
+    expect(w.row()?.status).toBe('pending');
+    final = await chain.getBlockNumber();
+    await until(() => w.row()?.status === 'failed');
+  } finally {
+    await w.stop();
+  }
+});
+
+it('send: the first of two with one nonce was in a block, and a reorg took it out: the row shows the newest again', async () => {
+  let first = '';
+  const w = await sender(async (b) => {
+    if (b.method === 'eth_sendRawTransaction') first ||= b.params[0] as string;
+    return b.method === 'eth_getBlockByNumber' && b.params[0] === 'finalized' ? { jsonrpc: '2.0', id: b.id, result: { number: '0x0' } } : null;
+  });
+  try {
+    await chain.send('evm_setAutomine', [false]);
+    const old = await w.submit(0, 2n);
+    const next = await w.submit(0, 1n, 2n * 10n ** 10n);
+    await chain.send('anvil_dropAllTransactions', []);
+    await chain.send('eth_sendRawTransaction', [first]);
+    await chain.send('evm_mine', []);
+    await until(() => w.row()?.status === 'confirmed' && w.row()?.hash === old);
+    await chain.send('anvil_rollback', [1]);
+    await chain.send('anvil_dropAllTransactions', []);
+    await until(() => w.row()?.status === 'pending');
+    expect([w.row()?.hash, w.row()?.amount]).toEqual([next, '1']);
+  } finally {
+    await w.stop();
+  }
+});
+
+it('send: the nonce is not from the count of an RPC that the user replaced meanwhile', async () => {
+  let letGo = () => {};
+  let asked = false;
+  const gate = new Promise<void>((ok) => (letGo = ok));
+  const w = await sender(async (b) => {
+    if (b.method !== 'eth_getTransactionCount') return null;
+    asked = true;
+    await gate;
+    return { jsonrpc: '2.0', id: b.id, result: b.params[1] === 'pending' ? '0x1' : '0x0' };
+  });
+  try {
+    const sending = w.send.send(w.preview);
+    await until(() => asked);
+    w.networks.select(ANVIL_NET);
+    letGo();
+    await sending;
+    expect(w.row()?.nonces).toEqual([0]);
+  } finally {
+    letGo();
+    await w.stop();
+  }
+});
+
 it('send: only the primary RPC gets the payment, and its refusal leaves no record', async () => {
   // One refuses every broadcast at once; the other passes it on 300 ms later.
   const refuses = rpcProxy(async (b) => (b.method === 'eth_sendRawTransaction' ? rpcError(b, -32000, 'insufficient funds for gas * price + value') : null));

@@ -299,6 +299,13 @@ export const serveSites = ({
     changed();
   };
   for (const store of [siteRequests, sites, networks] as Store<unknown>[]) store.subscribe(() => (release(), syncAll()));
+  // The wallet was deleted: what waits is not for the next one.
+  vault.subscribe(() => {
+    if (!held.size || vault.getState().status !== 'none') return;
+    for (const h of held) h.fail(new ProviderError(4100, 'The wallet was deleted.'));
+    held.clear();
+    changed();
+  });
 
   /**
    * The last surface closed: the questions that it showed are refused (4001), as the user's no. A
@@ -328,14 +335,16 @@ export const serveSites = ({
   /** Locked: the request runs after the unlock. One that asks the user shows the lock screen. */
   const afterUnlock = (page: Page, asks: Held['asks'], run: () => Promise<unknown>): Promise<unknown> =>
     new Promise((resolve, reject) => {
-      const h: Held = { site: page.key, asks, at: Date.now(), go: () => run().then(resolve, reject), fail: reject };
-      held.add(h);
       // The page left: nobody waits for it.
-      page.ends.signal.addEventListener('abort', () => {
+      const left = (): void => {
         if (!held.delete(h)) return;
         changed();
-        reject(new ProviderError(-32603, 'The request expired.'));
-      });
+        h.fail(new ProviderError(-32603, 'The request expired.'));
+      };
+      const over = (): void => page.ends.signal.removeEventListener('abort', left);
+      const h: Held = { site: page.key, asks, at: Date.now(), go: () => run().then(resolve, reject).finally(over), fail: (e) => (over(), reject(e)) };
+      held.add(h);
+      page.ends.signal.addEventListener('abort', left);
       if (!asks) return;
       changed();
       show();

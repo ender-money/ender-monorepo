@@ -956,6 +956,8 @@ it('nfts: an RPC that is a block behind does not lose a mint; a contract name th
     await Bun.sleep(20);
     await w.siteTx(send, site, items, NFT.encodeFunctionData('mint(address,uint256,uint256)', [site, 6n, 4n]));
     await until(() => send.getState().transactions.every((t) => t.status === 'confirmed'));
+    // A read that started at the first one's receipt ends: it did not know the second.
+    await Bun.sleep(100);
     behind = older;
     await Bun.sleep(400);
     expect(ids().filter((x) => x.startsWith('item 6'))).toEqual([]);
