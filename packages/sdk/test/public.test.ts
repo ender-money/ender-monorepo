@@ -1229,7 +1229,12 @@ it('send: a refused one whose record cannot be removed shows as pending, and the
 
 it('send: another transaction took the nonce, a reorg took that one away, and a third took it later: not "Failed" before the third is final', async () => {
   let final = 0;
-  const w = await sender(async (b) => (b.method === 'eth_getBlockByNumber' && b.params[0] === 'finalized' ? { jsonrpc: '2.0', id: b.id, result: { number: `0x${final.toString(16)}` } } : null));
+  let down = '';
+  const w = await sender(async (b) => {
+    // The count at a block by its number, which only an RPC with the state of that block has.
+    if (down && b.method === 'eth_getTransactionCount' && String(b.params[1]).startsWith('0x')) return { jsonrpc: '2.0', id: b.id, error: { code: -32000, message: down } };
+    return b.method === 'eth_getBlockByNumber' && b.params[0] === 'finalized' ? { jsonrpc: '2.0', id: b.id, result: { number: `0x${final.toString(16)}` } } : null;
+  });
   const other = async (value: bigint) => {
     await w.accounts.signer(0).connect(chain).sendTransaction({ to: w.to, value, nonce: 0 });
     await chain.send('evm_mine', []);
@@ -1255,7 +1260,12 @@ it('send: another transaction took the nonce, a reorg took that one away, and a 
     await w.send.open(w.db, w.words);
     await Bun.sleep(250);
     expect(w.row()?.status).toBe('pending');
+    // No answer now: it still waits. An RPC that does not keep the state of that block: the block that is final says it.
+    down = 'server busy';
     final = await chain.getBlockNumber();
+    await Bun.sleep(250);
+    expect(w.row()?.status).toBe('pending');
+    down = 'missing trie node';
     await until(() => w.row()?.status === 'failed');
   } finally {
     await w.stop();

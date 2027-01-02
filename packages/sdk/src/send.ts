@@ -380,10 +380,12 @@ const receiptOf = async (provider: JsonRpcProvider, n: Pick<NetworkInfo, 'chainI
   return receipt;
 };
 
+/** An RPC's error that is for a moment: it is asked again. */
+const isForNow = (message: string): boolean => /temporar|sync|unavailable|limit|too many|time(d )?-?out|internal|busy|overload|try again|retry/i.test(message);
 /** An RPC without the `finalized` block: it does not know the word, or the chain has no such block. Not a fault for a moment: that RPC is asked again. */
 const hasNoFinal = (e: unknown): boolean => {
   const r = rpcErrorOf(e);
-  if (!r || /temporar|sync|unavailable|limit|too many|time(d )?-?out|internal|busy|overload|try again|retry/i.test(r.message)) return false;
+  if (!r || isForNow(r.message)) return false;
   return [-32601, -32602, -39001].includes(r.code) || /(unknown|invalid) block|block not found|finali[sz]ed.*(not (found|supported)|unsupported|unknown|invalid)|(not supported|unsupported|unknown|invalid).*finali[sz]ed/i.test(r.message);
 };
 
@@ -754,12 +756,12 @@ export const createSend = ({
           if (height === null) continue;
           if (takenAt === undefined) await change(s, x, { r, versions, takenAt: height });
           else if (final !== null && final >= takenAt) {
-            // A reorg can have put it in a later block since. An RPC that does not keep the state of that block does not say.
-            const then = await ask(provider.getTransactionCount(lane.account, final));
+            // A reorg can have put it in a later block since. Null: the RPC does not keep the state of that block. Undefined: no answer.
+            const then = await provider.getTransactionCount(lane.account, final).catch((e: unknown) => (isForNow(rpcErrorOf(e)?.message ?? 'busy') ? undefined : null));
             const known = await Promise.all(hashesOf(x).map((h) => knownBy(n, h)));
-            if (then !== undefined && then <= nonce) {
+            if (typeof then === 'number' && then <= nonce) {
               if (live()) await change(s, x, { r, versions, takenAt: height });
-            } else if (!known.every((k) => k === 'unknown')) clear = false;
+            } else if (then === undefined || !known.every((k) => k === 'unknown')) clear = false;
             else if (live()) await change(s, x, { r: { ...r, status: 'failed', confirmedAt: Date.now() }, versions });
           }
         } else {
